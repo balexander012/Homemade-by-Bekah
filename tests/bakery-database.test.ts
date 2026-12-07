@@ -29,7 +29,7 @@ function manage(action: string, values: object) { return invoke("manage", worksp
 
 beforeAll(async () => {
   await db.exec(`
-    create role anon; create role authenticated; create role service_role;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create table public.workspaces(id uuid primary key);
     create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users);
@@ -39,6 +39,9 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070002_square_pickup_import.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070003_square_pickup_recipe_mapping.sql", import.meta.url), "utf8"));
+  const privacy = await readFile(new URL("../supabase/migrations/202612070004_bakery_private_rls.sql", import.meta.url), "utf8");
+  await db.exec(privacy);
+  await db.exec(privacy);
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -49,6 +52,12 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 it("keeps the ledger and worker functions out of anonymous and signed-in client roles", async () => {
+  const protection = await db.query<{ protected: number; total: number }>(`
+    select count(*) filter (where c.relrowsecurity)::int as protected, count(*)::int as total
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'bakery' and c.relkind = 'r'
+  `);
+  expect(protection.rows[0]).toEqual({ protected: 11, total: 11 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });

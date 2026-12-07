@@ -24,6 +24,8 @@ function config() {
   const location = process.env.BAKERY_SQUARE_LOCATION_ID;
   if (!token || !location || (mode !== "sandbox" && mode !== "production"))
     throw new IntegrationError("Square reconciliation is not configured.", 503);
+  if (process.env.VERCEL_ENV === "preview" && mode !== "sandbox")
+    throw new IntegrationError("Preview can only reconcile Square Sandbox orders.", 503);
   return { token, location, mode, origin: mode === "sandbox" ? "https://connect.squareupsandbox.com" : "https://connect.squareup.com" };
 }
 
