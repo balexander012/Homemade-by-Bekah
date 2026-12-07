@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bakeryRequest } from "@/lib/bakery-client";
-import { financePeriod, manualMoneyCategories, salesByProduct, type FinanceSummary } from "@/lib/bakery-finance";
+import { financeCsv, financePeriod, manualMoneyCategories, salesByProduct, type FinanceSummary } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
@@ -57,6 +57,26 @@ export function BakeryFinance({ client, workspace, back }: {
     finally { setBusy(false); }
   }
 
+  async function costChange(input: object) {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await bakeryRequest(client, workspace, "finance", input);
+      setNotice("Inventory costing saved.");
+      await load();
+    } catch (failure) { setError(message(failure)); }
+    finally { setBusy(false); }
+  }
+
+  function download() {
+    if (!summary) return;
+    const url = URL.createObjectURL(new Blob([financeCsv(summary)], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "bekah-sales-" + period.from + "-to-" + period.through + ".csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   return <section className="stack" aria-labelledby="bakery-finance-title">
     <div className="heading"><h1 id="bakery-finance-title">Sales and costs</h1><Button tone="secondary" onClick={back}>Back to Home</Button></div>
     {error && <p role="alert" className="notice error">{error}</p>}
@@ -73,6 +93,7 @@ export function BakeryFinance({ client, workspace, back }: {
     </form>
     {busy && !summary && <p role="status">Loading financial records…</p>}
     {summary && <>
+      <div><Button tone="secondary" onClick={download}>Download CSV</Button></div>
       {(summary.missingPaymentRecords > 0 || summary.undatedPayments > 0 || summary.unmatchedRefunds > 0 || summary.square.feeMissing > 0 ||
         summary.square.taxMissing > 0 || summary.inventoryPurchases.unpriced > 0) &&
         <div className="notice warning"><strong>Some records still need reconciliation.</strong>
@@ -105,6 +126,44 @@ export function BakeryFinance({ client, workspace, back }: {
         {products.length > 0 && <ul>{products.map((row) => <li key={row.id}>{row.name} · {row.units} units
           · {usd(row.gross)} item sales · {usd(row.fees)} recorded fee share{row.incomplete && " · Fees incomplete"}</li>)}</ul>}
       </section>
+      {summary.payouts && <section className="panel stack"><h2>Square deposits</h2>
+        {summary.payouts.length ? <ul>{summary.payouts.map((entry) => <li key={entry.id}>
+          {dateLabel(easternDate(new Date(entry.created_at)))} · {usd(entry.amount_cents)} · {entry.status}
+          {entry.entries_complete && entry.amount_cents === entry.entry_total ? " · Entries match" : " · Entries need reconciliation"}
+          {entry.unmatched_entries > 0 && ` · ${entry.unmatched_entries} entries without a linked sale`}
+        </li>)}</ul> : <p>No imported deposits for these dates.</p>}
+      </section>}
+      {summary.costs && <section className="panel stack">
+        <h2>Production costs</h2>
+        {summary.costs.method ? <>
+          <dl>
+            <dt>Ingredients used</dt><dd>{usd(summary.costs.ingredientUse)}</dd>
+            <dt>Packaging used</dt><dd>{usd(summary.costs.packagingUse)}</dd>
+            <dt>Recorded waste and expiration</dt><dd>{usd(summary.costs.waste)}</dd>
+          </dl>
+          {summary.costs.unknownMovements > 0 && <p className="notice warning">{summary.costs.unknownMovements} stock movements still have unknown costs.</p>}
+          {summary.costs.openingValuesNeeded.map((item) => <form className="stack" key={item.id} onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const inputs = { action: "opening_value", item: item.id, revision: item.revision,
+              cents: Math.round(Number(fields.get("value")) * 100), note: String(fields.get("source")) };
+            const key = JSON.stringify(inputs);
+            if (operation.current?.data !== key) operation.current = { data: key, id: crypto.randomUUID() };
+            void costChange({ ...inputs, id: operation.current.id });
+          }}>
+            <strong>{item.name} · {item.quantity} {item.unit} counted</strong>
+            <div className="cols"><Field label="Verified value of current stock"><input name="value" type="number" min="0" step="0.01" required /></Field>
+              <Field label="Cost source"><input name="source" minLength={3} maxLength={240} required /></Field></div>
+            <div><Button tone="secondary" type="submit" disabled={busy}>Record opening value</Button></div>
+          </form>)}
+        </> : <>
+          <p>Moving weighted average blends the recorded costs of stock on hand. Each batch retains its cost when ingredients are used.</p>
+          <div><Button disabled={busy} onClick={() => {
+            if (confirm("Approve moving weighted average for future inventory costs?"))
+              void costChange({ action: "approve_costing", approved: true });
+          }}>Approve costing method</Button></div>
+        </>}
+      </section>}
       <section className="panel stack"><h2>Record a cash sale or expense</h2>
         <form className="stack" onSubmit={(event) => void record(event)}>
           <div className="cols">

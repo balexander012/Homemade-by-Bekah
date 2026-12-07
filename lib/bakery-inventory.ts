@@ -14,6 +14,15 @@ export const inventoryAction = z.discriminatedUnion("action", [
     kind: z.enum(["count", "receive", "waste", "expired", "return", "correction"]),
     quantity: z.number().min(-100_000_000).max(100_000_000), costCents: z.number().int().min(0).max(100_000_000).optional(),
     supplier: label.optional(), lot: label.optional(), expiresOn: z.iso.date().optional(), note: z.string().trim().max(500).optional() }),
+  z.object({ action: z.literal("shopping_add"), id: z.uuid(), item: z.uuid().optional(), neededOn: z.iso.date(),
+    label, store: label.optional(), quantity: quantity.positive().optional(), packs: z.number().int().min(1).max(100000).optional(),
+    estimateCents: z.number().int().min(0).max(100_000_000).optional(), suggested: z.boolean().optional(),
+    note: z.string().trim().max(500).optional() }),
+  z.object({ action: z.literal("shopping_step"), id: z.uuid(), revision: z.number().int().min(0),
+    state: z.enum(["purchased","received","canceled"]), expectedOn: z.iso.date().optional(),
+    bought: quantity.positive().optional(), received: quantity.positive().optional(),
+    costCents: z.number().int().min(0).max(100_000_000).optional(), note: z.string().trim().max(500).optional(),
+    receipt: label.optional() }),
 ]);
 export type InventoryItem = {
   id: string; name: string; kind: "ingredient" | "packaging"; base_unit: string; quantity: number | null; revision: number;
@@ -22,7 +31,14 @@ export type InventoryItem = {
   legacy_key: string | null;
   last_purchase: { quantity: number; costCents: number | null; at: string } | null;
 };
+export type ShoppingItem = {
+  id: string; item_id: string | null; label: string; needed_on: string; store: string | null;
+  quantity: number | null; pack_count: number | null; estimate_cents: number | null;
+  state: "planned" | "purchased" | "received"; received_quantity: number | null; cost_cents: number | null;
+  expected_on: string | null; note: string | null; revision: number;
+};
 export type InventorySnapshot = {
+  shopping?: ShoppingItem[] | null;
   items: InventoryItem[];
   conversions: { item_id: string; name: string; unit: string; base_per_unit: number }[];
   legacy: { key: string; quantity: number; revision: number }[];

@@ -9,11 +9,18 @@ export async function POST(request: Request) {
     const checkout = checkoutAction.parse(JSON.parse(await boundedBody(request)));
     if ((checkout.action === "reserve" || checkout.action === "begin") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
       throw new IntegrationError("The live ordering controls are disabled.", 503);
+    const structured = process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1";
+    if ((checkout.action === "catalog" || checkout.action === "reserve" && checkout.selections) &&
+      (!structured || process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1"))
+      throw new IntegrationError("Structured checkout is unavailable.", 503);
     let result: unknown;
     switch (checkout.action) {
+      case "catalog":
+        result = await bakeryRpc("bakery_public_checkout_catalog");
+        break;
       case "reserve": {
         const { action, id, windowId, ...order } = checkout;
-        result = await bakeryRpc("bakery_reserve", { p_id: id, p_window: windowId, p_data: order });
+        result = await bakeryRpc(order.selections ? "bakery_reserve_structured" : "bakery_reserve", { p_id: id, p_window: windowId, p_data: order });
         break;
       }
       case "begin":

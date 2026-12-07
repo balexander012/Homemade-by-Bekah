@@ -1,11 +1,12 @@
 "use client";
 
+import Decimal from "decimal.js";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { forecastInventory, type InventoryItem, type InventorySnapshot } from "@/lib/bakery-inventory";
+import { forecastInventory, type InventoryItem, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
 import { pickupLabel, productionPlan, type Dashboard } from "@/lib/bakery-orders";
-import { dateLabel, type Library } from "@/lib/domain";
+import { dateLabel, easternDate, type Library } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -30,7 +31,10 @@ export function BakeryInventory({ client, workspace, library, back }: {
   const lastRequest = useRef<{ payload: string; id: string } | null>(null);
   const plan = useMemo(() => orders ? productionPlan(orders, library) : null, [orders, library]);
   const forecast = useMemo(() => plan && ledger ? forecastInventory(
-    plan.datedDemand.filter((row) => !through || row.day <= through), ledger,
+    plan.datedDemand.filter((row) => !through || row.day <= through), ledger, {
+      incoming: (ledger.shopping ?? []).flatMap((row) => row.state === "purchased" && row.quantity && row.item_id && row.expected_on
+        ? [{ itemId: row.item_id, day: row.expected_on, quantity: new Decimal(row.quantity) }] : []),
+    },
   ) : null, [plan, ledger, through]);
 
   const get = useCallback(<T,>(path: string, body?: object) =>
@@ -52,9 +56,9 @@ export function BakeryInventory({ client, workspace, library, back }: {
 
   useEffect(() => { if (client) void load(); }, [client, load]);
 
-  async function save(body: object) {
+  async function save(body: object, existingId?: string) {
     const payload = JSON.stringify(body);
-    if (lastRequest.current?.payload !== payload) lastRequest.current = { payload, id: crypto.randomUUID() };
+    if (lastRequest.current?.payload !== payload) lastRequest.current = { payload, id: existingId ?? crypto.randomUUID() };
     setBusy(true); setNotice(""); setFailure("");
     try {
       const next = await get<InventorySnapshot>("inventory", { ...body, id: lastRequest.current.id });
@@ -108,6 +112,11 @@ export function BakeryInventory({ client, workspace, library, back }: {
               {packages && ` · ${packages.toString()} packs${item.pack_label ? ` of ${item.pack_label}` : ""}`}
               {item.preferred_store && ` · ${item.preferred_store}`}
               {estimatedCents && ` · Estimate ${usd.format(estimatedCents.toNumber() / 100)}`}
+              {ledger.shopping && <div><Button tone="secondary" disabled={busy} onClick={() => void save({
+                action: "shopping_add", item: item.id, neededOn: day, label: item.name, store: item.preferred_store ?? undefined,
+                quantity: packages && item.pack_base_quantity ? packages.mul(item.pack_base_quantity).toNumber() : amount.toNumber(),
+                packs: packages?.toNumber(), estimateCents: estimatedCents?.toNumber(), suggested: true,
+              })}>Add {item.name} to shopping list</Button></div>}
             </li>)}</ul>}
           {!forecast.shopping.length && <p>No calculated shortages for this period.</p>}
           {forecast.days.length > 0 && <details><summary>Demand by date</summary>
@@ -116,6 +125,8 @@ export function BakeryInventory({ client, workspace, library, back }: {
           </details>}
         </>}
       </section>
+      {ledger.shopping && <ShoppingList rows={ledger.shopping} items={ledger.items} busy={busy} save={save}
+        copied={(result) => result ? setNotice("Shopping list copied.") : setFailure("The shopping list could not be copied.")} />}
       <section className="panel stack">
         <h2>Stock counts</h2>
         {!ledger.items.length && <p>Add your first ingredient or packaging supply.</p>}
@@ -198,4 +209,91 @@ function InventoryRow({ item, busy, save }: {
       </form>
     </details>
   </details>;
+}
+
+function ShoppingList({ rows, items, busy, save, copied }: {
+  rows: ShoppingItem[]; items: InventoryItem[]; busy: boolean;
+  save: (data: object, existingId?: string) => Promise<boolean>; copied: (success: boolean) => void;
+}) {
+  const stores = new Map<string, ShoppingItem[]>();
+  for (const row of rows) {
+    const store = row.store ?? "No store selected";
+    stores.set(store, [...(stores.get(store) ?? []), row]);
+  }
+  return <section className="panel stack">
+    <div className="heading"><h2>Shopping list</h2>
+      {rows.some((row) => row.state === "planned") && <Button tone="secondary" onClick={() => {
+        const text = [...stores].map(([store, entries]) => [store, ...entries.filter((row) => row.state === "planned")
+          .map((row) => [row.label, row.pack_count ? row.pack_count + " packs" : undefined, row.note].filter(Boolean).join(" · "))].join("\n")).join("\n\n");
+        void navigator.clipboard.writeText(text).then(() => copied(true)).catch(() => copied(false));
+      }}>Copy shopping list</Button>}</div>
+    {!rows.length && <p>No saved shopping items.</p>}
+    {[...stores].map(([store, entries]) => <section className="stack" key={store}>
+      <h3>{store}</h3>
+      {entries.map((row) => {
+        const stock = items.find((item) => item.id === row.item_id);
+        return <details key={row.id + row.revision}><summary>{row.label} · {row.state === "planned" ? "To buy" : row.state === "purchased" ? "Purchased" : "Received"}</summary>
+          <p>Needed {dateLabel(row.needed_on)}{row.pack_count && ` · ${row.pack_count} packs`}
+            {row.estimate_cents != null && ` · Estimated ${usd.format(row.estimate_cents / 100)}`}</p>
+          {row.state === "planned" && <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void save({ action: "shopping_step", revision: row.revision, state: "purchased", expectedOn: value(fields, "expectedOn"),
+              bought: optional(fields, "bought") ? Number(value(fields, "bought")) : undefined,
+              costCents: optional(fields, "cost") ? Math.round(Number(value(fields, "cost")) * 100) : undefined,
+              note: optional(fields, "note"),
+            }, row.id);
+          }}>
+            <div className="cols">
+              <Field label="Expected on"><input name="expectedOn" type="date" defaultValue={row.needed_on} required /></Field>
+              {stock && <Field label={`Quantity purchased in ${stock.base_unit}`}><input name="bought" type="number" min="0.000001"
+                step="any" defaultValue={row.quantity ?? undefined} /></Field>}
+              <Field label="Total paid"><input name="cost" type="number" min="0" step="0.01" /></Field>
+              <Field label="Store or purchase note"><input name="note" defaultValue={row.note ?? undefined} maxLength={500} /></Field>
+            </div>
+            <div className="actions"><Button type="submit" disabled={busy}>Mark purchased</Button><Button tone="secondary" disabled={busy}
+              onClick={() => void save({ action: "shopping_step", revision: row.revision, state: "canceled" }, row.id)}>Remove item</Button></div>
+          </form>}
+          {row.state === "purchased" && stock && <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void save({ action: "shopping_step", revision: row.revision, state: "received", received: Number(value(fields, "received")),
+              costCents: optional(fields, "cost") ? Math.round(Number(value(fields, "cost")) * 100) : undefined,
+              receipt: optional(fields, "receipt"),
+            }, row.id);
+          }}>
+            <div className="cols">
+              <Field label={`Quantity received in ${stock.base_unit}`}><input type="number" name="received" step="any"
+                min="0.000001" defaultValue={row.quantity ?? undefined} required /></Field>
+              <Field label="Total paid"><input type="number" name="cost" min="0" step="0.01"
+                defaultValue={row.cost_cents == null ? undefined : (row.cost_cents / 100).toFixed(2)} /></Field>
+              <Field label="Receipt reference"><input name="receipt" maxLength={100} /></Field>
+            </div>
+            <div><Button disabled={busy} type="submit">Receive into stock</Button></div>
+          </form>}
+          {row.state === "purchased" && !stock && <p>Personal shopping entry.</p>}
+        </details>;
+      })}
+    </section>)}
+    <details><summary>Add a shopping item</summary>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const fields = new FormData(form);
+        void save({ action: "shopping_add", label: value(fields, "name"), item: optional(fields, "item"),
+          neededOn: value(fields, "day"), store: optional(fields, "store"), note: optional(fields, "note"),
+        }).then((saved) => { if (saved) form.reset(); });
+      }}>
+        <div className="cols">
+          <Field label="Shopping item"><input name="name" required maxLength={100} /></Field>
+          <Field label="Linked stock item"><select name="item"><option value="">Personal or unlinked purchase</option>
+            {items.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.base_unit})</option>)}</select></Field>
+          <Field label="Needed on"><input name="day" type="date" defaultValue={easternDate()} required /></Field>
+          <Field label="Store"><input name="store" maxLength={100} /></Field>
+          <Field label="Shopping note"><input name="note" maxLength={500} /></Field>
+        </div>
+        <div><Button type="submit" disabled={busy}>Add shopping item</Button></div>
+      </form>
+    </details>
+  </section>;
 }

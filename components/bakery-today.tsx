@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup, type SquareSyncStatus } from "@/lib/bakery-orders";
+import { closedAvailability, pickupLabel, productionPlan, remaining, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
 import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; squareSync?: SquareSyncStatus | null };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -75,7 +75,9 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
       } else {
         const next = await request(action);
         setResult(next);
-        if ("windowId" in action) {
+        if (action.action === "schedule_window_sms") setNotice("Text announcement scheduled for confirmed subscribers.");
+        else if (action.action === "schedule_window_email") setNotice("Email announcement scheduled.");
+        else if ("windowId" in action) {
           const window = next.data.windows.find((item) => item.id === action.windowId);
           const verified = next.availability.id === action.windowId ? " Verified in the availability feed." : "";
           if (action.action === "availability") {
@@ -167,7 +169,8 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
         {plan.refundReview.map((order) => <RefundReview key={order.id + order.refund} order={order} save={save} busy={busy} />)}
       </section>}
       {client && <BakeryAlerts client={client} />}
-      {!demo && <BakeryControls windows={result.data.windows} availability={result.availability} save={save} busy={busy} library={library} />}
+      {!demo && <BakeryControls windows={result.data.windows} availability={result.availability} catalog={result.checkoutCatalog} canScheduleSms={result.canScheduleSms} scheduledEmail={result.scheduledEmail}
+        save={save} busy={busy} library={library} />}
     </>}
   </section>;
 }

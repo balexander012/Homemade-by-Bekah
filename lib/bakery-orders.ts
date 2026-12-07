@@ -13,8 +13,15 @@ const supply = z.object({ name: label, quantity: count.min(1), unit: label });
 export const mapping = z.object({ parts: z.array(versionPart).max(20), packaging: z.array(supply).max(10) });
 const windowIdentity = { windowId: z.uuid(), revision: count };
 const times = { label, opensAt: timestamp, closesAt: timestamp };
+const checkoutCatalogFields = {
+  id: variantId, label, variationId: pickupLineId, size: z.number().int().min(0).max(100),
+  flavors: z.record(variantId, label), active: z.boolean(), revision: z.number().int().min(-1),
+};
 export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sync_sandbox_pickups") }),
+  z.object({ action: z.literal("schedule_window_email"), windowId: z.uuid(), kind: z.enum(["orders_open","orders_closing"]), at: timestamp }),
+  z.object({ action: z.literal("schedule_window_sms"), windowId: z.uuid(), kind: z.enum(["open","closing"]), at: timestamp }),
+  z.object({ action: z.literal("checkout_catalog"), ...checkoutCatalogFields }),
   z.object({ action: z.literal("retry_square_record"), kind: z.enum(["payment", "order"]), reference: pickupLineId }),
   z.object({ action: z.literal("sync_square_pickups"), automatic: z.boolean().optional() }),
   z.object({ action: z.literal("create_window"), ...times }),
@@ -34,8 +41,14 @@ export const orderLine = z.object({ id: variantId, label, quantity: count.min(1)
 const buyer = { buyer: z.string().trim().min(1).max(120), email: z.email().max(254), pickup: timestamp };
 const nonemptyItems = z.record(variantId, count.min(1).max(1000))
   .refine((items) => { const size = Object.keys(items).length; return size > 0 && size <= 50; });
+export const checkoutSelection = z.object({
+  variantId, catalogRevision: z.number().int().min(0), quantity: count.min(1).max(1000),
+  flavors: z.record(variantId, count.min(1).max(100)),
+});
 export const checkoutAction = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("reserve"), id: z.uuid(), windowId: z.uuid(), ...buyer, items: nonemptyItems }),
+  z.object({ action: z.literal("catalog") }),
+  z.object({ action: z.literal("reserve"), id: z.uuid(), windowId: z.uuid(), ...buyer, items: nonemptyItems,
+    selections: z.array(checkoutSelection).min(1).max(50).optional() }),
   z.object({ action: z.enum(["begin", "cancel_fulfillment"]), id: z.uuid() }),
   z.object({ action: z.literal("register"), id: z.uuid(), ...buyer, amount: z.number().int().min(1).max(100000000), test: z.boolean(),
     items: z.array(orderLine).min(1).max(50).refine((items) => new Set(items.map((item) => item.id)).size === items.length) }),
@@ -49,6 +62,10 @@ export type Order = {
 export type Variant = {
   id: string; label: string; price: number; capacity: number; sold_out: boolean; mapping: z.infer<typeof mapping> | null;
 };
+export type CheckoutCatalogItem = {
+  id: string; label: string; square_variation_id: string; selection_size: number;
+  flavors: Record<string, string>; active: boolean; revision: number;
+};
 export type OrderingWindow = {
   id: string; label: string; state: "draft" | "open" | "closed"; opens_at: string; closes_at: string; revision: number;
   email: "none" | "pending" | "sending" | "sent" | "failed" | "review" | "skipped";
@@ -56,6 +73,7 @@ export type OrderingWindow = {
 };
 export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status">;
 export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
+export type ScheduledWindowEmail = { window: string; kind: "orders_open" | "orders_closing"; sendAt: string; state: string };
 export type SquareSyncStatus = {
   checkedThrough: string | null;
   lastWebhookAt: string | null;

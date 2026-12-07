@@ -1,6 +1,7 @@
+import { smsSendEnabled } from "@/lib/bakery-sms";
 import { z } from "zod";
 import { IntegrationError } from "@/lib/integration";
-import { dashboardAction, type Dashboard, type SandboxPickup, type SquareSyncStatus } from "@/lib/bakery-orders";
+import { dashboardAction, type CheckoutCatalogItem, type Dashboard, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { bakeryFailure, bakeryRpc, boundedBody, liveAvailability, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 
 import { drainSquareWork, reconcileSquare } from "@/lib/bakery-square";
@@ -26,12 +27,15 @@ function syncEnvironment() {
 
 async function dashboard() {
   const environment = syncEnvironment();
-  const [data, availability, sandboxPickups, squareSync] = await Promise.all([
+  const scheduleEmail = process.env.BAKERY_ENABLE_SCHEDULED_EMAILS === "1" && process.env.BAKERY_ENABLE_BROADCASTS === "1";
+  const [data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail] = await Promise.all([
     bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
     environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
+    process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1" ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
+    scheduleEmail ? bakeryRpc<ScheduledWindowEmail[]>("bakery_scheduled_window_email") : null,
   ]);
-  return Response.json({ data, availability, sandboxPickups, squareSync,
+  return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail, canScheduleSms: smsSendEnabled(),
     canReuseMappings: process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1",
     canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
@@ -65,6 +69,26 @@ export async function POST(request: Request) {
       });
       if (!requeued) throw new IntegrationError("Refresh Square status before retrying this record.", 409);
       await drainSquareWork();
+      return await dashboard();
+    }
+    if (input.action === "schedule_window_email") {
+      if (process.env.BAKERY_ENABLE_SCHEDULED_EMAILS !== "1" || process.env.BAKERY_ENABLE_BROADCASTS !== "1")
+        throw new IntegrationError("Email scheduling is unavailable.", 503);
+      if (!await bakeryRpc<boolean>("bakery_schedule_window_email", { p_actor: actor,
+        p_window: input.windowId, p_kind: input.kind, p_when: input.at }))
+        throw new IntegrationError("This announcement has already started.", 409);
+      return await dashboard();
+    }
+    if (input.action === "schedule_window_sms") {
+      if (!smsSendEnabled()) throw new IntegrationError("SMS scheduling is disabled.", 503);
+      await bakeryRpc("bakery_schedule_window_sms", { p_actor: actor,
+        p_window: input.windowId, p_kind: input.kind, p_when: input.at });
+      return await dashboard();
+    }
+    if (input.action === "checkout_catalog") {
+      if (process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT !== "1") throw new IntegrationError("Catalog changes are disabled.", 409);
+      const { action, ...data } = input;
+      await bakeryRpc("bakery_edit_checkout_variant", { p_actor: actor, p_data: data });
       return await dashboard();
     }
     if (input.action === "map_pickup_line") {

@@ -1,5 +1,5 @@
 import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { financePeriod, manualMoney, type FinanceSummary } from "@/lib/bakery-finance";
+import { costAction, financePeriod, manualMoney, type FinanceSummary, type InventoryCosts } from "@/lib/bakery-finance";
 import { IntegrationError } from "@/lib/integration";
 
 async function authorize(request: Request) {
@@ -14,15 +14,35 @@ export async function GET(request: Request) {
   try {
     await authorize(request);
     const input = financePeriod.parse(Object.fromEntries(new URL(request.url).searchParams));
-    const data = await bakeryRpc<FinanceSummary>("bakery_finance_summary", { p_from: input.from, p_until: input.through });
-    return Response.json(data, { headers: privateHeaders });
+    const period = { p_from: input.from, p_until: input.through };
+    const [data, costs, payouts] = await Promise.all([
+      bakeryRpc<FinanceSummary>("bakery_finance_summary", period),
+      process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1"
+        ? bakeryRpc<InventoryCosts>("bakery_finance_cost_summary", period) : null,
+      process.env.BAKERY_ENABLE_PAYOUTS === "1"
+        ? bakeryRpc<FinanceSummary["payouts"]>("bakery_finance_payouts", period) : null,
+    ]);
+    return Response.json({ ...data, costs, payouts }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 
 export async function POST(request: Request) {
   try {
     const actor = await authorize(request);
-    const { id, ...data } = manualMoney.parse(JSON.parse(await boundedBody(request, 4096)));
+    const raw = JSON.parse(await boundedBody(request, 4096));
+    const cost = costAction.safeParse(raw);
+    if (cost.success) {
+      if (process.env.BAKERY_ENABLE_INVENTORY_COSTING !== "1") throw new IntegrationError("Inventory costing is unavailable.", 503);
+      if (cost.data.action === "approve_costing") await bakeryRpc("bakery_approve_cost_policy", { p_actor: actor });
+      else {
+        const { id, item, revision, cents, note } = cost.data;
+        if (!await bakeryRpc("bakery_open_inventory_cost", {
+          p_actor: actor, p_id: id, p_item: item, p_revision: revision, p_value: cents, p_note: note,
+        })) throw new IntegrationError("This opening value reference is already used.", 409);
+      }
+      return Response.json({ saved: true }, { headers: privateHeaders });
+    }
+    const { id, ...data } = manualMoney.parse(raw);
     const saved = await bakeryRpc<boolean>("bakery_record_money", { p_id: id, p_actor: actor, p_data: data });
     if (!saved) throw new IntegrationError("This financial entry reference is already used.", 409);
     return Response.json({ saved }, { headers: privateHeaders });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { easternInput, easternInstant, pickupLabel, type DashboardAction, type OrderingWindow, type PublicAvailability, type Variant } from "@/lib/bakery-orders";
+import { easternInput, easternInstant, pickupLabel, type CheckoutCatalogItem, type DashboardAction, type OrderingWindow, type PublicAvailability, type ScheduledWindowEmail, type Variant } from "@/lib/bakery-orders";
 import type { Library } from "@/lib/domain";
 import { Button, Field } from "./ui";
 
@@ -109,7 +109,8 @@ function SlotForm({ window, save, busy }: { window: OrderingWindow; save: Save; 
   </form>;
 }
 
-export function BakeryControls({ windows, availability, library, busy, save }: {
+export function BakeryControls({ windows, availability, library, busy, save, catalog, canScheduleSms, scheduledEmail }: {
+  catalog?: CheckoutCatalogItem[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null;
   windows: OrderingWindow[]; availability: PublicAvailability; library: Library; busy: boolean; save: Save;
 }) {
   const [chosen, setChosen] = useState("");
@@ -132,6 +133,40 @@ export function BakeryControls({ windows, availability, library, busy, save }: {
             if (confirm(`Open ${selected.label} and queue an email to subscribers?`)) void save({ action: "notify", ...identity });
           }}>Open &amp; notify</Button>
       </div>
+      {scheduledEmail && selected.state === "open" && <details><summary>Schedule an order email</summary>
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const kind = data.get("kind") === "orders_closing" ? "orders_closing" : "orders_open";
+          if (confirm("Schedule this email for customers who confirmed order alerts?"))
+            void save({ action: "schedule_window_email", windowId: selected.id, kind, at: easternInstant(String(data.get("at"))) });
+        }}>
+          <div className="cols">
+            <Field label="Email announcement"><select name="kind"><option value="orders_open">Orders open</option><option value="orders_closing">Orders closing</option></select></Field>
+            <Field label="Send date and time in Eastern time"><input name="at" type="datetime-local"
+              min={easternInput(selected.opens_at)} max={easternInput(selected.closes_at)} required /></Field>
+          </div>
+          <div><Button tone="secondary" type="submit" disabled={busy}>Schedule email</Button></div>
+        </form>
+        {scheduledEmail.filter((entry) => entry.window === selected.id).map((entry) => <p key={entry.kind}>
+          {entry.kind === "orders_open" ? "Opening email" : "Closing email"} · {pickupLabel(entry.sendAt)} · {emailLabel[entry.state as keyof typeof emailLabel] ?? entry.state}</p>)}
+      </details>}
+      {canScheduleSms && selected.state === "open" && <details><summary>Schedule a text announcement</summary>
+        <form className="stack" onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const kind = data.get("kind") === "closing" ? "closing" : "open";
+          if (confirm("Schedule this text for customers who confirmed SMS alerts?"))
+            void save({ action: "schedule_window_sms", windowId: selected.id, kind, at: easternInstant(String(data.get("at"))) });
+        }}>
+          <div className="cols">
+            <Field label="Text announcement"><select name="kind"><option value="open">Orders open</option><option value="closing">Orders closing</option></select></Field>
+            <Field label="Send date and time in Eastern time"><input name="at" type="datetime-local"
+              min={easternInput(selected.opens_at)} max={easternInput(selected.closes_at)} required /></Field>
+          </div>
+          <div><Button tone="secondary" type="submit" disabled={busy}>Schedule text</Button></div>
+        </form>
+      </details>}
       <details><summary>Window times</summary><WindowForm key={selected.id + selected.revision} item={selected} save={save} busy={busy} /></details>
       <details><summary>Items and flavors</summary>
         <div className="stack">
@@ -152,6 +187,45 @@ export function BakeryControls({ windows, availability, library, busy, save }: {
         <SlotForm window={selected} save={save} busy={busy} />
       </details>
     </>}
+    {catalog && <details><summary>Checkout products</summary>
+      {catalog.map((item) => <details key={item.id + item.revision}><summary>{item.label}</summary><CatalogVariantForm item={item} busy={busy} save={save} /></details>)}
+      <details><summary>Add a checkout product</summary><CatalogVariantForm busy={busy} save={save} /></details>
+    </details>}
     <details open={!selected}><summary>New ordering window</summary><WindowForm save={save} busy={busy} /></details>
   </section>;
+}
+
+function CatalogVariantForm({ item, busy, save }: { item?: CheckoutCatalogItem; busy: boolean; save: Save }) {
+  const [flavorCount, setFlavorCount] = useState(Object.keys(item?.flavors ?? {}).length);
+  const initialFlavors = Object.entries(item?.flavors ?? {});
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const flavors = Object.fromEntries(Array.from({ length: flavorCount }, (_, index) =>
+      [String(fields.get("flavor-slug-" + index)).trim(), String(fields.get("flavor-label-" + index)).trim()]));
+    void save({ action: "checkout_catalog", revision: item?.revision ?? -1,
+      id: item?.id ?? String(fields.get("id")), label: String(fields.get("label")), variationId: String(fields.get("variationId")),
+      size: Number(fields.get("size")), flavors, active: fields.has("active"),
+    });
+  }
+  return <form className="stack" onSubmit={submit}>
+    <div className="cols">
+      <Field label="Storefront product ID"><input name="id" defaultValue={item?.id} readOnly={Boolean(item)} pattern="[a-z0-9][a-z0-9_-]{0,99}" required /></Field>
+      <Field label="Name customers see"><input name="label" defaultValue={item?.label} maxLength={100} required /></Field>
+      <Field label="Square variation ID"><input name="variationId" defaultValue={item?.square_variation_id} maxLength={100} required /></Field>
+      <Field label="Pieces to choose (0 for a standard item)"><input name="size" type="number"
+        defaultValue={item?.selection_size ?? 0} min="0" max="100" required /></Field>
+    </div>
+    {Array.from({ length: flavorCount }, (_, index) => <div className="cols" key={index}>
+      <Field label={`Flavor ID ${index + 1}`}><input name={`flavor-slug-${index}`} defaultValue={initialFlavors[index]?.[0]}
+        pattern="[a-z0-9][a-z0-9_-]{0,99}" required /></Field>
+      <Field label={`Flavor name ${index + 1}`}><input name={`flavor-label-${index}`} defaultValue={initialFlavors[index]?.[1]} maxLength={100} required /></Field>
+    </div>)}
+    <label className="line"><input name="active" type="checkbox" defaultChecked={item?.active ?? false} />Available for configured windows</label>
+    <div className="actions">
+      <Button tone="secondary" disabled={busy || flavorCount >= 20} onClick={() => setFlavorCount(flavorCount + 1)}>Add flavor choice</Button>
+      {flavorCount > 0 && <Button tone="secondary" disabled={busy} onClick={() => setFlavorCount(flavorCount - 1)}>Remove last choice</Button>}
+      <Button type="submit" disabled={busy}>Save product</Button>
+    </div>
+  </form>;
 }

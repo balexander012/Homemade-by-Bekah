@@ -17,7 +17,21 @@ export const manualMoney = z.object({
   sourceReference: z.string().trim().min(1).max(100).optional(),
 }).refine((data) => data.taxCents === undefined || data.taxCents <= data.cents);
 
+export const costAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("approve_costing"), approved: z.literal(true) }),
+  z.object({
+    action: z.literal("opening_value"), id: z.uuid(), item: z.uuid(), revision: z.number().int().min(0),
+    cents: minorMoney, note: z.string().trim().min(3).max(240),
+  }),
+]);
+export type InventoryCosts = {
+  method: "moving_weighted_average" | null; ingredientUse: number | null; packagingUse: number | null; waste: number | null;
+  unknownMovements: number; openingValuesNeeded: { id: string; name: string; quantity: number; unit: string; revision: number }[];
+};
 export type FinanceSummary = {
+  costs?: InventoryCosts | null;
+  payouts?: { id: string; created_at: string; status: string; amount_cents: number; entries_complete: boolean;
+    entry_total: number | null; unmatched_entries: number }[] | null;
   square: {
     payments: number; collected: number; tax: number | null; tips: number | null; discounts: number | null;
     fees: number | null; taxMissing: number; feeMissing: number; refundTotalOnPaymentCohort: number;
@@ -64,4 +78,30 @@ export function salesByProduct(sales: FinanceSummary["productSales"]) {
     }
   }
   return [...products].map(([id, product]) => ({ id, ...product })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function financeCsv(summary: FinanceSummary) {
+  const rows: [string, string, string | number | null][] = [
+    ["Square", "Total charged", summary.square.collected],
+    ["Square", "Verified tax collected", summary.square.tax],
+    ["Square", "Tips", summary.square.tips],
+    ["Square", "Verified fees", summary.square.fees],
+    ["Square", "Matched refunds in period", summary.refunds.refunded],
+    ["Square", "Refund fee adjustments", summary.refunds.feeAdjustments],
+    ["Inventory", "Purchases with recorded costs", summary.inventoryPurchases.total],
+  ];
+  if (summary.costs) rows.push(
+    ["Production", "Cost of ingredients used", summary.costs.ingredientUse],
+    ["Production", "Cost of packaging used", summary.costs.packagingUse],
+    ["Production", "Cost of recorded waste and expiration", summary.costs.waste],
+  );
+  for (const entry of summary.entries) rows.push([entry.occurred_on, entry.memo, entry.cents]);
+  const escaped = (value: string | number | null) => {
+    if (typeof value === "number") return String(value);
+    let field = value ?? "";
+    if (["=", "+", "@", "-", "\t", "\r"].includes(field[0])) field = "'" + field;
+    return '"' + field.replaceAll('"', '""') + '"';
+  };
+  return [["Source or date", "Description", "Amount in cents"], ...rows]
+    .map((row) => row.map(escaped).join(",")).join("\r\n") + "\r\n";
 }

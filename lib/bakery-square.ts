@@ -311,6 +311,65 @@ export async function backfillSquarePickups({ from, until, cursor }: z.infer<typ
   return { queued, scanned: page.orders.length, cursor: page.cursor ?? null };
 }
 
+const payoutMoney = z.union([signedMoney, z.object({ amount: z.number().int(), currency_code: z.literal("USD") })]);
+const payoutRecord = z.object({
+  id: paymentId, location_id: paymentId, status: z.string().max(20), created_at: iso, updated_at: iso, amount_money: payoutMoney,
+});
+const payoutEntry = z.object({
+  id: paymentId, payout_id: paymentId, effective_at: iso, type: z.string().max(50),
+  gross_amount_money: payoutMoney, fee_amount_money: payoutMoney, net_amount_money: payoutMoney,
+  type_charge_details: z.object({ payment_id: paymentId }).optional(),
+  type_refund_details: z.object({ payment_id: paymentId, refund_id: paymentId }).optional(),
+});
+export const squarePayoutScan = z.object({
+  action: z.literal("scan_payouts"),
+  from: iso, until: iso, cursor: z.string().min(1).max(4096).optional(),
+}).refine(({ from, until }) => {
+  const range = Date.parse(until) - Date.parse(from);
+  return range > 0 && range <= 7 * 86400000 && Date.parse(until) <= Date.now();
+});
+
+export async function scanSquarePayouts({ from, until, cursor }: z.infer<typeof squarePayoutScan>) {
+  const { location, mode } = config();
+  if (process.env.BAKERY_ENABLE_PAYOUTS !== "1" || mode !== "production" || process.env.VERCEL_ENV !== "production")
+    throw new IntegrationError("Settlement import is unavailable.", 503);
+  const query = new URLSearchParams({ location_id: location, begin_time: from, end_time: until, limit: "3" });
+  if (cursor) query.set("cursor", cursor);
+  const list = z.object({ payouts: z.array(payoutRecord).default([]), cursor: z.string().optional() })
+    .parse(await squareRequest("/v2/payouts?" + query));
+  if (cursor && list.cursor === cursor) throw new IntegrationError("Square settlement cursor did not advance.", 503);
+  let imported = 0;
+  const deadline = Date.now() + 38_000;
+  for (const payout of list.payouts) {
+    if (payout.location_id !== location) throw new IntegrationError("Settlement did not match the configured bakery location.", 409);
+    const observed = new Set<string>();
+    const entries = [];
+    const request = new URLSearchParams({ limit: "100" });
+    for (;;) {
+      if (Date.now() + 8_000 >= deadline) throw new IntegrationError("Settlement import paused at the last completed page.", 503);
+      const page = z.object({ payout_entries: z.array(payoutEntry).default([]), cursor: z.string().optional() })
+        .parse(await squareRequest("/v2/payouts/" + payout.id + "/payout-entries?" + request));
+      for (const entry of page.payout_entries) {
+        if (entry.payout_id !== payout.id || observed.has(entry.id))
+          throw new IntegrationError("Settlement entries could not be verified.", 409);
+        observed.add(entry.id);
+        entries.push({ id: entry.id, type: entry.type, at: entry.effective_at,
+          gross: entry.gross_amount_money.amount, fee: entry.fee_amount_money.amount, net: entry.net_amount_money.amount,
+          payment: entry.type_charge_details?.payment_id ?? entry.type_refund_details?.payment_id ?? null,
+          refund: entry.type_refund_details?.refund_id ?? null });
+      }
+      if (!page.cursor) break;
+      if (page.cursor === request.get("cursor")) throw new IntegrationError("Square settlement entry cursor did not advance.", 503);
+      request.set("cursor", page.cursor);
+    }
+    if (await bakeryRpc<boolean>("bakery_sync_payout", { p_data: {
+      id: payout.id, location, status: payout.status, createdAt: payout.created_at,
+      updatedAt: payout.updated_at, amount: payout.amount_money.amount,
+    }, p_entries: entries, p_complete: true })) imported++;
+  }
+  return { imported, cursor: list.cursor ?? null };
+}
+
 export function drainSquareWork(deadline = Date.now() + 35_000) {
   return runSquareWork(config().mode, deadline, ({ kind, reference }) =>
     kind === "payment" ? reconcilePayment(reference) : reconcileOrder(reference));

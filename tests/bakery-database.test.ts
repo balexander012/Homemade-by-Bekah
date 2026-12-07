@@ -52,6 +52,12 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070012_marketing_consent.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070013_financial_reporting.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070014_owner_alerts.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070015_structured_checkout.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070016_sms_consent_delivery.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070017_inventory_costing.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070018_square_payouts.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070019_bakery_shopping.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070020_window_email_schedule.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -67,7 +73,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 33, total: 33 });
+  expect(protection.rows[0]).toEqual({ protected: 43, total: 43 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -520,4 +526,130 @@ it("claims one new-order alert per authorized owner and isolates device deliveri
   await invoke("owner_alert_preferences", kitchen, actor, []);
   await invoke("cancel_fulfillment", kitchen, order);
   await expect(claim([actor])).resolves.toBeNull();
+});
+
+it("validates each mixed box selection and counts stable variant capacity across distinct checkout lines", async () => {
+  const kitchen = randomUUID();
+  const salesWindow = randomUUID();
+  const first = randomUUID();
+  const later = randomUUID();
+  const variant = "fixture-box";
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Test boxes',now()-interval '1 day','2090-12-09','open')", [salesWindow,kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,$2,'Six cookies',2400,2)", [salesWindow,variant]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,10)", [salesWindow,pickup]);
+  await invoke("edit_checkout_variant", kitchen, actor, {
+    id: variant, label: "Six cookies", variationId: "square-six", size: 6,
+    flavors: { chocolate: "Chocolate", espresso: "Espresso" }, active: true, revision: -1,
+  });
+  const choice = { variantId: variant, catalogRevision: 0, quantity: 1 };
+  const details = { buyer: "Fixture", email: "mixed@example.test", pickup, items: { [variant]: 2 },
+    selections: [{ ...choice, flavors: { chocolate: 4, espresso: 2 } }, { ...choice, flavors: { chocolate: 6 } }],
+  };
+  await expect(invoke("reserve_structured", kitchen, first, salesWindow, {
+    ...details, selections: [{ ...choice, flavors: { chocolate: 4 } }, details.selections[1]],
+  })).rejects.toThrow("exact quantity of flavors");
+  const quote = await invoke<{ amount: number; quotedItems: { id: string; label: string }[] }>("reserve_structured", kitchen, first, salesWindow, details);
+  expect(quote).toMatchObject({ amount: 4800,
+    quotedItems: [{ label: "Six cookies · 4 × Chocolate, 2 × Espresso" }, { label: "Six cookies · 6 × Chocolate" }] });
+  expect(quote.quotedItems[0].id).not.toBe(quote.quotedItems[1].id);
+  await expect(invoke("reserve_structured", kitchen, first, salesWindow, details)).resolves.toEqual(quote);
+  await expect(invoke("reserve_structured", kitchen, later, salesWindow, details)).rejects.toThrow("Item is sold out");
+  await expect(invoke("availability", kitchen)).resolves.toMatchObject({ variants: [{ id: variant, available: false }] });
+});
+
+it("keeps SMS separate from email and stops scheduled texts after a verified STOP", async () => {
+  const kitchen = randomUUID();
+  const salesWindow = randomUUID();
+  const first = "+12025550101";
+  const optedOut = "+12025550102";
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Text fixture',now()-interval '1 hour',now()+interval '1 day','open')", [salesWindow,kitchen]);
+  await expect(invoke("apply_sms_keyword", kitchen, first, "fixture-start-without-form", "START")).resolves.toBe(false);
+  for (const customer of [first,optedOut]) {
+    await invoke("request_sms_consent", kitchen, customer, "https://bakery.example.test", "sms fixture version");
+    await expect(invoke("apply_sms_keyword", kitchen, customer, "sms-start-" + customer, "START")).resolves.toBe(true);
+  }
+  const scheduled = new Date(Date.now() - 500).toISOString();
+  await expect(invoke("schedule_window_sms", kitchen, actor, salesWindow, "open", scheduled)).resolves.toBe(2);
+  await expect(invoke("schedule_window_sms", kitchen, actor, salesWindow, "open", scheduled)).resolves.toBe(0);
+  await expect(invoke("apply_sms_keyword", kitchen, optedOut, "sms-stop-fixture", "STOP")).resolves.toBe(true);
+  const next = await invoke<{ id: string; lease: string; phone: string }>("claim_window_sms", kitchen);
+  expect(next.phone).toBe(first);
+  await expect(invoke("claim_window_sms", kitchen)).resolves.toBeNull();
+  await expect(invoke("record_sms_receipt", kitchen, next.id, "sms-provider-fixture", "delivered")).resolves.toBe(true);
+  await expect(invoke("finish_window_sms", kitchen, next.id, next.lease, "accepted", "sms-provider-fixture")).resolves.toBe(false);
+  const emailConsent = await db.query("select count(*)::int from bakery.marketing_contacts where workspace=$1", [kitchen]);
+  expect(emailConsent.rows[0]).toEqual({ count: 0 });
+});
+
+it("snapshots approved moving-average consumption cost before later purchase prices change", async () => {
+  const kitchen = randomUUID();
+  const item = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await invoke("add_inventory_item", kitchen, actor, item, { name: "Costed flour", unit: "g", kind: "ingredient" });
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 0, { kind: "count", quantity: 500 });
+  await expect(invoke("open_inventory_cost", kitchen, actor, randomUUID(), item, 1, 400, "Opening receipt"))
+    .rejects.toThrow("Approve the inventory costing method");
+  await invoke("approve_cost_policy", kitchen, actor);
+  await expect(invoke("open_inventory_cost", kitchen, actor, randomUUID(), item, 1, 400, "Opening receipt")).resolves.toBe(true);
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 1, { kind: "receive", quantity: 500, costCents: 600 });
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 2, { kind: "bake", quantity: 300, batchId: randomUUID() });
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 3, { kind: "receive", quantity: 700, costCents: 1400 });
+  await expect(invoke("finance_cost_summary", kitchen, "2020-01-01", "2090-12-31")).resolves.toMatchObject({
+    method: "moving_weighted_average", ingredientUse: 300, unknownMovements: 0,
+  });
+});
+
+it("preserves grocery decisions and puts a receipt into physical stock exactly once", async () => {
+  const kitchen = randomUUID();
+  const item = randomUUID();
+  const shoppingId = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await invoke("add_inventory_item", kitchen, actor, item, { name: "Unsalted butter", kind: "ingredient", unit: "g" });
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 0, { kind: "count", quantity: 100 });
+  const suggestion = { item, suggested: true, label: "Unsalted butter", neededOn: "2090-12-08", quantity: 500, packs: 1 };
+  await invoke("save_shopping_item", kitchen, actor, shoppingId, suggestion);
+  await invoke("update_shopping_item", kitchen, actor, shoppingId, 0, { state: "purchased", expectedOn: "2090-12-07", bought: 500, costCents: 550 });
+  await invoke("save_shopping_item", kitchen, actor, randomUUID(), { ...suggestion, quantity: 1000, packs: 2 });
+  await expect(invoke("shopping_items", kitchen)).resolves.toMatchObject([{ state: "purchased", quantity: 500 }]);
+  await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: [{ quantity: 100 }] });
+  const receipt = { state: "received", received: 500, costCents: 550, receipt: "Receipt fixture" };
+  await invoke("update_shopping_item", kitchen, actor, shoppingId, 1, receipt);
+  await invoke("update_shopping_item", kitchen, actor, shoppingId, 1, receipt);
+  await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: [{ quantity: 600 }] });
+  await expect(invoke("shopping_items", kitchen)).resolves.toMatchObject([{ state: "received", received_quantity: 500 }]);
+});
+
+it("deduplicates deposits and measures entry reconciliation without mixing deposits into sale totals", async () => {
+  const kitchen = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  const payout = { id: "payout-fixture", location: "bakery-location", status: "PAID", amount: 850,
+    createdAt: "2090-12-08T16:00:00Z", updatedAt: "2090-12-08T16:00:00Z" };
+  const entries = [{ id: "payout-charge", type: "CHARGE", gross: 1000, fee: 150, net: 850,
+    at: "2090-12-08T16:00:00Z", payment: "unknown-provider-payment" }];
+  await expect(invoke("sync_payout", kitchen, payout, entries, true)).resolves.toBe(true);
+  await expect(invoke("sync_payout", kitchen, payout, entries, true)).resolves.toBe(true);
+  await expect(invoke("finance_payouts", kitchen, "2090-12-08", "2090-12-08")).resolves.toMatchObject([
+    { amount_cents: 850, entry_total: 850, entries_complete: true, unmatched_entries: 1 },
+  ]);
+  await expect(invoke("finance_summary", kitchen, "2090-12-08", "2090-12-08"))
+    .resolves.toMatchObject({ square: { collected: 0 } });
+});
+
+it("delays a scheduled closing email and prevents a checkout window from scheduling two identical broadcasts", async () => {
+  const kitchen = randomUUID();
+  const salesWindow = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Closing email',now()-interval '1 hour',now()+interval '1 day','open')", [salesWindow,kitchen]);
+  const when = new Date(Date.now() + 180000).toISOString();
+  await expect(invoke("schedule_window_email", kitchen, actor, salesWindow, "orders_closing", when)).resolves.toBe(true);
+  await expect(invoke("schedule_window_email", kitchen, actor, salesWindow, "orders_closing", when)).resolves.toBe(true);
+  await expect(invoke("scheduled_window_email", kitchen)).resolves.toMatchObject([{ window: salesWindow, kind: "orders_closing", state: "pending" }]);
+  await expect(invoke("pending_jobs", kitchen, false, true)).resolves.toEqual([]);
 });
