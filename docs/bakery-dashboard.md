@@ -58,3 +58,11 @@ Use **Add manual order** for a phone, text, social media, or in-person order. En
 Use **Record payment received** after verifying the actual cash or external receipt. The amount must match the order total. An external payment needs a reference and can only be recorded once in the workspace. This records a finance entry and updates the order. It does not submit a payment to Square. Rescheduling updates the bake and pickup dates. Canceling fulfillment retires the remaining demand and keeps the original payment entry. Record any external refund separately.
 
 Manual orders currently have independent pickup entries. Verify available storefront capacity before accepting a manual pickup in an active storefront window. Existing Square or website reservations use their own provider reconciliation controls.
+
+## Customer records
+
+Apply migration `202612070022_customer_directory.sql` in staging before enabling the directory. Set `BAKERY_ENABLE_CUSTOMERS=1` and list the user IDs authorized for customer records in the server-only `BAKERY_CUSTOMER_MANAGER_IDS` setting. The Orders screen exposes Customers only to approved users in the configured workspace. Customer responses are private and never cached.
+
+An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
+
+Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

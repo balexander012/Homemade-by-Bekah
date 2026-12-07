@@ -19,6 +19,11 @@ export async function requireBakeryMember(request: Request) {
   return context.userId;
 }
 
+export function canManageCustomers(actor: string) {
+  return process.env.BAKERY_ENABLE_CUSTOMERS === "1" &&
+    (process.env.BAKERY_CUSTOMER_MANAGER_IDS ?? "").split(",").some((value) => value.trim() === actor);
+}
+
 function serverClient() {
   const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
   if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);

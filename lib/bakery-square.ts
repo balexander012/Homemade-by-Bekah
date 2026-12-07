@@ -119,7 +119,9 @@ export function linkedPickup(payment: SquarePayment, rawOrder: unknown, location
     pickup: pickup.pickup_at, lines: Object.fromEntries(items.map(({ id, label, quantity }) => [id, [label, quantity]])),
   } : null;
   const providerDetails = {
-    locationId: location, applicationId: application, customerId: order.customer_id ?? payment.customer_id ?? null,
+    locationId: location, applicationId: application,
+    customerId: order.customer_id && payment.customer_id && order.customer_id !== payment.customer_id
+      ? null : order.customer_id ?? payment.customer_id ?? null,
     placedAt: order.created_at ?? null, paymentCreatedAt: payment.created_at ?? null,
     paymentCapturedAt: payment.card_details?.card_payment_timeline?.captured_at ?? null,
     phone: pickup.recipient.phone_number ?? null, instructions: pickup.note ?? null, currency: "USD",

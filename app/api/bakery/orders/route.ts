@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { historyFilter, kitchenStep, manualOrderAction, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { IntegrationError } from "@/lib/integration";
 
@@ -10,7 +10,7 @@ function enabled() {
 export async function GET(request: Request) {
   try {
     enabled();
-    await requireBakeryMember(request);
+    const actor = await requireBakeryMember(request);
     const parameters = new URL(request.url).searchParams;
     if (parameters.has("id")) {
       const id = z.uuid().parse(parameters.get("id"));
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     }
     const filter = historyFilter.parse(Object.fromEntries(parameters));
     const rows = await bakeryRpc<OrderHistoryRow[]>("bakery_order_history", { p_filter: filter });
-    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25, manualEnabled: process.env.BAKERY_ENABLE_MANUAL_ORDERS === "1" }, { headers: privateHeaders });
+    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25, manualEnabled: process.env.BAKERY_ENABLE_MANUAL_ORDERS === "1", customersEnabled: canManageCustomers(actor) }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 

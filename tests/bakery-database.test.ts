@@ -59,6 +59,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070019_bakery_shopping.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070020_window_email_schedule.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070021_manual_orders.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070022_customer_directory.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -74,7 +75,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 44, total: 44 });
+  expect(protection.rows[0]).toEqual({ protected: 46, total: 46 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -733,5 +734,61 @@ it("prevents recording the same external payment against two manual orders", asy
     .toEqual([{ category: "cash_sale", cents: 1200 }]);
   await expect(invoke("order_details", workspace, ids[1])).resolves.toMatchObject({
     status: "paid", payment_id: null, manual: { payment_method: "cash" },
+  });
+});
+
+it("links exact Square customer identities and keeps namesakes and test customers separate", async () => {
+  const buyer = "Fixture Customer Directory";
+  const email = "customer-privacy@example.test";
+  async function importOrder(key: string, customerId: string, sandbox = false) {
+    const id = randomUUID();
+    await invoke("sync_square_pickup", workspace, id, {
+      squareOrderId: "customer-order-" + key, buyer, email, pickup, amount: 1200, test: sandbox,
+      items: [{ id: "loaf", label: "Loaf", quantity: 1, mapping: null }],
+    }, { id: "customer-payment-" + key, amount: 1200, status: "paid", refund: 0, updatedAt: pickup },
+    "fixture-customer-" + key, {
+      updatedAt: pickup, pickup, version: 1, state: "RESERVED", uid: "fixture-pickup", lines: { loaf: ["Loaf", 1] },
+    }, { customerId });
+    return id;
+  }
+  const a = await importOrder("one", "fixture-customer-one");
+  const b = await importOrder("two", "fixture-customer-one");
+  const sameName = await importOrder("three", "fixture-customer-other");
+  const sandbox = await importOrder("sandbox", "fixture-customer-sandbox", true);
+  const clients = await invoke<{ id: string; square_id: string }[]>("search_customers", workspace, buyer, 0);
+  expect(clients).toHaveLength(2);
+  const first = clients.find((client) => client.square_id === "fixture-customer-one")!;
+  const other = clients.find((client) => client.square_id === "fixture-customer-other")!;
+  await expect(invoke("customer_details", workspace, null, a)).resolves.toMatchObject({
+    id: first.id, orders: expect.arrayContaining([expect.objectContaining({ id: a }), expect.objectContaining({ id: b })]),
+    completed: 0, upcoming: 2, emailConsent: null, smsConsent: null,
+  });
+  await expect(invoke("customer_details", workspace, null, b)).resolves.toMatchObject({ id: first.id });
+  await expect(invoke("customer_details", workspace, null, sameName)).resolves.toMatchObject({ id: other.id });
+  await expect(invoke("customer_details", workspace, null, sandbox)).resolves.toBeNull();
+  await expect(invoke("customer_details", randomUUID(), first.id, null)).resolves.toBeNull();
+  await expect(invoke("review_customer_order", workspace, actor, a, other.id)).rejects.toMatchObject({ code: "40001" });
+  await expect(invoke("update_customer", workspace, outsider, first.id, 0, { name: buyer })).rejects.toMatchObject({ code: "42501" });
+  await expect(invoke("update_customer", workspace, actor, first.id, 0, { name: "Reviewed fixture contact", note: "Review note" })).resolves.toBe(true);
+  await importOrder("four", "fixture-customer-one");
+  await expect(invoke("customer_details", workspace, first.id, null)).resolves.toMatchObject({
+    name: "Reviewed fixture contact", note: "Review note", email: null, upcoming: 3,
+  });
+});
+
+it("requires an explicit link for manually entered orders that share the same buyer name", async () => {
+  const id = randomUUID();
+  const subsequent = randomUUID();
+  const buyer = "Same Name Manual Fixture";
+  const order = { buyer, channel: "phone", placedAt: new Date(Date.now() - 3_600_000).toISOString(),
+    pickup: pickup2, items: [{ label: "Loaf", unitCents: 1200, quantity: 1 }], discountCents: 0, tipCents: 0 };
+  for (const target of [id, subsequent]) await invoke("create_manual_order", workspace, actor, target, order);
+  await expect(invoke("customer_details", workspace, null, id)).resolves.toBeNull();
+  const reviewed = await invoke<string>("review_customer_order", workspace, actor, id, null);
+  await expect(invoke("review_customer_order", workspace, actor, id, null)).resolves.toBe(reviewed);
+  await expect(invoke("customer_details", workspace, null, subsequent)).resolves.toBeNull();
+  await expect(invoke("review_customer_order", workspace, actor, subsequent, reviewed)).resolves.toBe(reviewed);
+  await expect(invoke("customer_details", workspace, reviewed, null)).resolves.toMatchObject({
+    id: reviewed, orders: expect.arrayContaining([expect.objectContaining({ id }), expect.objectContaining({ id: subsequent })]),
   });
 });

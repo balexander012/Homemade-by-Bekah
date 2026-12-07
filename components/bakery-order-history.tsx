@@ -7,6 +7,7 @@ import { historyFilter, manualChannels, orderViews, type HistoryFilter, type Man
 import { pickupLabel, remaining } from "@/lib/bakery-orders";
 import { Button, Field, message } from "./ui";
 import { ManualOrderActions, ManualOrderForm } from "./bakery-manual-order";
+import { BakeryCustomers } from "./bakery-customers";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -27,6 +28,8 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   const [orders, setOrders] = useState<OrderHistoryRow[]>([]);
   const [more, setMore] = useState(false);
   const [manualEnabled, setManualEnabled] = useState(false);
+  const [customersEnabled, setCustomersEnabled] = useState(false);
+  const [showCustomers, setShowCustomers] = useState(false);
   const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<OrderHistoryDetail | null>(null);
   const [error, setError] = useState("");
@@ -44,8 +47,8 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     const query = new URLSearchParams({
       view: filter.view, query: filter.query, date: filter.date, dateField: filter.dateField, page: String(filter.page),
     });
-    void request<{ orders: OrderHistoryRow[]; more: boolean; manualEnabled: boolean }>(query, undefined, abort.signal)
-      .then((result) => { setOrders(result.orders); setMore(result.more); setManualEnabled(result.manualEnabled ?? false); })
+    void request<{ orders: OrderHistoryRow[]; more: boolean; manualEnabled: boolean; customersEnabled: boolean }>(query, undefined, abort.signal)
+      .then((result) => { setOrders(result.orders); setMore(result.more); setManualEnabled(result.manualEnabled ?? false); setCustomersEnabled(result.customersEnabled ?? false); })
       .catch((failure: unknown) => { if (!abort.signal.aborted) setError(message(failure)); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
@@ -89,8 +92,12 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     setReloading((value) => value + 1);
   }
 
+  if (showCustomers) return <BakeryCustomers client={client} workspace={workspace} order={selected?.id}
+    back={() => setShowCustomers(false)} showOrder={(id) => { setShowCustomers(false); void show(id); }} />;
+
   return <section className="stack" aria-labelledby="order-history-title">
     <div className="heading"><h1 id="order-history-title">Orders</h1><div className="actions">
+      {customersEnabled && !adding && <Button tone="secondary" onClick={() => setShowCustomers(true)}>{selected ? "Customer record" : "Customers"}</Button>}
       {manualEnabled && !adding && !selected && <Button disabled={loading} onClick={() => setAdding(true)}>Add manual order</Button>}
       <Button tone="secondary" onClick={back}>Back to Home</Button></div></div>
     {!client && <p>Sign in to see order history.</p>}
