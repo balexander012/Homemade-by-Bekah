@@ -1,9 +1,11 @@
 import { z } from "zod";
-import { authenticate, IntegrationError } from "@/lib/integration";
-import { dashboardAction, type Dashboard, type SandboxPickup } from "@/lib/bakery-orders";
-import { bakeryFailure, bakeryRpc, bakeryWorkspace, boundedBody, liveAvailability, privateHeaders } from "@/lib/bakery-server";
+import { IntegrationError } from "@/lib/integration";
+import { dashboardAction, type Dashboard, type SandboxPickup, type SquareSyncStatus } from "@/lib/bakery-orders";
+import { bakeryFailure, bakeryRpc, boundedBody, liveAvailability, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 
-import { reconcilePayments } from "@/lib/bakery-square";
+import { drainSquareWork, reconcileSquare } from "@/lib/bakery-square";
+
+import { squareWorkEnabled } from "@/lib/bakery-square-work";
 
 function sandboxEnabled() {
   return process.env.VERCEL_ENV === "preview" && process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
@@ -17,41 +19,50 @@ function productionSyncEnabled() {
 
 export const maxDuration = 60;
 
-async function dashboard() {
-  const [data, availability, sandboxPickups] = await Promise.all([
-    bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
-    sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
-  ]);
-  return Response.json({ data, availability, sandboxPickups, canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
+function syncEnvironment() {
+  if (!squareWorkEnabled()) return null;
+  return productionSyncEnabled() ? "production" : sandboxEnabled() ? "sandbox" : null;
 }
 
-async function member(request: Request) {
-  const context = await authenticate(request, false);
-  const workspace = bakeryWorkspace();
-  if (request.headers.get("x-bakery-workspace") !== workspace || !context.workspaces.some(({ id }) => id === workspace))
-    throw new IntegrationError("Open the bakery workspace to manage paid orders.", 403);
-  return context.userId;
+async function dashboard() {
+  const environment = syncEnvironment();
+  const [data, availability, sandboxPickups, squareSync] = await Promise.all([
+    bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
+    sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
+    environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
+  ]);
+  return Response.json({ data, availability, sandboxPickups, squareSync, canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
 
 export async function GET(request: Request) {
   try {
-    await member(request);
+    await requireBakeryMember(request);
     return await dashboard();
   } catch (error) { return bakeryFailure(error); }
 }
 
 export async function POST(request: Request) {
   try {
-    const actor = await member(request);
+    const actor = await requireBakeryMember(request);
     const input = dashboardAction.parse(JSON.parse(await boundedBody(request)));
     if (input.action === "sync_sandbox_pickups") {
       if (!sandboxEnabled()) throw new IntegrationError("Sandbox pickup sync is available only on the staging preview.", 403);
-      await reconcilePayments();
+      await reconcileSquare();
       return await dashboard();
     }
     if (input.action === "sync_square_pickups") {
       if (!productionSyncEnabled()) throw new IntegrationError("Live Square pickup sync is disabled.", 403);
-      await reconcilePayments({ automatic: input.automatic });
+      await reconcileSquare({ automatic: input.automatic });
+      return await dashboard();
+    }
+    if (input.action === "retry_square_record") {
+      const environment = syncEnvironment();
+      if (!environment) throw new IntegrationError("Square reconciliation is disabled.", 403);
+      const requeued = await bakeryRpc<boolean>("bakery_retry_square_work", {
+        p_environment: environment, p_kind: input.kind, p_reference: input.reference,
+      });
+      if (!requeued) throw new IntegrationError("Refresh Square status before retrying this record.", 409);
+      await drainSquareWork();
       return await dashboard();
     }
     if (input.action === "map_pickup_line") {
