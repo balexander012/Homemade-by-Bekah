@@ -22,8 +22,8 @@ export async function runSquareWork(
   environment: SquareEnvironment, deadline: number, reconcile: (job: Job) => Promise<Result>,
 ) {
   let applied = 0;
-  // A job uses at most two provider lookups, each with an eight second timeout.
-  for (let count = 0; count < 24 && Date.now() + 17_000 < deadline; count++) {
+  const perJobBudget = process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" ? 26_000 : 17_000;
+  for (let count = 0; count < 24 && Date.now() + perJobBudget < deadline; count++) {
     const job = await bakeryRpc<Job | null>("bakery_claim_square_work", { p_environment: environment });
     if (!job) break;
     let outcome = "done";

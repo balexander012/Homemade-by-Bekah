@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { escapeMailHtml, mailConfig, messageHtml, resend, ResendError } from "./bakery-mail";
 import { bakeryRpc, sameSecret } from "./bakery-server";
+import { durableConsent } from "./bakery-marketing-consent";
 import { pickupLabel } from "./bakery-orders";
 import { IntegrationError } from "./integration";
 
@@ -105,6 +106,14 @@ export async function recordCustomerMailReceipt(raw: string, headers: Headers) {
   const id = verifyResendWebhook(raw, headers, secret);
   if (!id) throw new IntegrationError("Invalid email provider signature.", 401);
   const event = z.object({ type: z.string(), created_at: z.iso.datetime({ offset: true }), data: z.unknown() }).parse(JSON.parse(raw));
+  if (durableConsent() && ["contact.updated", "contact.deleted"].includes(event.type)) {
+    const contact = z.object({ email: z.email(), unsubscribed: z.boolean().optional() }).parse(event.data);
+    if (contact.unsubscribed || event.type === "contact.deleted") {
+      return bakeryRpc<boolean>("bakery_record_marketing_opt_out", {
+        p_email: contact.email.toLowerCase(), p_event: id, p_at: event.created_at,
+      });
+    }
+  }
   const kinds: Record<string, string> = {
     "email.delivered": "delivered", "email.bounced": "suppressed",
     "email.complained": "suppressed", "email.suppressed": "suppressed", "email.failed": "review",

@@ -18,9 +18,9 @@ const sampleOrders: Dashboard = {
   ],
 };
 
-export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory }: {
+export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory, openFinance }: {
   client: SupabaseClient | null; workspace: string; library: Library; showRecipe: (id: string) => void;
-  startBake: (version: string, target: number) => void; openOrders?: () => void; openInventory?: () => void;
+  startBake: (version: string, target: number) => void; openOrders?: () => void; openInventory?: () => void; openFinance?: () => void;
 }) {
   const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
   const enabled = demo || (client !== null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1");
@@ -95,7 +95,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
   if (!enabled) return null;
   return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
     <div className="heading"><h2 id="bakery-today-title">Bakery orders</h2>
-      <div className="actions">{openOrders && <Button tone="secondary" onClick={openOrders}>View orders</Button>}
+      <div className="actions">{openFinance && <Button tone="secondary" onClick={openFinance}>Sales and costs</Button>}{openOrders && <Button tone="secondary" onClick={openOrders}>View orders</Button>}
       {client && <Button tone="secondary" disabled={busy} onClick={() => {
         if (result?.canSyncSquare) void save({ action: "sync_square_pickups" });
         else void refresh();

@@ -1,3 +1,5 @@
+import { runOwnerAlerts } from "@/lib/bakery-owner-alerts";
+import { runMarketingConsent } from "@/lib/bakery-marketing-consent";
 import { runCustomerMail } from "@/lib/bakery-customer-mail";
 import { authorizeServer, bakeryFailure, boundedBody, privateHeaders } from "@/lib/bakery-server";
 import { backfillSquarePickups, reconcileSquare, squareBackfill } from "@/lib/bakery-square";
@@ -12,14 +14,16 @@ export async function POST(request: Request) {
       return Response.json(await backfillSquarePickups(data), { headers: privateHeaders });
     }
     const deadline = Date.now() + 35000;
-    const [square, mail, customerMail] = await Promise.allSettled([
+    const [square, mail, customerMail, marketing, owners] = await Promise.allSettled([
       process.env.BAKERY_SQUARE_ACCESS_TOKEN ? reconcileSquare({ deadline }) : Promise.resolve(null),
       runMailJobs(deadline),
       runCustomerMail(deadline),
+      runMarketingConsent(deadline),
+      runOwnerAlerts(deadline),
     ]);
     return Response.json({
       reconciliation: square.status === "fulfilled" ? square.value : "failed",
-      notifications: mail.status === "fulfilled" && customerMail.status === "fulfilled" ? "checked" : "failed",
-    }, { headers: privateHeaders, status: square.status === "rejected" || mail.status === "rejected" || customerMail.status === "rejected" ? 503 : 200 });
+      notifications: mail.status === "fulfilled" && customerMail.status === "fulfilled" && marketing.status === "fulfilled" && owners.status === "fulfilled" ? "checked" : "failed",
+    }, { headers: privateHeaders, status: square.status === "rejected" || mail.status === "rejected" || customerMail.status === "rejected" || marketing.status === "rejected" || owners.status === "rejected" ? 503 : 200 });
   } catch (error) { return bakeryFailure(error); }
 }

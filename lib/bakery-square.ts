@@ -12,7 +12,9 @@ const iso = z.iso.datetime({ offset: true });
 const squarePayment = z.object({
   id: paymentId, location_id: z.string(), reference_id: z.string().optional(), order_id: paymentId.optional(),
   application_details: z.object({ application_id: z.string().optional() }).optional(),
-  customer_id: paymentId.nullish(), created_at: iso.optional(), refund_ids: z.array(paymentId).max(100).optional(),
+  customer_id: paymentId.nullish(), created_at: iso.optional(),
+  card_details: z.object({ card_payment_timeline: z.object({ captured_at: iso.optional() }).optional() }).optional(),
+  refund_ids: z.array(paymentId).max(100).optional(),
   processing_fee: z.array(z.object({ effective_at: iso.optional(), type: z.string().max(40), amount_money: signedMoney })).max(100).optional(),
   updated_at: iso, status: z.enum(["COMPLETED", "APPROVED", "PENDING", "FAILED", "CANCELED"]),
   amount_money: money, refunded_money: money.optional(),
@@ -119,6 +121,7 @@ export function linkedPickup(payment: SquarePayment, rawOrder: unknown, location
   const providerDetails = {
     locationId: location, applicationId: application, customerId: order.customer_id ?? payment.customer_id ?? null,
     placedAt: order.created_at ?? null, paymentCreatedAt: payment.created_at ?? null,
+    paymentCapturedAt: payment.card_details?.card_payment_timeline?.captured_at ?? null,
     phone: pickup.recipient.phone_number ?? null, instructions: pickup.note ?? null, currency: "USD",
     taxCents: order.total_tax_money?.amount ?? null, discountCents: order.total_discount_money?.amount ?? null,
     tipCents: order.total_tip_money?.amount ?? null, serviceChargeCents: order.total_service_charge_money?.amount ?? null,
@@ -129,7 +132,8 @@ export function linkedPickup(payment: SquarePayment, rawOrder: unknown, location
       effectiveAt: fee.effective_at, type: fee.type, cents: fee.amount_money.amount,
     })) ?? null,
     lines: order.line_items.map((item) => ({
-      id: item.uid, variationId: item.catalog_object_id ?? null, note: item.note ?? null, selection: squareSelection(item),
+      id: item.uid, name: item.name, quantity: Number(item.quantity), grossCents: item.gross_sales_money?.amount ?? null,
+      variationId: item.catalog_object_id ?? null, note: item.note ?? null, selection: squareSelection(item),
       modifiers: item.modifiers?.map((modifier) => ({
         id: modifier.uid, catalogId: modifier.catalog_object_id ?? null, name: modifier.name ?? null, quantity: modifier.quantity ?? null,
       })) ?? [],
@@ -162,9 +166,32 @@ async function apply(
   const args = { p_id: linked.id, p_data: linked.order, p_payment: canonical.data, p_event: event ?? null };
   if (!squareWorkEnabled() || !linked.fulfillment)
     return bakeryRpc<ReconciliationResult>("bakery_import_square_pickup", args);
-  return bakeryRpc<ReconciliationResult>("bakery_sync_square_pickup", {
+  const result = await bakeryRpc<ReconciliationResult>("bakery_sync_square_pickup", {
     ...args, p_fulfillment: linked.fulfillment, p_details: linked.providerDetails,
   });
+  if (process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" && mode === "production" && payment.refund_ids?.length &&
+      result !== "unlinked" && result !== "order_conflict")
+    await reconcileFinancialRefunds(payment, linked.id);
+  return result;
+}
+
+async function reconcileFinancialRefunds(payment: SquarePayment, orderId: string) {
+  const ids = payment.refund_ids ?? [];
+  if (ids.length > 5) throw new IntegrationError("This payment has refunds that require a scoped review.", 409);
+  const records = await Promise.all(ids.map(async (id) => {
+    const data = z.object({ refund: z.object({
+      id: paymentId, payment_id: paymentId, location_id: paymentId, amount_money: money,
+      created_at: iso, updated_at: iso, status: z.enum(["PENDING", "COMPLETED", "REJECTED", "FAILED"]),
+      processing_fee: z.array(z.object({ amount_money: signedMoney })).max(100).optional(),
+    }) }).parse(await squareRequest("/v2/refunds/" + id));
+    const refund = data.refund;
+    if (refund.id !== id || refund.payment_id !== payment.id || refund.location_id !== payment.location_id)
+      throw new IntegrationError("A Square refund did not match the sale.", 409);
+    return { id, payment: payment.id, orderId, createdAt: refund.created_at, updatedAt: refund.updated_at,
+      status: refund.status, amount: refund.amount_money.amount,
+      fee: refund.processing_fee?.reduce((total, entry) => total + entry.amount_money.amount, 0) ?? null };
+  }));
+  await bakeryRpc("bakery_square_financial_refunds", { p_payment: payment.id, p_data: records });
 }
 
 async function retrieveOrder(id: string) {

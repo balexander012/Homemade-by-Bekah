@@ -104,7 +104,7 @@ async function broadcast(job: Job) {
 }
 
 async function paidAlert(job: Job) {
-  if (process.env.BAKERY_ENABLE_PAID_ALERTS !== "1") return;
+  if (process.env.BAKERY_ENABLE_PAID_ALERTS !== "1" || process.env.BAKERY_ENABLE_MULTI_OWNER_ALERTS === "1") return;
   const recipient = process.env.BAKERY_ORDER_ALERT_EMAIL;
   const actor = z.uuid().safeParse(process.env.BAKERY_ORDER_ALERT_USER_ID);
   const url = appOrigin() + "/?order=" + job.reference;

@@ -49,6 +49,9 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070009_inventory_ledger.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070010_production_batches.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070011_customer_mail.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070012_marketing_consent.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070013_financial_reporting.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070014_owner_alerts.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -64,7 +67,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 24, total: 24 });
+  expect(protection.rows[0]).toEqual({ protected: 33, total: 33 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -433,4 +436,88 @@ it("freezes customer mail before sending and reconciles a verified event that ar
   await invoke("record_resend_receipt", kitchen, "mail-fixture-complaint", provider, "suppressed", "2090-12-07T22:02:00Z");
   await invoke("record_resend_receipt", kitchen, "mail-fixture-delayed", provider, "delivered", "2090-12-07T22:01:01Z");
   expect(await read()).toEqual({ status: "suppressed" });
+});
+
+it("records marketing confirmation durably and suppresses enrollment after an authoritative opt-out", async () => {
+  const kitchen = randomUUID();
+  const email = "consent-fixture@example.test";
+  const nonce = randomUUID();
+  const hash = "a".repeat(64);
+  const origin = "https://preview.example.test";
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  const claim = () => invoke<{ id: string; lease: string; kind: string } | null>("claim_marketing_consent", kitchen);
+  await expect(invoke("request_marketing_consent", kitchen, email, nonce, hash, origin)).resolves.toBe(true);
+  await expect(invoke("request_marketing_consent", kitchen, email, randomUUID(), "b".repeat(64), origin)).resolves.toBe(false);
+  const verification = await claim();
+  expect(verification).toMatchObject({ kind: "verify" });
+  await expect(invoke("finish_marketing_consent", kitchen, verification!.id, verification!.lease, "done")).resolves.toBe(true);
+  await expect(invoke("confirm_marketing_consent", kitchen, hash, origin)).resolves.toBe(true);
+  await expect(invoke("confirm_marketing_consent", kitchen, hash, origin)).resolves.toBe(true);
+  await expect(invoke("record_marketing_opt_out", kitchen, email, "unsub-fixture", "2090-12-07T22:00:00Z")).resolves.toBe(true);
+  await expect(claim()).resolves.toBeNull();
+  await expect(invoke("request_marketing_consent", kitchen, email, randomUUID(), "c".repeat(64), origin)).resolves.toBe(false);
+  const history = await db.query("select event from bakery.marketing_consent_events where workspace=$1 order by id", [kitchen]);
+  expect(history.rows).toEqual([{ event: "confirm" }, { event: "request" }, { event: "provider_opt_out" }]);
+});
+
+it("reports Square totals and actual fees once, with refunds and purchase spending separate", async () => {
+  const kitchen = randomUUID();
+  const order = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  const input = { squareOrderId: "finance-fixture-order", buyer: "Fictional Buyer", email: null, pickup,
+    amount: 1200, test: false, items: [{ id: "two-loaves", label: "Bread", quantity: 2, mapping: null }] };
+  const paid = { id: "finance-fixture-payment", status: "paid", amount: 1200, refund: 100, updatedAt: "2090-12-08T13:00:00Z" };
+  const fulfillment = {
+    uid: "finance-fixture-pickup", state: "PROPOSED", version: 1, pickup,
+    updatedAt: "2090-12-08T12:00:00Z", lines: { "two-loaves": ["Bread", 2] },
+  };
+  const details = {
+    paymentCreatedAt: "2090-12-08T12:00:00Z", taxCents: 100, tipCents: 50, discountCents: 0, subtotalCents: 1050,
+    processingFees: [{ cents: 43 }], lines: [{ id: "two-loaves", name: "Bread", quantity: 2, grossCents: 1050 }],
+  };
+  await invoke("sync_square_pickup", kitchen, order, input, paid, null, fulfillment, details);
+  await invoke("sync_square_pickup", kitchen, order, input, paid, null, fulfillment, details);
+  const refund = { id: "finance-fixture-refund", payment: paid.id, orderId: order, status: "COMPLETED",
+    createdAt: "2090-12-08T13:00:00Z", updatedAt: "2090-12-08T13:12:00Z", amount: 100, fee: -3 };
+  await invoke("square_financial_refunds", kitchen, paid.id, [refund]);
+  await invoke("square_financial_refunds", kitchen, paid.id, [refund]);
+  const cash = { category: "cash_sale", day: "2090-12-08", cents: 500, taxCents: 25, memo: "Recorded cash sale" };
+  const record = randomUUID();
+  await expect(invoke("record_money", kitchen, actor, record, cash)).resolves.toBe(true);
+  await expect(invoke("record_money", kitchen, actor, record, cash)).resolves.toBe(true);
+  await expect(invoke("record_money", kitchen, actor, record, { ...cash, cents: 600 })).resolves.toBe(false);
+  await expect(invoke("finance_summary", kitchen, "2090-12-08", "2090-12-08")).resolves.toMatchObject({
+    square: { payments: 1, collected: 1200, tax: 100, tips: 50, fees: 43, refundTotalOnPaymentCohort: 100 },
+    refunds: { count: 1, refunded: 100, feeAdjustments: -3 }, manual: { cash_sale: 500 },
+    unmatchedRefunds: 0, missingPaymentRecords: 0, inventoryPurchases: { total: null, unpriced: 0 },
+  });
+});
+
+it("claims one new-order alert per authorized owner and isolates device deliveries", async () => {
+  const kitchen = randomUUID();
+  const order = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2),($1,$3)", [kitchen,actor,outsider]);
+  await invoke("push_device", kitchen, actor, { endpoint: "https://web.push.apple.com/fixture-owner-one" }, false);
+  await invoke("push_device", kitchen, outsider, { endpoint: "https://web.push.apple.com/fixture-owner-two" }, false);
+  const orderData = { buyer: "Private buyer", email: "private-fixture@example.test", pickup, amount: 1000,
+    test: false, items: [{ id: "bread", label: "Bread", quantity: 1, mapping: null }] };
+  await invoke("register_order", kitchen, order, orderData);
+  await invoke("apply_payment", kitchen, order,
+    { id: "owner-alert-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, null);
+  const claim = (owners: string[]) => invoke<{ id: string; lease: string; actor: string; order: string; devices: object[] } | null>(
+    "claim_owner_alert", kitchen, owners, "2020-01-01T00:00:00Z",
+  );
+  const first = await claim([actor]);
+  expect(first).toMatchObject({ actor, order, devices: [{ endpoint: "https://web.push.apple.com/fixture-owner-one" }] });
+  await expect(claim([actor])).resolves.toBeNull();
+  const second = await claim([outsider]);
+  expect(second).toMatchObject({ actor: outsider, order, devices: [{ endpoint: "https://web.push.apple.com/fixture-owner-two" }] });
+  await expect(invoke("finish_owner_alert", kitchen, first!.id, first!.lease, "push_accepted", null,
+    [{ hash: "test-device", status: "accepted" }])).resolves.toBe(true);
+  await expect(invoke("finish_owner_alert", kitchen, first!.id, first!.lease, "email_accepted", null, [])).resolves.toBe(false);
+  await invoke("owner_alert_preferences", kitchen, actor, []);
+  await invoke("cancel_fulfillment", kitchen, order);
+  await expect(claim([actor])).resolves.toBeNull();
 });

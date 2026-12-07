@@ -1,5 +1,5 @@
 // The shell is public. Authenticated workspace data is stored separately by signed-in identity.
-const CACHE = "bekah-shell-v3";
+const CACHE = "bekah-shell-v4";
 const ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/brand/hb-app-icon.svg",
   "/brand/hb-horizontal.svg", "/brand/hb-horizontal-reverse.svg", "/brand/fonts/Fraunces-Variable.woff2",
   "/brand/fonts/SourceSans3-Variable.woff2"];
@@ -47,12 +47,17 @@ self.addEventListener("fetch", (event) => {
 
 const paidOrderId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 self.addEventListener("push", (event) => {
-  let order;
-  try { order = event.data?.json().order; } catch { return; }
-  if (typeof order !== "string" || !paidOrderId.test(order)) return;
+  let order, kind;
+  try { ({ order, kind = "paid" } = event.data?.json() ?? {}); } catch { return; }
+  const messages = {
+    paid: "A paid bakery order is ready to review.",
+    pickup_changed: "A bakery pickup time changed.",
+    canceled: "A bakery pickup was canceled.",
+  };
+  if (typeof order !== "string" || !paidOrderId.test(order) || !Object.hasOwn(messages, kind)) return;
   event.waitUntil(self.registration.showNotification("Homemade by Bekah", {
-    body: "A paid bakery order is ready to review.",
-    icon: "/icon-192.png", tag: "bakery-order-" + order, data: { order },
+    body: messages[kind],
+    icon: "/icon-192.png", tag: "bakery-order-" + kind + "-" + order, data: { order },
   }));
 });
 
