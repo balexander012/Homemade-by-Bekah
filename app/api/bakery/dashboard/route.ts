@@ -32,6 +32,10 @@ export async function POST(request: Request) {
   try {
     const actor = await member(request);
     const input = dashboardAction.parse(JSON.parse(await boundedBody(request)));
+    if (input.action === "map_pickup_line") {
+      await bakeryRpc("bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
+      return await dashboard();
+    }
     const { action, ...data } = input;
     if ((action === "open" || action === "notify") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
       throw new IntegrationError("Connect the storefront checkout before opening orders here.", 409);

@@ -122,7 +122,9 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
             <strong>{pickupLabel(order.pickup_at)} · {order.buyer}</strong>
             {order.status === "refunded" && <small>Refunded · fulfillment confirmed</small>}
             <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
-              <li key={item.id}>{remaining(order, item)} × {item.label}</li>)}</ul>
+              <li key={item.id}>{remaining(order, item)} × {item.label}
+                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} />}
+              </li>)}</ul>
             <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>
           </article>)}
           {result.data.orders.some((order) => order.picked_up_at) &&
@@ -167,4 +169,41 @@ function RefundReview({ order, save, busy }: { order: Order; save: (action: Dash
       <input name={item.id} type="number" min="0" max={item.quantity} required /></Field>)}
     <div><Button type="submit" disabled={busy}>Confirm canceled quantities</Button></div>
   </form>;
+}
+
+function PickupRecipeForm({ library, orderId, lineId, save, busy }: {
+  library: Library; orderId: string; lineId: string; save: (action: DashboardAction) => Promise<boolean>; busy: boolean;
+}) {
+  const [rows, setRows] = useState(1);
+  const recipes = library.versions.filter((version) => library.approvals[version.recipe_id] === version.id);
+  return <details><summary>Assign recipes for this item</summary>
+    <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const parts = Array.from({ length: rows }, (_, index) => ({
+        versionId: String(values.get("recipe-" + index)), units: Number(values.get("units-" + index)),
+      }));
+      const packaging = String(values.get("package") ?? "").trim();
+      void save({ action: "map_pickup_line", orderId, lineId, mapping: {
+        parts, packaging: packaging ? [{ name: packaging, quantity: Number(values.get("packages")), unit: "each" }] : [],
+      } });
+    }}>
+      <p>Enter the amount for one item sold. For a mixed box, add a recipe for each flavor.</p>
+      {!recipes.length && <p>Approve a recipe in Recipes before assigning it here.</p>}
+      {Array.from({ length: rows }, (_, index) => <div className="cols" key={index}>
+        <Field label={"Recipe " + (index + 1)}><select name={"recipe-" + index} defaultValue="" required>
+          <option value="" disabled>Select an approved recipe</option>
+          {recipes.map((version) => <option key={version.id} value={version.id}>{version.document.name}</option>)}
+        </select></Field>
+        <Field label={"Bake units per item for recipe " + (index + 1)}><input name={"units-" + index} type="number" min="1" max="10000" required /></Field>
+      </div>)}
+      <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add flavor recipe</Button>
+        {rows > 1 && <Button tone="secondary" onClick={() => setRows(rows - 1)}>Remove last recipe</Button>}</div>
+      <div className="cols">
+        <Field label="Packaging name"><input name="package" maxLength={100} /></Field>
+        <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>
+      </div>
+      <div><Button type="submit" disabled={busy || !recipes.length}>Save recipe mapping</Button></div>
+    </form>
+  </details>;
 }

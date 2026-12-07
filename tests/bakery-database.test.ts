@@ -34,9 +34,11 @@ beforeAll(async () => {
     create table public.workspaces(id uuid primary key);
     create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users);
     create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces);
+    create table public.recipe_approvals(workspace_id uuid references public.workspaces,version_id uuid references public.recipe_versions);
   `);
   await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070002_square_pickup_import.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070003_square_pickup_recipe_mapping.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -161,4 +163,21 @@ it("atomically imports legacy pickups and preserves idempotency and sandbox isol
   const data = await invoke<{ orders: { id: string }[] }>("snapshot", workspace);
   expect(data.orders.some((row) => row.id === id)).toBe(false);
   await expect(invoke("sandbox_pickups", workspace)).resolves.toMatchObject([{ id, status: "paid" }]);
+});
+
+it("lets authenticated kitchen members map a paid Square line to approved recipes", async () => {
+  const id = randomUUID();
+  const version = randomUUID();
+  const order = { squareOrderId: "recipe-map-order", buyer: request.buyer, email: null, pickup,
+    amount: 1000, test: false, items: [{ id: "line-map", label: "Mixed cookie box", quantity: 1, mapping: null }] };
+  const payment = { id: "recipe-map-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-09T12:00:00Z" };
+  await invoke("import_square_pickup", workspace, id, order, payment, null);
+  await db.query("insert into public.recipe_versions values ($1,$2)", [version, workspace]);
+  const mapping = { parts: [{ versionId: version, units: 6 }], packaging: [{ name: "Box", quantity: 1, unit: "each" }] };
+  await expect(invoke("map_pickup_line", workspace, actor, id, "line-map", mapping)).rejects.toMatchObject({ code: "23514" });
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
+  await invoke("map_pickup_line", workspace, actor, id, "line-map", mapping);
+  await invoke("import_square_pickup", workspace, id, order, payment, null);
+  const snapshot = await invoke<{ orders: { id: string; items: unknown[] }[] }>("snapshot", workspace);
+  expect(snapshot.orders.find((entry) => entry.id === id)?.items).toMatchObject([{ mapping }]);
 });

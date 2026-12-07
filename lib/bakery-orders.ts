@@ -19,6 +19,8 @@ export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("variant"), ...windowIdentity, variantId, label, price: z.number().int().min(1).max(1000000), capacity: count, mapping: mapping.nullable() }),
   z.object({ action: z.literal("slot"), ...windowIdentity, pickupAt: timestamp, capacity: count.max(1000) }),
   z.object({ action: z.literal("pickup"), orderId: z.uuid() }),
+  z.object({ action: z.literal("map_pickup_line"), orderId: z.uuid(),
+    lineId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/), mapping: mapping.refine((value) => value.parts.length > 0) }),
   z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(variantId, count) }),
   z.object({ action: z.literal("stock"), key: z.string().min(1).max(220), quantity: z.number().min(0).max(100000000), revision: z.number().int().min(-1) }),
 ]);
