@@ -1,5 +1,5 @@
 // The shell is public. Authenticated workspace data is stored separately by signed-in identity.
-const CACHE = "bekah-shell-v2";
+const CACHE = "bekah-shell-v3";
 const ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/brand/hb-app-icon.svg",
   "/brand/hb-horizontal.svg", "/brand/hb-horizontal-reverse.svg", "/brand/fonts/Fraunces-Variable.woff2",
   "/brand/fonts/SourceSans3-Variable.woff2"];
@@ -45,12 +45,27 @@ self.addEventListener("fetch", (event) => {
   })());
 });
 
+const paidOrderId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+self.addEventListener("push", (event) => {
+  let order;
+  try { order = event.data?.json().order; } catch { return; }
+  if (typeof order !== "string" || !paidOrderId.test(order)) return;
+  event.waitUntil(self.registration.showNotification("Homemade by Bekah", {
+    body: "A paid bakery order is ready to review.",
+    icon: "/icon-192.png", tag: "bakery-order-" + order, data: { order },
+  }));
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const kitchen = windows.find((client) => new URL(client.url).origin === self.location.origin);
-    if (kitchen) await kitchen.focus();
-    else await self.clients.openWindow("/");
+    const order = event.notification.data?.order;
+    const link = typeof order === "string" && paidOrderId.test(order) ? "/?order=" + encodeURIComponent(order) : "/";
+    if (kitchen) {
+      if (link !== "/") await kitchen.navigate(link);
+      await kitchen.focus();
+    } else await self.clients.openWindow(link);
   })());
 });

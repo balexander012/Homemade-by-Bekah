@@ -1,0 +1,26 @@
+name: Bakery staging reconciliation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+
+permissions: {}
+
+concurrency: bakery-staging-worker
+
+jobs:
+  reconcile:
+    if: ${{ vars.BAKERY_STAGING_WORKER_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      BAKERY_STAGING_WORKER_URL: ${{ vars.BAKERY_STAGING_WORKER_URL }}
+      BAKERY_WORKER_TOKEN: ${{ secrets.BAKERY_STAGING_WORKER_TOKEN }}
+    steps:
+      - name: Reconcile Square and process the staging outbox
+        run: |
+          test -n "$BAKERY_WORKER_TOKEN"
+          curl --fail --silent --show-error --max-time 65 --proto '=https' \
+            --request POST --header "Authorization: Bearer $BAKERY_WORKER_TOKEN" \
+            "$BAKERY_STAGING_WORKER_URL"

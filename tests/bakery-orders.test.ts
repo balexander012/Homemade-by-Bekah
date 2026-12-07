@@ -1,0 +1,103 @@
+import { createHmac } from "node:crypto";
+import { expect, it } from "vitest";
+import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
+import { linkedPickup, paymentSnapshot, verifySquareEvent } from "../lib/bakery-square";
+import type { Library, Recipe } from "../lib/domain";
+
+const recipe: Recipe = { name: "Chocolate cookie", category: "Cookies", description: "", source: "", tags: [],
+  status: "Tested", yieldLow: 24, yieldUnit: "cookies",
+  ingredients: [{ id: "a", name: "Flour", unit: "cup", quantity: 2, gramsPerUnit: 120, preparation: "" }],
+  steps: [{ id: "b", instruction: "Mix.", ingredients: ["a"], kind: "Work" }], equipment: [], prep: [],
+  storage: "", freezer: "", notes: "", changeReason: "", exceptions: [], shots: [] };
+const version = { id: "version", recipe_id: "recipe", created_at: "2026-12-01", document: recipe };
+const library: Library = { versions: [version], approvals: { recipe: "version" }, favorites: [] };
+const paid: Order = { id: "paid", buyer: "Example", pickup_at: "2026-12-12T15:00:00Z", status: "paid", test: false,
+  total: 2400, refund: 200, refund_reviewed: 0, cancelled_lines: {}, picked_up_at: null,
+  items: [{ id: "cookie", label: "Cookie box", quantity: 2, mapping: {
+    parts: [{ versionId: "version", units: 6 }], packaging: [{ name: "Cookie box", quantity: 1, unit: "each" }],
+  } }] };
+
+it("scales only open paid sales in recipe units, subtracts on-hand stock and keeps ambiguous refunds visible", () => {
+  const input: Dashboard = { windows: [], stock: [{ key: '["flour","g"]', quantity: 80, revision: 0 }],
+    orders: [{ ...paid, id: "not-paid", status: "paying" }, paid,
+      { ...paid, id: "test", test: true }, { ...paid, id: "refunded", status: "refunded", refund: 2400, refund_reviewed: 2400, cancelled_lines: { cookie: 2 } },
+      { ...paid, id: "cancelled", cancelled_at: paid.pickup_at }, { ...paid, id: "picked", picked_up_at: paid.pickup_at }] };
+  const result = productionPlan(input, library);
+  expect(result.groups).toEqual([{ day: "2026-12-12", label: "Cookie box", quantity: 2 }]);
+  expect(result.bakes[0]).toMatchObject({ day: "2026-12-12", target: 12, unit: "cookies" });
+  expect(result.shortages.find((item) => item.name === "Flour")?.shortage?.toNumber()).toBe(40);
+  expect(result.shortages.find((item) => item.name === "Cookie box")?.onHand).toBeNull();
+  expect(result.refundReview.map((order) => order.id)).toEqual(["paid"]);
+  expect(result.unresolved.map((order) => order.id)).toEqual(["not-paid"]);
+  input.orders[1] = { ...paid, cancelled_lines: { cookie: 1 }, refund_reviewed: paid.refund };
+  const adjusted = productionPlan(input, library);
+  expect(adjusted.groups[0].quantity).toBe(1);
+  expect(adjusted.refundReview).toHaveLength(0);
+});
+
+it("flags missing mixed allocation and unapproved recipe baselines", () => {
+  const result = productionPlan({ windows: [], stock: [], orders: [{ ...paid, items: [
+    ...paid.items, { id: "jar", label: "Mixed jar", quantity: 1, mapping: null },
+  ] }] }, { ...library, approvals: {} });
+  expect(result.bakes).toHaveLength(0);
+  expect(result.missing).toContain("Mixed jar needs a recipe, yield unit, and flavor allocation.");
+  expect(result.missing).toContain("Chocolate cookie needs a current approved recipe with an exact yield.");
+});
+
+it("groups matching Square flavors by pickup day and accepts exact Square line IDs for refunds", () => {
+  const mixedBox = { ...paid.items[0], id: "Square_A", label: "Cookie box · 4 chocolate chip, 2 espresso", quantity: 1 };
+  const orders = [
+    { ...paid, items: [mixedBox] },
+    { ...paid, id: "second", items: [{ ...mixedBox, id: "Square_B", quantity: 2 }] },
+    { ...paid, id: "different-flavors", pickup_at: "2026-12-12T16:00:00Z", items: [{ ...mixedBox, id: "Square_C", label: "Cookie box · 6 espresso" }] },
+    { ...paid, id: "next-day", pickup_at: "2026-12-13T15:00:00Z", items: [{ ...mixedBox, id: "Square_D" }] },
+  ];
+  expect(productionPlan({ orders, windows: [], stock: [] }, library).groups).toEqual([
+    { day: "2026-12-12", label: mixedBox.label, quantity: 3 },
+    { day: "2026-12-12", label: "Cookie box · 6 espresso", quantity: 1 },
+    { day: "2026-12-13", label: mixedBox.label, quantity: 1 },
+  ]);
+  expect(dashboardAction.safeParse({ action: "resolve_refund", orderId: "00000000-0000-4000-8000-000000000001",
+    refund: 200, cancelled: { Square_A: 1 } }).success).toBe(true);
+});
+
+it("uses Eastern Friday and Saturday times independently of device time zone", () => {
+  const cutoff = easternInstant("2026-12-10T20:00");
+  expect(cutoff).toBe("2026-12-11T01:00:00.000Z");
+  expect(easternInput("2026-12-12T15:00:00Z")).toBe("2026-12-12T10:00");
+  expect(() => easternInstant("2027-03-14T02:30")).toThrow("daylight-saving");
+  expect(() => easternInstant("2027-11-07T01:30")).toThrow("daylight-saving");
+});
+
+it("verifies raw Square event signatures and only links a configured location and stored reference", () => {
+  const key = "test-key";
+  const url = "https://staging.example.test/api/bakery/square";
+  const raw = '{"event_id":"fake"}';
+  const signature = createHmac("sha256", key).update(url + raw).digest("base64");
+  expect(verifySquareEvent(raw, signature, url, key)).toBe(true);
+  expect(verifySquareEvent(raw + " ", signature, url, key)).toBe(false);
+  const input = { id: "test_payment", location_id: "location", reference_id: "00000000-0000-4000-8000-000000000001",
+    updated_at: "2026-12-12T15:00:00Z", status: "COMPLETED" as const,
+    amount_money: { amount: 200, currency: "USD" as const }, refunded_money: { amount: 100, currency: "USD" as const } };
+  expect(paymentSnapshot(input, "other")).toBeNull();
+  expect(paymentSnapshot(input, "location", "other-id")).toBeNull();
+  expect(paymentSnapshot(input, "location")).toMatchObject({ data: { status: "paid", amount: 200, refund: 100 } });
+});
+
+it("links a legacy checkout by its Square order, tender, application and location", () => {
+  const amount = { amount: 1000, currency: "USD" as const };
+  const payment = { id: "square_payment", order_id: "square_order", location_id: "bakery",
+    application_details: { application_id: "sandbox-checkout" }, status: "COMPLETED" as const,
+    updated_at: "2026-12-07T17:59:36.777Z", amount_money: amount };
+  const order = { id: "square_order", location_id: "bakery", total_money: amount,
+    line_items: [{ uid: "line-1", name: "Traditional Cookie Box (6)", quantity: "1", note: "4 × Chocolate Chip, 2 × Chocolate Espresso" }],
+    fulfillments: [{ type: "PICKUP", pickup_details: { pickup_at: "2026-12-12T18:45:00.000Z",
+      recipient: { display_name: "Sandbox Buyer" } } }], tenders: [{ payment_id: payment.id, amount_money: amount }] };
+  const result = linkedPickup(payment, order, "bakery", "sandbox-checkout", true);
+  expect(result?.order).toMatchObject({ buyer: "Sandbox Buyer", email: null, pickup: "2026-12-12T18:45:00.000Z", test: true,
+    items: [{ label: "Traditional Cookie Box (6) · 4 × Chocolate Chip, 2 × Chocolate Espresso", quantity: 1, mapping: null }] });
+  expect(linkedPickup({ ...payment, refunded_money: amount }, order, "bakery", "sandbox-checkout", true)?.id).toBe(result?.id);
+  expect(linkedPickup(payment, order, "bakery", "wrong-app", true)).toBeNull();
+  expect(linkedPickup(payment, { ...order, tenders: [{ payment_id: "wrong", amount_money: amount }] }, "bakery", "sandbox-checkout", true)).toBeNull();
+  expect(linkedPickup({ ...payment, status: "FAILED" }, order, "bakery", "sandbox-checkout", true)).toBeNull();
+});

@@ -35,7 +35,7 @@ export async function authenticate(request: Request, oauth: boolean) {
   const workspaces = await client.from("workspaces").select("id,name").order("name");
   if (workspaces.error) throw new IntegrationError("Workspace access could not be verified.", 503);
   if (!workspaces.data?.length) throw new IntegrationError("Workspace access is required.", 403);
-  return { client, workspaces: workspaces.data as { id: string; name: string }[], writable: !oauth || claims.baking_write === true };
+  return { client, userId: claims.sub, workspaces: workspaces.data as { id: string; name: string }[], writable: !oauth || claims.baking_write === true };
 }
 
 type Context = { client: SupabaseClient; workspaces: { id: string; name: string }[]; writable: boolean };

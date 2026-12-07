@@ -1,0 +1,63 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { Button, message } from "./ui";
+
+const key = process.env.NEXT_PUBLIC_BAKERY_VAPID_KEY;
+
+export function BakeryAlerts({ client }: { client: SupabaseClient }) {
+  const [subscribed, setSubscribed] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!key || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+    setEnabled(true);
+    void navigator.serviceWorker.getRegistration().then(async (registration) => {
+      const state = await registration?.pushManager.getSubscription();
+      setSubscribed(Boolean(state && localStorage.getItem("bekah-order-alerts") === state.endpoint));
+    }).catch(() => {});
+  }, []);
+
+  async function change() {
+    setBusy(true); setNotice("");
+    let created: PushSubscription | null = null;
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (!registration?.active) throw new Error("Add the kitchen to your Home Screen, then open it from there.");
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscribed && !subscription) {
+        if (await Notification.requestPermission() !== "granted") throw new Error("Allow notifications in your device settings to receive order alerts.");
+        const decoded = atob(key!.replaceAll("-", "+").replaceAll("_", "/").padEnd(Math.ceil(key!.length / 4) * 4, "="));
+        created = subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true, applicationServerKey: Uint8Array.from(decoded, (character) => character.charCodeAt(0)),
+        });
+      }
+      if (!subscription) { setSubscribed(false); return; }
+      const { data } = await client.auth.getSession();
+      if (!data.session) throw new Error("Sign in to update order alerts.");
+      const response = await fetch("/api/bakery/push", { method: "POST", headers: {
+        Authorization: "Bearer " + data.session.access_token, "Content-Type": "application/json",
+      }, body: JSON.stringify({ action: subscribed ? "disable" : "enable", subscription: subscription.toJSON() }) });
+      if (!response.ok) throw new Error((await response.json()).error ?? "Order alerts could not be updated.");
+      if (subscribed) {
+        localStorage.removeItem("bekah-order-alerts");
+        await subscription.unsubscribe();
+      } else localStorage.setItem("bekah-order-alerts", subscription.endpoint);
+      setSubscribed(!subscribed);
+      setNotice(subscribed ? "Order alerts are off on this device." : "Order alerts are on for this device.");
+    } catch (error) {
+      if (created) await created.unsubscribe().catch(() => {});
+      setNotice(message(error));
+    } finally { setBusy(false); }
+  }
+
+  if (!key) return null;
+  return <div className="stack">{enabled ? <div><Button tone="secondary" disabled={busy} onClick={() => void change()}>
+    {subscribed ? "Turn off order alerts on this device" : "Turn on order alerts on this device"}
+  </Button></div> : <p>On iPhone or iPad, use Safari’s Share menu to add this kitchen to your Home Screen, then open it from there to enable order alerts.</p>}
+    {notice && <p role="status">{notice}</p>}
+  </div>;
+}

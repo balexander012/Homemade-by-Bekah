@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+
+test("Today shows paid pickup details and completes a practice pickup without leaving the kitchen", async ({ page }) => {
+  await page.goto("/?order=00000000-0000-4000-8000-000000000001");
+  const bakery = page.getByRole("region", { name: "Bakery orders" });
+  await expect(bakery.getByText("Practice orders only.")).toBeVisible();
+  await expect(bakery.getByRole("heading", { name: "What to bake" })).toBeVisible();
+  await expect(bakery.getByText("Sample buyer", { exact: false })).toBeVisible();
+  await expect(bakery.getByText("2 × Chocolate chip cookie box")).toHaveCount(2);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await bakery.getByRole("button", { name: "Mark pickup complete" }).click();
+  await expect(bakery.getByText("No pickups waiting.")).toBeVisible();
+  await expect(bakery.getByText("No open paid orders.")).toBeVisible();
+  await bakery.getByText("Completed pickups", { exact: true }).click();
+  await expect(bakery.getByText("Sample buyer", { exact: false })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Recipes" }).click();
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+});
+
+test("desktop keeps the bake list and pickup schedule side by side", async ({ page }, info) => {
+  test.skip(info.project.name !== "iPad viewport", "Desktop is checked once.");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const bake = page.getByRole("heading", { name: "What to bake" });
+  const pickup = page.getByRole("heading", { name: "Pickup schedule" });
+  await expect(bake).toBeVisible();
+  await expect(pickup).toBeVisible();
+  const first = await bake.boundingBox();
+  const second = await pickup.boundingBox();
+  expect(first).not.toBeNull();
+  expect(second).not.toBeNull();
+  expect(second!.x).toBeGreaterThan(first!.x);
+  expect(second!.y).toBe(first!.y);
+});
