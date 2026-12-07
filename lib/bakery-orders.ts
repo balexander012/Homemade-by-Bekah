@@ -57,7 +57,7 @@ export const checkoutAction = z.discriminatedUnion("action", [
 export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
   status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
-  refund_reviewed: number; items: z.infer<typeof orderLine>[]; cancelled_lines: Record<string, number>;
+  refund_reviewed: number; items: (z.infer<typeof orderLine> & { variantId?: string })[]; cancelled_lines: Record<string, number>;
 };
 export type Variant = {
   id: string; label: string; price: number; capacity: number; sold_out: boolean; mapping: z.infer<typeof mapping> | null;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { historyFilter, kitchenStep, manualOrderAction, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
+import { historyFilter, kitchenStep, manualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { IntegrationError } from "@/lib/integration";
 
 function enabled() {
@@ -12,6 +12,12 @@ export async function GET(request: Request) {
     enabled();
     const actor = await requireBakeryMember(request);
     const parameters = new URL(request.url).searchParams;
+    if (parameters.has("manualPickups")) {
+      if (process.env.BAKERY_ENABLE_MANUAL_ORDERS !== "1" || process.env.BAKERY_ENABLE_SHARED_PICKUPS !== "1")
+        return Response.json({ windows: [], enabled: false }, { headers: privateHeaders });
+      const windows = await bakeryRpc<ManualPickupWindow[]>("bakery_manual_pickup_choices");
+      return Response.json({ windows, enabled: true }, { headers: privateHeaders });
+    }
     if (parameters.has("id")) {
       const id = z.uuid().parse(parameters.get("id"));
       const result = await bakeryRpc<OrderHistoryDetail | null>("bakery_order_details", { p_id: id });
@@ -32,6 +38,9 @@ export async function POST(request: Request) {
     if (raw?.action) {
       if (process.env.BAKERY_ENABLE_MANUAL_ORDERS !== "1") throw new IntegrationError("Manual orders are unavailable.", 503);
       const data = manualOrderAction.parse(raw);
+      if (process.env.BAKERY_ENABLE_SHARED_PICKUPS !== "1" &&
+        ((data.action === "create_manual" && data.windowId) || (data.action === "reschedule" && data.windowId !== undefined)))
+        throw new IntegrationError("Shared pickup capacity is unavailable.", 503);
       if (data.action === "create_manual") {
         const { action, id, ...details } = data;
         const orderId = await bakeryRpc<string>("bakery_create_manual_order", { p_actor: actor, p_id: id, p_data: details });

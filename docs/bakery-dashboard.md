@@ -57,7 +57,9 @@ Use **Add manual order** for a phone, text, social media, or in-person order. En
 
 Use **Record payment received** after verifying the actual cash or external receipt. The amount must match the order total. An external payment needs a reference and can only be recorded once in the workspace. This records a finance entry and updates the order. It does not submit a payment to Square. Rescheduling updates the bake and pickup dates. Canceling fulfillment retires the remaining demand and keeps the original payment entry. Record any external refund separately.
 
-Manual orders currently have independent pickup entries. Verify available storefront capacity before accepting a manual pickup in an active storefront window. Existing Square or website reservations use their own provider reconciliation controls.
+Migration `202612070023_shared_pickup_capacity.sql` shares available item quantities and pickup times across confirmed manual orders and storefront bookings using the App ledger. Enable `BAKERY_ENABLE_SHARED_PICKUPS=1` alongside manual orders after applying that migration in staging. Choose the storefront ordering window, an available pickup, and the exact storefront product for each line. Keep custom flavor quantities on the item and check its recipe mapping in Today.
+
+A staff draft can be saved before production confirmation. Confirming it or recording payment rechecks availability. Rescheduling holds the original booking until the new time and products are verified. If a Square update attempts to move an imported pickup into a full slot, review the conflict before accepting the change in the App. The SiteGround checkout must use the App ledger before it can enforce these shared rules.
 
 ## Customer records
 

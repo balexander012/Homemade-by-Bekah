@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { orderLine, type Order } from "./bakery-orders";
+import { orderLine, variantId, type Order } from "./bakery-orders";
 
 export const orderViews = [
   ["upcoming", "Upcoming"], ["today", "Today’s pickups"], ["new", "New"], ["preparing", "Preparing"],
@@ -25,14 +25,14 @@ const instant = z.iso.datetime({ offset: true });
 const manualOrderId = { id: z.uuid() };
 const manualUpdate = { ...manualOrderId, revision: z.number().int().min(0) };
 const manualOrderLine = orderLine.pick({ label: true, quantity: true }).extend({
-  quantity: z.number().int().min(1).max(1000), unitCents: money.positive(),
+  variantId: variantId.optional(), quantity: z.number().int().min(1).max(1000), unitCents: money.positive(),
 });
 export const manualOrderAction = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("create_manual"), ...manualOrderId, channel: manualChannel,
     buyer: z.string().trim().min(1).max(120), email: z.email().max(254).optional(),
     phone: z.string().trim().min(3).max(40).optional(),
-    confirmed: z.boolean().default(false), placedAt: instant, pickup: instant, instructions: z.string().trim().min(1).max(500).optional(),
+    windowId: z.uuid().optional(), confirmed: z.boolean().default(false), placedAt: instant, pickup: instant, instructions: z.string().trim().min(1).max(500).optional(),
     note: z.string().trim().min(1).max(500).optional(),
     items: z.array(manualOrderLine).min(1).max(50), discountCents: money, taxCents: money.optional(), tipCents: money,
   }),
@@ -42,7 +42,8 @@ export const manualOrderAction = z.discriminatedUnion("action", [
     receivedAt: instant,
   }).refine((data) => data.method !== "external" || data.reference, { message: "Enter the external payment reference." }),
   z.object({ action: z.literal("confirm"), ...manualUpdate }),
-  z.object({ action: z.literal("reschedule"), ...manualUpdate, pickup: instant }),
+  z.object({ action: z.literal("reschedule"), ...manualUpdate, pickup: instant, windowId: z.uuid().nullable().optional(),
+    variants: z.record(z.string().regex(/^manual-[0-9]+$/), variantId).optional() }),
   z.object({ action: z.literal("cancel"), ...manualUpdate, reason: z.string().trim().min(3).max(240) }),
 ]);
 export type ManualOrderAction = z.infer<typeof manualOrderAction>;
@@ -54,6 +55,11 @@ export function moneyCents(input: string) {
   if (cents > 100_000_000) throw new Error("Enter a smaller dollar amount.");
   return cents;
 }
+export type ManualPickupWindow = {
+  id: string; label: string;
+  slots: { pickup: string; open: boolean }[];
+  variants: { id: string; label: string; remaining: number }[];
+};
 export type ManualOrderDetails = {
   channel: (typeof manualChannels)[number][0]; placed_at: string; phone: string | null;
   instructions: string | null; internal_note: string | null;
@@ -70,6 +76,7 @@ export type OrderHistoryRow = Order & {
 export type OrderHistoryDetail = Omit<OrderHistoryRow, "placed_at"> & {
   email: string | null; payment_id: string | null; payment_updated_at: string | null;
   manual?: ManualOrderDetails | null;
+  window_id?: string | null;
   audit?: { action: string; at: string }[];
   provider: {
     placedAt: string | null; paymentCreatedAt: string | null; phone: string | null; instructions: string | null;

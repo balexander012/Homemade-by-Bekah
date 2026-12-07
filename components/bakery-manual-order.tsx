@@ -1,28 +1,36 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { easternInput, easternInstant } from "@/lib/bakery-orders";
-import { manualChannels, manualOrderAction, moneyCents, type ManualOrderAction, type OrderHistoryDetail } from "@/lib/bakery-order-history";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { easternInput, easternInstant, pickupLabel } from "@/lib/bakery-orders";
+import { manualChannels, manualOrderAction, moneyCents, type ManualOrderAction, type ManualPickupWindow, type OrderHistoryDetail } from "@/lib/bakery-order-history";
 import { Button, Field, message } from "./ui";
 
 function text(data: FormData, field: string) {
   return String(data.get(field) ?? "").trim();
 }
 
-function submittedOrder(data: FormData, items: string[], id: string) {
+function pickupFromForm(data: FormData, windowId: string) {
+  return windowId ? text(data, "slot") : easternInstant(text(data, "pickup"));
+}
+
+function submittedOrder(data: FormData, items: string[], id: string, window?: ManualPickupWindow) {
   const result = manualOrderAction.safeParse({
     action: "create_manual", id, channel: text(data, "channel"), buyer: text(data, "buyer"),
-    confirmed: data.has("confirmed"),
+    windowId: window?.id, confirmed: data.has("confirmed"),
     email: text(data, "email") || undefined, phone: text(data, "phone") || undefined,
-    placedAt: easternInstant(text(data, "placedAt")), pickup: easternInstant(text(data, "pickup")),
+    placedAt: easternInstant(text(data, "placedAt")), pickup: pickupFromForm(data, window?.id ?? ""),
     instructions: text(data, "instructions") || undefined, note: text(data, "note") || undefined,
     discountCents: moneyCents(text(data, "discount") || "0"),
     taxCents: text(data, "tax") ? moneyCents(text(data, "tax")) : undefined,
     tipCents: moneyCents(text(data, "tip") || "0"),
-    items: items.map((item) => ({
-      label: text(data, "label-" + item), quantity: Number(text(data, "quantity-" + item)),
-      unitCents: moneyCents(text(data, "price-" + item)),
-    })),
+    items: items.map((item) => {
+      const variant = window?.variants.find(({ id }) => id === text(data, "variant-" + item));
+      return {
+        label: text(data, "label-" + item) || variant?.label, quantity: Number(text(data, "quantity-" + item)),
+        unitCents: moneyCents(text(data, "price-" + item)),
+        variantId: variant?.id,
+      };
+    }),
   });
   if (!result.success) throw new Error("Check the order dates, items, prices and contact details.");
   return result.data;
@@ -30,8 +38,69 @@ function submittedOrder(data: FormData, items: string[], id: string) {
 
 const moneyInput = { inputMode: "decimal", pattern: "[0-9]{1,7}([.][0-9]{1,2})?", placeholder: "0.00" } as const;
 
-export function ManualOrderForm({ save, back }: { save: (action: ManualOrderAction) => Promise<void>; back: () => void }) {
+type PickupAvailability = () => Promise<{ windows: ManualPickupWindow[]; enabled: boolean }>;
+
+function usePickupAvailability(load: PickupAvailability, refresh: number) {
+  const [choices, setChoices] = useState<ManualPickupWindow[]>([]);
+  const [shared, setShared] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void load().then(({ enabled, windows }) => {
+      if (active) { setShared(enabled); setChoices(windows); setAvailabilityError(""); }
+    }).catch((failure: unknown) => { if (active) setAvailabilityError(message(failure)); });
+    return () => { active = false; };
+  }, [load, refresh]);
+  return { choices, shared, availabilityError };
+}
+
+function OrderWindow({ windows, windowId, select, current }: {
+  windows: ManualPickupWindow[]; windowId: string; select: (value: string) => void; current?: string | null;
+}) {
+  return <Field label="Pickup capacity">
+    <select value={windowId} onChange={(event) => select(event.target.value)}>
+      <option value="">Outside a storefront window</option>
+      {current && !windows.some(({ id }) => id === current) && <option value={current}>Existing window</option>}
+      {windows.map(({ id, label }) => <option value={id} key={id}>{label}</option>)}
+    </select>
+  </Field>;
+}
+
+function PickupTime({ window, current }: { window?: ManualPickupWindow; current?: string }) {
+  if (!window) return <Field label="Pickup (Eastern)">
+    <input name="pickup" type="datetime-local" defaultValue={easternInput(current)} required />
+  </Field>;
+  return <Field label="Pickup time (Eastern)">
+    <select key={window.id} name="slot" defaultValue={window.slots.find(({ pickup }) => Date.parse(pickup) === Date.parse(current ?? ""))?.pickup ?? ""} required>
+      <option value="">Choose a time</option>
+      {window.slots.map(({ pickup, open }) => <option key={pickup} value={pickup}
+        disabled={!open && Date.parse(pickup) !== Date.parse(current ?? "")}>
+        {pickupLabel(pickup)}{open ? "" : " · Full"}
+      </option>)}
+    </select>
+  </Field>;
+}
+
+function StorefrontProduct({ options, name, initial }: {
+  options: ManualPickupWindow["variants"]; name: string; initial?: string;
+}) {
+  return <Field label="Storefront product">
+    <select name={name} defaultValue={options.some(({ id }) => id === initial) ? initial : ""} required>
+      <option value="">Choose the matching product</option>
+      {options.map(({ id, label, remaining }) => <option key={id} value={id}>{label} · {remaining} left</option>)}
+    </select>
+  </Field>;
+}
+
+export function ManualOrderForm({ save, back, availability }: {
+  save: (action: ManualOrderAction) => Promise<void>; back: () => void;
+  availability: PickupAvailability;
+}) {
   const [items, setItems] = useState(["first"]);
+  const [refresh, setRefresh] = useState(0);
+  const { choices, shared, availabilityError } = usePickupAvailability(availability, refresh);
+  const [windowId, setWindowId] = useState("");
+  const window = choices.find(({ id }) => id === windowId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const savedReference = useRef<string | null>(null);
@@ -43,9 +112,10 @@ export function ManualOrderForm({ save, back }: { save: (action: ManualOrderActi
     setError("");
     try {
       savedReference.current ??= crypto.randomUUID();
-      await save(submittedOrder(data, items, savedReference.current));
+      await save(submittedOrder(data, items, savedReference.current, window));
     } catch (failure) {
       setError(message(failure));
+      setRefresh((value) => value + 1);
     } finally {
       setBusy(false);
     }
@@ -53,7 +123,7 @@ export function ManualOrderForm({ save, back }: { save: (action: ManualOrderActi
   return <form className="panel stack" onSubmit={submit} aria-labelledby="manual-order-title">
     <div className="heading"><h2 id="manual-order-title">Add manual order</h2>
       <Button tone="secondary" disabled={busy} onClick={back}>Back to orders</Button></div>
-    {error && <p role="alert" className="notice error">{error}</p>}
+    {(error || availabilityError) && <p role="alert" className="notice error">{error || availabilityError}</p>}
     <div className="cols">
       <Field label="Customer name"><input name="buyer" required maxLength={120} autoComplete="off" /></Field>
       <Field label="Order came from"><select name="channel" defaultValue="text">{manualChannels.map(([value, label]) =>
@@ -61,12 +131,16 @@ export function ManualOrderForm({ save, back }: { save: (action: ManualOrderActi
       <Field label="Customer email (optional)"><input name="email" type="email" maxLength={254} autoComplete="off" /></Field>
       <Field label="Customer phone (optional)"><input name="phone" type="tel" maxLength={40} autoComplete="off" /></Field>
       <Field label="Order placed (Eastern)"><input name="placedAt" type="datetime-local" defaultValue={easternInput(new Date().toISOString())} required /></Field>
-      <Field label="Pickup (Eastern)"><input name="pickup" type="datetime-local" required /></Field>
+      {shared && <OrderWindow windows={choices} windowId={windowId} select={setWindowId} />}
+      <PickupTime window={window} />
     </div>
     {items.map((item, index) => <fieldset key={item} className="stack">
       <legend>Item {index + 1}</legend>
       <div className="cols">
-        <Field label="Product and flavors"><input name={"label-" + item} required maxLength={100} placeholder="Include exact flavor quantities for a mixed box" /></Field>
+        {window && <StorefrontProduct key={window.id} options={window.variants} name={"variant-" + item} />}
+        <Field label={window ? "Custom product or flavor details" : "Product and flavors"}>
+          <input name={"label-" + item} required={!window} maxLength={100} placeholder="Include exact flavor quantities for a mixed box" />
+        </Field>
         <Field label="Quantity sold"><input name={"quantity-" + item} type="number" min={1} max={1000} defaultValue={1} required /></Field>
         <Field label="Unit price"><input name={"price-" + item} {...moneyInput} required /></Field>
       </div>
@@ -85,10 +159,17 @@ export function ManualOrderForm({ save, back }: { save: (action: ManualOrderActi
   </form>;
 }
 
-export function ManualOrderActions({ order, save }: { order: OrderHistoryDetail; save: (action: ManualOrderAction) => Promise<void> }) {
+export function ManualOrderActions({ order, save, availability }: {
+  order: OrderHistoryDetail; save: (action: ManualOrderAction) => Promise<void>;
+  availability: PickupAvailability;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [method, setMethod] = useState<"cash" | "external">("cash");
+  const [refresh, setRefresh] = useState(0);
+  const { choices, shared, availabilityError } = usePickupAvailability(availability, refresh);
+  const [windowId, setWindowId] = useState(order.window_id ?? "");
+  const window = choices.find(({ id }) => id === windowId);
   if (!order.manual || order.cancelled_at || order.picked_up_at) return null;
 
   async function submit(event: FormEvent<HTMLFormElement>, action: "record_payment" | "confirm" | "reschedule" | "cancel") {
@@ -107,19 +188,22 @@ export function ManualOrderActions({ order, save }: { order: OrderHistoryDetail;
       } else if (action === "confirm") {
         await save({ ...common, action });
       } else if (action === "reschedule") {
-        await save({ ...common, action, pickup: easternInstant(text(data, "pickup")) });
+        await save({ ...common, action, pickup: pickupFromForm(data, window ? windowId : ""),
+          windowId: shared ? windowId || null : undefined,
+          variants: window ? Object.fromEntries(order.items.map(({ id }) => [id, text(data, "variant-" + id)])) : undefined });
       } else {
         await save({ ...common, action, reason: text(data, "reason") });
       }
     } catch (failure) {
       setError(message(failure));
+      setRefresh((value) => value + 1);
     } finally {
       setBusy(false);
     }
   }
 
   return <div className="stack">
-    {error && <p role="alert" className="notice error">{error}</p>}
+    {(error || availabilityError) && <p role="alert" className="notice error">{error || availabilityError}</p>}
     {order.status === "held" && !order.manual_confirmed_at && <form onSubmit={(event) => void submit(event, "confirm")}>
       <Button type="submit" disabled={busy}>Confirm for production</Button>
     </form>}
@@ -142,7 +226,14 @@ export function ManualOrderActions({ order, save }: { order: OrderHistoryDetail;
     <details>
       <summary>Reschedule pickup</summary>
       <form className="stack" onSubmit={(event) => void submit(event, "reschedule")}>
-        <Field label="New pickup time (Eastern)"><input name="pickup" type="datetime-local" defaultValue={easternInput(order.pickup_at)} required /></Field>
+        <div className="cols">
+          {shared && <OrderWindow windows={choices} windowId={windowId} select={setWindowId} current={order.window_id} />}
+          <PickupTime window={window} current={order.pickup_at} />
+        </div>
+        {window && order.items.map((item) => <div className="cols" key={window.id + "/" + item.id}>
+          <span>{item.quantity} × {item.label}</span>
+          <StorefrontProduct name={"variant-" + item.id} options={window.variants} initial={item.variantId} />
+        </div>)}
         <div><Button type="submit" disabled={busy}>Save pickup time</Button></div>
       </form>
     </details>

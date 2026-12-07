@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { historyFilter, manualChannels, orderViews, type HistoryFilter, type ManualOrderAction, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
+import { historyFilter, manualChannels, orderViews, type HistoryFilter, type ManualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { pickupLabel, remaining } from "@/lib/bakery-orders";
 import { Button, Field, message } from "./ui";
 import { ManualOrderActions, ManualOrderForm } from "./bakery-manual-order";
@@ -85,6 +85,9 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     finally { setLoading(false); }
   }
 
+  const availability = useCallback(() => request<{ windows: ManualPickupWindow[]; enabled: boolean }>(
+    new URLSearchParams({ manualPickups: "1" })), [request]);
+
   async function saveManual(action: ManualOrderAction) {
     const { id } = await request<{ id: string }>(new URLSearchParams(), action);
     setAdding(false);
@@ -102,7 +105,7 @@ export function BakeryOrderHistory({ client, workspace, back }: {
       <Button tone="secondary" onClick={back}>Back to Home</Button></div></div>
     {!client && <p>Sign in to see order history.</p>}
     {error && <p role="alert" className="notice error">{error}</p>}
-    {adding && <ManualOrderForm save={saveManual} back={() => setAdding(false)} />}
+    {adding && <ManualOrderForm save={saveManual} availability={availability} back={() => setAdding(false)} />}
     {client && !selected && !adding && <>
       <form className="panel stack" onSubmit={search}>
         <Field label="Search orders"><input name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
@@ -130,11 +133,12 @@ export function BakeryOrderHistory({ client, workspace, back }: {
         <Button tone="secondary" disabled={loading || !more || filter.page === 200} onClick={() => setFilter({ ...filter, page: filter.page + 1 })}>Next page</Button>
       </div>}
     </>}
-    {selected && <OrderDetails key={selected.id} order={selected} busy={loading} back={() => setSelected(null)} step={step} manualSave={manualEnabled ? saveManual : undefined} />}
+    {selected && <OrderDetails key={selected.id} order={selected} busy={loading} back={() => setSelected(null)} step={step} manualSave={manualEnabled ? saveManual : undefined} availability={availability} />}
   </section>;
 }
 
-function OrderDetails({ order, busy, back, step, manualSave }: {
+function OrderDetails({ order, busy, back, step, manualSave, availability }: {
+  availability: () => Promise<{ windows: ManualPickupWindow[]; enabled: boolean }>;
   order: OrderHistoryDetail; busy: boolean; back: () => void; manualSave?: (action: ManualOrderAction) => Promise<void>; step: (order: OrderHistoryDetail, next: "preparing" | "ready") => Promise<void>;
 }) {
   const provider = order.provider;
@@ -177,7 +181,7 @@ function OrderDetails({ order, busy, back, step, manualSave }: {
     {manual?.cancellation_reason && <p><strong>Cancellation reason</strong> {manual.cancellation_reason}</p>}
     <dl>{priceRows.filter(({ amount }) => typeof amount === "number").map(({ label, amount }) =>
       <div key={label}><dt>{label}</dt><dd>{currency.format(amount! / 100)}</dd></div>)}</dl>
-    {manualSave && manual && <ManualOrderActions key={order.kitchen_revision} order={order} save={manualSave} />}
+    {manualSave && manual && <ManualOrderActions key={order.kitchen_revision} order={order} save={manualSave} availability={availability} />}
     {!!order.audit?.length && <details><summary>Order activity</summary>
       <ul>{order.audit.map(({ action, at }, index) =>
         <li key={at + "/" + index}>{action.replaceAll("_", " ")} · {pickupLabel(at)}</li>)}</ul>

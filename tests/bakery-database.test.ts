@@ -60,6 +60,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070020_window_email_schedule.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070021_manual_orders.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070022_customer_directory.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070023_shared_pickup_capacity.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -791,4 +792,101 @@ it("requires an explicit link for manually entered orders that share the same bu
   await expect(invoke("customer_details", workspace, reviewed, null)).resolves.toMatchObject({
     id: reviewed, orders: expect.arrayContaining([expect.objectContaining({ id }), expect.objectContaining({ id: subsequent })]),
   });
+});
+
+it("shares staff and storefront pickup and product capacity and releases only the authorized booking", async () => {
+  const kitchen = randomUUID();
+  const window = randomUUID();
+  const manual = randomUUID();
+  const replacement = randomUUID();
+  const middle = "2090-12-09T17:00:00.000Z";
+  const draft = {
+    buyer: "Shared pickup fixture", channel: "phone", windowId: window,
+    placedAt: new Date(Date.now() - 1_000_000).toISOString(), pickup,
+    items: [{ label: "Cookie box", quantity: 1, unitCents: 1200, variantId: "cookie" }],
+    discountCents: 0, tipCents: 0, confirmed: true,
+  };
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Shared',now()-interval '1 hour','2090-12-09','open')", [window, kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,'cookie','Cookies',1200,1),($1,'roll','Rolls',1300,3)", [window]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,1),($1,$3,1),($1,$4,1)", [window, pickup, pickup2, middle]);
+  const guest = (id: string, when: string, items: object) => invoke("reserve", kitchen, id, window, {
+    buyer: "Guest fixture", email: "guest@example.test", pickup: when, items,
+  });
+  const staff = (id: string, data = draft) => invoke("create_manual_order", kitchen, actor, id, data);
+  const change = (id: string, revision: number, action: string, data: object) =>
+    invoke("change_manual_order", kitchen, actor, id, revision, action, data);
+  await expect(invoke("create_manual_order", kitchen, actor, randomUUID(), { ...draft, windowId: undefined }))
+    .rejects.toThrow("Choose the ordering window");
+  await expect(staff(manual)).resolves.toBe(manual);
+  await expect(invoke("begin_payment", kitchen, manual)).rejects.toThrow("Reservation not found");
+  await expect(guest(randomUUID(), pickup, { roll: 1 })).rejects.toThrow("Pickup time");
+  await expect(guest(randomUUID(), pickup2, { cookie: 1 })).rejects.toThrow("sold out");
+  await expect(invoke("manual_pickup_choices", kitchen)).resolves.toMatchObject([{
+    id: window, slots: [{ open: false }, { open: true }, { open: true }],
+    variants: [{ id: "cookie", remaining: 0 }, { id: "roll", remaining: 3 }],
+  }]);
+
+  const booked = randomUUID();
+  await guest(booked, pickup2, { roll: 1 });
+  await expect(change(manual, 0, "reschedule", { pickup: pickup2, windowId: window })).rejects.toThrow("available pickup");
+  await expect(change(manual, 0, "reschedule", { pickup: middle, windowId: window })).resolves.toBe(true);
+  const paidLater = new Date(Date.now() - 1000).toISOString();
+  await expect(change(manual, 1, "record_payment", { receivedAt: paidLater, amount: 1200, method: "cash" })).resolves.toBe(true);
+  await expect(change(manual, 2, "cancel", { reason: "Confirmed canceled pickup" })).resolves.toBe(true);
+  await expect(staff(replacement, { ...draft, pickup: middle, confirmed: false })).resolves.toBe(replacement);
+  const third = randomUUID();
+  await guest(third, middle, { cookie: 1 });
+  await expect(change(replacement, 0, "confirm", {})).rejects.toThrow("available pickup");
+  await expect(change(manual, 2, "cancel", { reason: "Confirmed canceled pickup" })).resolves.toBe(true);
+  await expect(guest(randomUUID(), middle, { roll: 1 })).rejects.toThrow("Pickup time");
+});
+
+it("rechecks the pickup before payment if a legacy Square order reached the shared ledger", async () => {
+  const kitchen = randomUUID();
+  const window = randomUUID();
+  const guest = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Late import',now()-interval '1 hour','2090-12-09','open')", [window, kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,'cookie','Cookies',1200,2)", [window]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,1)", [window, pickup]);
+  await invoke("reserve", kitchen, guest, window, { buyer: "Fixture guest", email: "fixture@example.test", pickup, items: { cookie: 1 } });
+  await invoke("import_square_pickup", kitchen, randomUUID(), {
+    squareOrderId: "late-fixture-order", buyer: "Earlier fixture order", pickup, amount: 1200, test: false,
+    items: [{ id: "cookie", label: "Cookies", quantity: 1, mapping: null }],
+  }, { id: "late-fixture-payment", status: "paid", amount: 1200, refund: 0, updatedAt: pickup }, null);
+  await expect(invoke("begin_payment", kitchen, guest)).rejects.toThrow("Reservation is no longer available");
+  const hold = await db.query("select status,payment_id from bakery.orders where id=$1", [guest]);
+  expect(hold.rows).toEqual([{ status: "held", payment_id: null }]);
+});
+
+it("flags a Square move into a full shared slot until the conflict is resolved", async () => {
+  const kitchen = randomUUID();
+  const window = randomUUID();
+  const moved = randomUUID();
+  const manual = randomUUID();
+  const payment = { id: "square-move-full-payment", amount: 1200, status: "paid", refund: 0, updatedAt: pickup };
+  const order = { squareOrderId: "square-move-full-order", buyer: "Square move fixture",
+    amount: 1200, test: false, pickup, items: [{ id: "cookie", label: "Cookies", quantity: 1, mapping: null }] };
+  const fulfillment = { updatedAt: pickup, pickup, version: 1, state: "RESERVED",
+    uid: "fixture-pickup-full", lines: { cookie: ["Cookies", 1] } };
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Shared window',now()-interval '1 hour','2090-12-09','open')", [window, kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,'cookie','Cookies',1200,2)", [window]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,1),($1,$3,1)", [window, pickup, pickup2]);
+  await invoke("sync_square_pickup", kitchen, moved, order, payment, "initial-move", fulfillment, {});
+  await invoke("create_manual_order", kitchen, actor, manual, {
+    buyer: "Manual fixture", placedAt: new Date(Date.now()-1000).toISOString(), pickup: pickup2,
+    confirmed: true, channel: "text", windowId: window, discountCents: 0, tipCents: 0,
+    items: [{ label: "Cookies", variantId: "cookie", quantity: 1, unitCents: 1200 }],
+  });
+  const change = { ...fulfillment, updatedAt: pickup2, pickup: pickup2, version: 2 };
+  const update = () => invoke("sync_square_pickup", kitchen, moved, { ...order, pickup: pickup2 }, payment, null, change, {});
+  await expect(update()).resolves.toBe("order_conflict");
+  await expect(invoke("order_details", kitchen, moved)).resolves.toMatchObject({ pickup_at: pickup.replace(".000Z", "+00:00") });
+  await invoke("change_manual_order", kitchen, actor, manual, 0, "cancel", { reason: "Fixture pickup canceled" });
+  await expect(update()).resolves.toBe("applied");
+  await expect(invoke("order_details", kitchen, moved)).resolves.toMatchObject({ pickup_at: pickup2.replace(".000Z", "+00:00") });
 });
