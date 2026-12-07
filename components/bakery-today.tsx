@@ -1,0 +1,159 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability } from "@/lib/bakery-orders";
+import { dateLabel, type Library } from "@/lib/domain";
+import { BakeryAlerts } from "./bakery-alerts";
+import { BakeryControls } from "./bakery-controls";
+import { Button, Field, message } from "./ui";
+
+type DashboardResult = { data: Dashboard; availability: PublicAvailability };
+const sampleOrders: Dashboard = {
+  windows: [], stock: [], orders: [
+    { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
+      status: "paid", picked_up_at: null, test: false, total: 2400, refund: 0, refund_reviewed: 0, cancelled_lines: {},
+      items: [{ id: "sample-cookies", label: "Chocolate chip cookie box", quantity: 2, mapping: null }] },
+  ],
+};
+
+export function BakeryToday({ client, library, showRecipe, startBake }: {
+  client: SupabaseClient | null; library: Library; showRecipe: (id: string) => void;
+  startBake: (version: string, target: number) => void;
+}) {
+  const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
+  const enabled = demo || (client !== null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1");
+  const [result, setResult] = useState<DashboardResult | null>(demo ? { data: sampleOrders, availability: closedAvailability } : null);
+  const [notice, setNotice] = useState("");
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [requestedOrder, setRequestedOrder] = useState<string | null>(null);
+  const plan = useMemo(() => result ? productionPlan(result.data, library) : null, [result, library]);
+
+  const request = useCallback(async (update?: DashboardAction) => {
+    if (!client) throw new Error("Sign in to use bakery orders.");
+    const { data } = await client.auth.getSession();
+    if (!data.session) throw new Error("Sign in again to verify current orders.");
+    const response = await fetch("/api/bakery/dashboard", {
+      method: update ? "POST" : "GET", cache: "no-store",
+      headers: { Authorization: "Bearer " + data.session.access_token, ...(update ? { "Content-Type": "application/json" } : {}) },
+      body: update ? JSON.stringify(update) : undefined,
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error ?? "Orders could not be verified.");
+    return body as DashboardResult;
+  }, [client]);
+
+  const refresh = useCallback(async () => {
+    try { setResult(await request()); setFailure(""); }
+    catch (error) { setResult(null); setFailure(message(error)); }
+  }, [request]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    setRequestedOrder(new URLSearchParams(window.location.search).get("order"));
+    if (demo) return;
+    void refresh();
+    const refreshOnReturn = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", refreshOnReturn);
+    return () => document.removeEventListener("visibilitychange", refreshOnReturn);
+  }, [demo, enabled, refresh]);
+  useEffect(() => {
+    if (result && requestedOrder) document.getElementById(`order-${requestedOrder}`)?.scrollIntoView({ block: "center" });
+  }, [result, requestedOrder]);
+
+  async function save(action: DashboardAction) {
+    setBusy(true); setFailure(""); setNotice("");
+    try {
+      if (demo && action.action === "pickup" && result) {
+        setResult({ ...result, data: { ...result.data, orders: result.data.orders.map((item) =>
+          item.id === action.orderId ? { ...item, picked_up_at: new Date().toISOString() } : item) } });
+      } else {
+        const next = await request(action);
+        setResult(next);
+        if ("windowId" in action) {
+          const window = next.data.windows.find((item) => item.id === action.windowId);
+          setNotice(`${window?.label ?? "Ordering window"} saved${next.availability.id === action.windowId ? " and verified in the availability feed" : ""}.`);
+        } else setNotice("Saved.");
+      }
+      return true;
+    } catch (error) { setFailure(message(error)); return false; }
+    finally { setBusy(false); }
+  }
+
+  if (!enabled) return null;
+  return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
+    <div className="heading"><h2 id="bakery-today-title">Bakery orders</h2>
+      {client && <Button tone="secondary" disabled={busy} onClick={() => void refresh()}>Refresh orders</Button>}
+    </div>
+    {demo && <p className="notice">Practice orders only.</p>}
+    {failure && <p role="alert" className="notice error">{failure}</p>}
+    {notice && <p role="status" className="notice">{notice}</p>}
+    {!result && !failure && <p role="status">Checking paid orders…</p>}
+    {result && plan && <>
+      <div className="cols">
+        <section className="panel stack">
+          <h3>What to bake</h3>
+          {!plan.groups.length && <p>No open paid orders.</p>}
+          {plan.groups.length > 0 && <ul>{plan.groups.map((row) =>
+            <li key={JSON.stringify(row)}><strong>{row.quantity} × {row.label}</strong> · {dateLabel(row.day)}</li>)}</ul>}
+          {plan.bakes.map((row) => <div className="stack" key={row.day + row.versionId}>
+            <strong>{row.name} · {row.target} {row.unit} · {dateLabel(row.day)}</strong>
+            <div className="actions"><Button tone="secondary" onClick={() => showRecipe(row.versionId)}>Recipe</Button>
+              <Button onClick={() => startBake(row.versionId, row.target)}>Start baking</Button></div>
+          </div>)}
+          {plan.missing.length > 0 && <div><details><summary>Production checks ({plan.missing.length})</summary><ul>{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}</ul></details></div>}
+        </section>
+        <section className="panel stack">
+          <h3>Pickup schedule</h3>
+          {!plan.orders.length && <p>No pickups waiting.</p>}
+          {plan.orders.map((order) => <article className="stack" key={order.id} id={`order-${order.id}`}>
+            <strong>{pickupLabel(order.pickup_at)} · {order.buyer}</strong>
+            {order.status === "refunded" && <small>Refunded · fulfillment confirmed</small>}
+            <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
+              <li key={item.id}>{remaining(order, item)} × {item.label}</li>)}</ul>
+            <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>
+          </article>)}
+          {result.data.orders.some((order) => order.picked_up_at) &&
+            <div><details><summary>Completed pickups</summary><ul>{result.data.orders.filter((order) => order.picked_up_at)
+              .map((order) => <li key={order.id}>{pickupLabel(order.pickup_at)} · {order.buyer}</li>)}</ul></details></div>}
+        </section>
+      </div>
+      <section className="panel stack"><h3>What to buy</h3>
+        {!plan.shortages.length && <p>Map recipes and packaging to see the shopping list.</p>}
+        {plan.shortages.map((item) => <form className="line" key={item.key + item.revision} onSubmit={(event) => {
+          event.preventDefault();
+          const quantity = new FormData(event.currentTarget).get("quantity");
+          void save({ action: "stock", key: item.key, quantity: Number(quantity), revision: item.revision });
+        }}>
+          <span><strong>{item.name}</strong> · Need {item.amount.toSignificantDigits(5).toString()} {item.unit}
+            {item.shortage !== null ? ` · Buy ${item.shortage.toSignificantDigits(5)} ${item.unit}` : " · Count stock first"}</span>
+          {!demo && <><Field label={`${item.name} on hand (${item.unit})`}><input name="quantity" type="number" min="0" step="any" required defaultValue={item.onHand ?? undefined} /></Field>
+            <Button type="submit" tone="secondary" disabled={busy}>Save stock</Button></>}
+        </form>)}
+      </section>
+      {(plan.refundReview.length > 0 || plan.unresolved.length > 0) && <section className="panel stack">
+        <h3>Needs review</h3>
+        {plan.unresolved.map((order) => <p key={order.id}>Payment not confirmed · order {order.id} · {pickupLabel(order.pickup_at)}</p>)}
+        {plan.refundReview.map((order) => <RefundReview key={order.id + order.refund} order={order} save={save} busy={busy} />)}
+      </section>}
+      {client && <BakeryAlerts client={client} />}
+      {!demo && <BakeryControls windows={result.data.windows} availability={result.availability} save={save} busy={busy} library={library} />}
+    </>}
+  </section>;
+}
+
+function RefundReview({ order, save, busy }: { order: Order; save: (action: DashboardAction) => Promise<boolean>; busy: boolean }) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const cancelled = Object.fromEntries(order.items.map((item) => [item.id, Number(values.get(item.id))]));
+    void save({ action: "resolve_refund", orderId: order.id, refund: order.refund, cancelled });
+  }
+  return <form className="stack" onSubmit={submit}>
+    <p>{order.buyer} · ${(order.refund / 100).toFixed(2)} refunded. Enter the total units actually canceled for each item, including zero when none were canceled.</p>
+    {order.items.map((item) => <Field label={`${item.label} units canceled`} key={item.id}>
+      <input name={item.id} type="number" min="0" max={item.quantity} required /></Field>)}
+    <div><Button type="submit" disabled={busy}>Confirm canceled quantities</Button></div>
+  </form>;
+}

@@ -13,6 +13,7 @@ import { Recipes, RecipeDetail, RecipeEditor } from "./recipes";
 import { Today, Calendar, EventEditor } from "./planner";
 import { StartSession } from "./session";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
+import { BakeryToday } from "./bakery-today";
 import { Photos } from "./photos";
 import { More, type Theme } from "./more";
 
@@ -28,7 +29,7 @@ type Tab = typeof nav[number]["label"] | "More" | "Ideas";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string }
-  | { screen: "start"; date: string; eventId?: string; versionId?: string }
+  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number }
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
@@ -48,6 +49,7 @@ function pathFor(tab: Tab, detail?: Detail) {
     p.set("date", detail.date);
     if (detail.eventId) p.set("eventId", detail.eventId);
     if (detail.versionId) p.set("versionId", detail.versionId);
+    if (detail.target) p.set("target", String(detail.target));
     return "/bake/new?" + p;
   }
   if (detail.screen === "event") {
@@ -68,7 +70,8 @@ function locationState(): { tab: Tab; detail?: Detail } {
   if (sections[0] === "recipes" && sections[1]) return { tab: "Recipes", detail:
     sections[2] === "edit" ? { screen: "recipe-form", id: sections[1] } : { screen: "recipe", id: sections[1] } };
   if (pathname === "/bake/new") return { tab: "Bake", detail: { screen: "start",
-    date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined } };
+    date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
+    target: Number(params.get("target")) > 0 && Number(params.get("target")) <= 100000 ? Number(params.get("target")) : undefined } };
   if (sections[0] === "bake" && sections[1]) return { tab: "Bake", detail: { screen: "session", id: sections[1] } };
   if (pathname === "/planner/event") return { tab: "Calendar", detail: {
     screen: "event", date: params.get("date") ?? easternDate(),
@@ -337,10 +340,13 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       back={() => open("Recipes")} bake={() => navigate({ screen: "start", date: today, versionId: version.id })} />;
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
-    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
+    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
     if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
     switch (tab) {
-      case "Today": return <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />;
+      case "Today": return <div className="stack"><BakeryToday client={client} library={store.library}
+        showRecipe={(id) => navigate({ screen: "recipe", id })}
+        startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
+        <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} /></div>;
       case "Bake": return <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />;
       case "Calendar": return <Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />;
       case "Recipes": return <Recipes store={store} show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form" })} ideas={() => open("Ideas")} />;

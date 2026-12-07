@@ -1,0 +1,37 @@
+import { z } from "zod";
+import { authenticate, IntegrationError } from "@/lib/integration";
+import { dashboardAction, type Dashboard } from "@/lib/bakery-orders";
+import { bakeryFailure, bakeryRpc, bakeryWorkspace, boundedBody, liveAvailability, privateHeaders } from "@/lib/bakery-server";
+
+async function dashboard() {
+  const [data, availability] = await Promise.all([bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability()]);
+  return Response.json({ data, availability }, { headers: privateHeaders });
+}
+
+async function member(request: Request) {
+  const context = await authenticate(request, false);
+  if (!context.workspaces.some(({ id }) => id === bakeryWorkspace())) throw new IntegrationError("Bakery access is required.", 403);
+  return context.userId;
+}
+
+export async function GET(request: Request) {
+  try {
+    await member(request);
+    return await dashboard();
+  } catch (error) { return bakeryFailure(error); }
+}
+
+export async function POST(request: Request) {
+  try {
+    const actor = await member(request);
+    const input = dashboardAction.parse(JSON.parse(await boundedBody(request)));
+    const { action, ...data } = input;
+    if ((action === "open" || action === "notify") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
+      throw new IntegrationError("Connect the storefront checkout before opening orders here.", 409);
+    if (action === "notify" && process.env.BAKERY_ENABLE_BROADCASTS !== "1")
+      throw new IntegrationError("Customer email is not set up. You can open orders without email.", 409);
+    if ("opensAt" in data && Date.parse(data.opensAt) >= Date.parse(data.closesAt)) throw new z.ZodError([]);
+    await bakeryRpc("bakery_manage", { p_actor: actor, p_action: action, p_data: data });
+    return await dashboard();
+  } catch (error) { return bakeryFailure(error); }
+}

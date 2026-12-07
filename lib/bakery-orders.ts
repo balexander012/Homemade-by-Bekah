@@ -1,0 +1,152 @@
+import Decimal from "decimal.js";
+import { z } from "zod";
+import { canBake, easternDate, scale, zone, type Library } from "./domain";
+
+const label = z.string().trim().min(1).max(100);
+export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
+const timestamp = z.iso.datetime({ offset: true });
+const count = z.number().int().min(0).max(10000);
+const versionPart = z.object({ versionId: z.uuid(), units: count.min(1) });
+const supply = z.object({ name: label, quantity: count.min(1), unit: label });
+export const mapping = z.object({ parts: z.array(versionPart).max(20), packaging: z.array(supply).max(10) });
+const windowIdentity = { windowId: z.uuid(), revision: count };
+const times = { label, opensAt: timestamp, closesAt: timestamp };
+export const dashboardAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("create_window"), ...times }),
+  z.object({ action: z.literal("edit_window"), ...windowIdentity, ...times }),
+  z.object({ action: z.enum(["open", "close", "notify"]), ...windowIdentity }),
+  z.object({ action: z.literal("availability"), ...windowIdentity, variantId, soldOut: z.boolean() }),
+  z.object({ action: z.literal("variant"), ...windowIdentity, variantId, label, price: z.number().int().min(1).max(1000000), capacity: count, mapping: mapping.nullable() }),
+  z.object({ action: z.literal("slot"), ...windowIdentity, pickupAt: timestamp, capacity: count.max(1000) }),
+  z.object({ action: z.literal("pickup"), orderId: z.uuid() }),
+  z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(variantId, count) }),
+  z.object({ action: z.literal("stock"), key: z.string().min(1).max(220), quantity: z.number().min(0).max(100000000), revision: z.number().int().min(-1) }),
+]);
+export type DashboardAction = z.infer<typeof dashboardAction>;
+export const orderLine = z.object({ id: variantId, label, quantity: count.min(1), mapping: mapping.nullable() });
+const buyer = { buyer: z.string().trim().min(1).max(120), email: z.email().max(254), pickup: timestamp };
+const nonemptyItems = z.record(variantId, count.min(1).max(1000))
+  .refine((items) => { const size = Object.keys(items).length; return size > 0 && size <= 50; });
+export const checkoutAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("reserve"), id: z.uuid(), windowId: z.uuid(), ...buyer, items: nonemptyItems }),
+  z.object({ action: z.literal("begin"), id: z.uuid() }),
+  z.object({ action: z.literal("register"), id: z.uuid(), ...buyer, amount: z.number().int().min(1).max(100000000), test: z.boolean(),
+    items: z.array(orderLine).min(1).max(50).refine((items) => new Set(items.map((item) => item.id)).size === items.length) }),
+  z.object({ action: z.literal("reconcile"), id: z.uuid(), paymentId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/) }),
+]);
+export type Order = {
+  id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
+  status: "paid" | "cancelled" | "refunded" | "paying"; test: boolean; total: number; refund: number;
+  refund_reviewed: number; items: z.infer<typeof orderLine>[]; cancelled_lines: Record<string, number>;
+};
+export type Variant = {
+  id: string; label: string; price: number; capacity: number; sold_out: boolean; mapping: z.infer<typeof mapping> | null;
+};
+export type OrderingWindow = {
+  id: string; label: string; state: "draft" | "open" | "closed"; opens_at: string; closes_at: string; revision: number;
+  email: "none" | "pending" | "sending" | "sent" | "failed" | "review" | "skipped";
+  variants: Variant[]; slots: { pickup_at: string; capacity: number }[];
+};
+export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
+export type PublicAvailability = { open: boolean; id?: string; label?: string; revision?: number; opensAt?: string; closesAt?: string;
+  slots: string[]; variants: { id: string; label: string; price: number; available: boolean }[] };
+export const closedAvailability: PublicAvailability = { open: false, variants: [], slots: [] };
+
+export function pickupLabel(when: string) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(when));
+}
+
+export function easternInput(when?: string) {
+  if (!when) return "";
+  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "short", hourCycle: "h23" })
+    .formatToParts(new Date(when));
+  return parts.map((part) => part.value).join("").replace(" ", "T");
+}
+
+export function easternInstant(input: string) {
+  const utc = Date.parse(input + "Z");
+  if (!Number.isFinite(utc)) throw new Error("Enter a date and time.");
+  const matches = [4, 5].map((offset) => new Date(utc + offset * 3600000).toISOString())
+    .filter((iso) => easternInput(iso) === input);
+  if (matches.length !== 1) throw new Error("Choose an Eastern time outside the daylight-saving clock change.");
+  return matches[0];
+}
+
+export function remaining(order: Order, line: Order["items"][number]) {
+  return Math.max(0, line.quantity - (order.cancelled_lines[line.id] ?? 0));
+}
+
+function stockKey(name: string, unit: string) {
+  return JSON.stringify([name.trim().toLowerCase(), unit.trim().toLowerCase()]);
+}
+
+export function productionPlan(data: Dashboard, library: Library) {
+  const open = data.orders.filter((order) => !order.picked_up_at && !order.test);
+  const orders = open.filter((order) => (order.status === "paid" ||
+    (order.status === "refunded" && order.refund_reviewed === order.refund)) &&
+    order.items.some((line) => remaining(order, line) > 0))
+    .sort((a, b) => Date.parse(a.pickup_at) - Date.parse(b.pickup_at) || a.id.localeCompare(b.id));
+  const groups = new Map<string, { day: string; label: string; quantity: number }>();
+  const prep = new Map<string, { day: string; versionId: string; target: number }>();
+  const supply = new Map<string, { name: string; unit: string; amount: Decimal }>();
+  const missing = new Set<string>();
+  const versions = new Map(library.versions.map((version) => [version.id, version]));
+  function need(name: string, unit: string, amount: Decimal) {
+    const key = stockKey(name, unit);
+    const current = supply.get(key);
+    supply.set(key, { name, unit, amount: (current?.amount ?? new Decimal(0)).add(amount) });
+  }
+  for (const order of orders) {
+    const day = easternDate(new Date(order.pickup_at));
+    for (const line of order.items) {
+      const quantity = remaining(order, line);
+      if (!quantity) continue;
+      const key = JSON.stringify([day, line.id, line.label]);
+      groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
+      if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
+      if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);
+      for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity));
+      for (const part of line.mapping?.parts ?? []) {
+        const prepKey = JSON.stringify([day, part.versionId]);
+        prep.set(prepKey, { day, versionId: part.versionId, target: (prep.get(prepKey)?.target ?? 0) + part.units * quantity });
+      }
+    }
+  }
+  const bakes: { day: string; versionId: string; target: number; name: string; unit: string }[] = [];
+  for (const row of prep.values()) {
+    const version = versions.get(row.versionId);
+    const recipe = version?.document;
+    if (!version || !recipe || !canBake(recipe) || (recipe.yieldHigh !== undefined && recipe.yieldHigh !== recipe.yieldLow)
+      || library.approvals[version.recipe_id] !== version.id || !["Tested", "Ready for Testing"].includes(recipe.status)) {
+      missing.add(`${recipe?.name ?? "A mapped recipe"} needs a current approved recipe with an exact yield.`);
+      continue;
+    }
+    if (row.target > 100000) {
+      missing.add(`${recipe.name} exceeds the maximum batch target. Split production into smaller runs.`);
+      continue;
+    }
+    bakes.push({ ...row, name: recipe.name, unit: recipe.yieldUnit });
+    for (const ingredient of recipe.ingredients) {
+      const measurement = scale(ingredient, recipe, row.target);
+      if (measurement.warning) missing.add(`${recipe.name} · ${ingredient.name}. ${measurement.warning}`);
+      if (!measurement.upper || !measurement.unit.trim()) {
+        missing.add(`${recipe.name} · ${ingredient.name} needs a measured unit.`);
+        continue;
+      }
+      const unit = measurement.unit.trim().toLowerCase();
+      if (/^(g|grams?)$/.test(unit)) need(ingredient.name, "g", measurement.upper);
+      else if (/^(kg|kilograms?)$/.test(unit)) need(ingredient.name, "g", measurement.upper.mul(1000));
+      else need(ingredient.name, measurement.unit, measurement.upper);
+    }
+  }
+  const inventory = new Map(data.stock.map((row) => [row.key, row]));
+  const shortages = [...supply].map(([key, item]) => {
+    const stock = inventory.get(key);
+    return { key, ...item, onHand: stock?.quantity ?? null, revision: stock?.revision ?? -1,
+      shortage: stock ? Decimal.max(0, item.amount.sub(stock.quantity)) : null };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { orders, groups: [...groups.values()], bakes, shortages, missing: [...missing],
+    refundReview: open.filter((order) => (order.status === "paid" || order.status === "refunded") && order.refund > 0 && order.refund_reviewed !== order.refund),
+    unresolved: data.orders.filter((order) => order.status === "paying") };
+}

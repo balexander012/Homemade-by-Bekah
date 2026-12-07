@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+import { afterAll, beforeAll, expect, it } from "vitest";
+
+const db = new PGlite();
+const workspace = randomUUID();
+const actor = randomUUID();
+const outsider = randomUUID();
+const windowId = randomUUID();
+const otherWindow = randomUUID();
+const pickup = "2090-12-09T15:00:00.000Z";
+const pickup2 = "2090-12-09T16:00:00.000Z";
+const orderId = randomUUID();
+const request: { buyer: string; email: string; pickup: string; items: Record<string, number> } = { buyer: "Fictional Buyer", email: "buyer@example.test", pickup, items: { cookie: 1 } };
+
+async function invoke<T>(name: string, ...args: unknown[]) {
+  const placeholders = args.map((_, index) => "$" + (index + 1)).join(",");
+  const result = await db.query<{ result: T }>(`select public.bakery_${name}(${placeholders}) as result`, args);
+  return result.rows[0].result;
+}
+
+function reserve(id: string, data = request, window = windowId) { return invoke("reserve", workspace, id, window, data); }
+function begin(id: string) { return invoke("begin_payment", workspace, id); }
+function payment(id: string, paid = { id: "payment-a", status: "paid", amount: 2400, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, event = "evt1") {
+  return invoke("apply_payment", workspace, id, paid, event);
+}
+function manage(action: string, values: object) { return invoke("manage", workspace, actor, action, values); }
+
+beforeAll(async () => {
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth; create table auth.users(id uuid primary key);
+    create table public.workspaces(id uuid primary key);
+    create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users);
+    create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces);
+  `);
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
+  await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
+  await db.query("insert into public.workspaces values ($1)", [workspace]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'December pickups',now()-interval '1 day','2090-12-09','open'),($3,$2,'Next pickups',now()-interval '1 day','2090-12-10','draft')", [windowId, workspace, otherWindow]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,'cookie','Chocolate chip box',2400,1),($1,'roll','Rolls',1500,5),($2,'cookie','Chocolate chip box',2400,3)", [windowId, otherWindow]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$3,1),($1,$4,1),($2,$3,2)", [windowId, otherWindow, pickup, pickup2]);
+}, 20000);
+afterAll(() => db.close());
+
+it("keeps the ledger and worker functions out of anonymous and signed-in client roles", async () => {
+  for (const role of ["anon", "authenticated"]) {
+    await db.exec(`set role ${role}`);
+    await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query("select email from bakery.orders")).rejects.toMatchObject({ code: "42501" });
+  }
+  await db.exec("set role service_role");
+  await expect(invoke("availability", workspace)).resolves.toMatchObject({ id: windowId, open: true });
+  await expect(invoke("manage", workspace, outsider, "close", { windowId, revision: 0 })).rejects.toMatchObject({ code: "42501" });
+  await db.exec("reset role");
+});
+
+it("keeps failed, unknown and test payments out of production and reconciles the same paid order once", async () => {
+  const failed = randomUUID();
+  const testOrder = randomUUID();
+  const input = { buyer: request.buyer, email: request.email, pickup: pickup2, amount: 2400, test: false,
+    items: [{ id: "cookie", label: "Chocolate chip box", quantity: 1, mapping: null }] };
+  await invoke("register_order", workspace, failed, input);
+  await payment(failed, { id: "failed-a", status: "failed", amount: 2400, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, "failed");
+  await invoke("register_order", workspace, testOrder, { ...input, test: true });
+  await payment(testOrder, { id: "test-a", status: "paid", amount: 2400, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, "test");
+  await expect(invoke("snapshot", workspace)).resolves.toMatchObject({ orders: [] });
+  await expect(payment(randomUUID())).resolves.toBe("unlinked");
+  await expect(reserve(orderId)).resolves.toMatchObject({ amount: 2400, status: "held" });
+  await expect(reserve(orderId)).resolves.toMatchObject({ amount: 2400, status: "held" });
+  await expect(reserve(orderId, { ...request, buyer: "Different Buyer" })).rejects.toMatchObject({ code: "23505" });
+  await expect(reserve(randomUUID(), { ...request, pickup: pickup2 })).rejects.toThrow("sold out");
+  await expect(reserve(randomUUID(), { ...request, items: { roll: 1 } })).rejects.toThrow("Pickup time");
+  await expect(begin(orderId)).resolves.toMatchObject({ idempotencyKey: orderId, status: "paying" });
+  await expect(begin(orderId)).resolves.toMatchObject({ idempotencyKey: orderId, status: "paying" });
+  await expect(payment(orderId, { id: "payment-a", status: "paid", amount: 2399, refund: 0, updatedAt: "2090-12-07T21:00:00Z" })).rejects.toThrow("does not match");
+  await expect(payment(orderId)).resolves.toBe("applied");
+  await expect(payment(orderId)).resolves.toBe("replayed");
+  const data = await invoke<{ orders: object[] }>("snapshot", workspace);
+  expect(data.orders).toHaveLength(1);
+  expect(data.orders[0]).not.toHaveProperty("email");
+  await expect(invoke("pending_jobs", workspace)).resolves.toMatchObject([{ kind: "paid_order", reference: orderId }]);
+});
+
+it("retains quantities on a partial refund, tracks a decision, then removes a full refund", async () => {
+  const update = { id: "payment-a", status: "paid", amount: 2400, refund: 500, updatedAt: "2090-12-07T22:00:00Z" };
+  await payment(orderId, update, "partial");
+  await payment(orderId, { ...update, refund: 0, updatedAt: "2090-12-07T20:00:00Z" }, "old");
+  await expect(invoke("snapshot", workspace)).resolves.toMatchObject({ orders: [{ status: "paid", refund: 500, cancelled_lines: {} }] });
+  await manage("resolve_refund", { orderId, refund: 500, cancelled: { cookie: 0 } });
+  await expect(invoke("snapshot", workspace)).resolves.toMatchObject({ orders: [{ status: "paid", refund_reviewed: 500 }] });
+  await payment(orderId, { ...update, refund: 2400, updatedAt: "2090-12-07T23:00:00Z" }, "full");
+  await expect(invoke("snapshot", workspace)).resolves.toMatchObject({ orders: [{ status: "refunded", refund: 2400 }] });
+  await expect(invoke("availability", workspace)).resolves.toMatchObject({ variants: expect.arrayContaining([{ id: "cookie", label: "Chocolate chip box", price: 2400, available: false }]) });
+  await manage("resolve_refund", { orderId, refund: 2400, cancelled: { cookie: 1 } });
+  await expect(invoke("availability", workspace)).resolves.toMatchObject({ variants: expect.arrayContaining([{ id: "cookie", label: "Chocolate chip box", price: 2400, available: true }]) });
+});
+
+it("revalidates cart before payment, expires unpaid holds and leaves next-window inventory alone", async () => {
+  const pending = randomUUID();
+  await reserve(pending);
+  await manage("availability", { windowId, revision: 0, variantId: "cookie", soldOut: true });
+  await expect(begin(pending)).rejects.toThrow("no longer available");
+  await expect(reserve(randomUUID(), { ...request, pickup: pickup2 })).rejects.toThrow("unavailable");
+  await db.query("update bakery.orders set expires_at=now()-interval '1 second' where id=$1", [pending]);
+  await expect(reserve(pending)).resolves.toMatchObject({ status: "expired" });
+  await manage("close", { windowId, revision: 1 });
+  await manage("open", { windowId: otherWindow, revision: 0 });
+  await expect(invoke("availability", workspace)).resolves.toMatchObject({ id: otherWindow, variants: [{ id: "cookie", available: true }] });
+  await expect(reserve(randomUUID(), request, otherWindow)).resolves.toMatchObject({ status: "held" });
+  await expect(invoke("pending_jobs", workspace)).resolves.toMatchObject([{ kind: "paid_order" }]);
+  await manage("notify", { windowId: otherWindow, revision: 1 });
+  await manage("notify", { windowId: otherWindow, revision: 2 });
+  const jobs = await invoke<{ id: string; kind: string; reference: string }[]>("pending_jobs", workspace);
+  const broadcast = jobs.filter((job) => job.kind === "orders_open");
+  expect(broadcast).toHaveLength(1);
+  await manage("close", { windowId: otherWindow, revision: 3 });
+  await expect(invoke("availability", workspace)).resolves.toMatchObject({ open: false });
+  await expect(invoke("job_step", workspace, broadcast[0].id, "pending", "sending", null)).resolves.toBe(true);
+  await expect(invoke("job_step", workspace, broadcast[0].id, "pending", "sending", null)).resolves.toBe(false);
+});
+
+it("applies on-hand corrections once and consumes signup confirmations once", async () => {
+  await manage("stock", { key: "flour-g", quantity: 600, revision: -1 });
+  await manage("stock", { key: "flour-g", quantity: 400, revision: 0 });
+  await expect(manage("stock", { key: "flour-g", quantity: 400, revision: 0 })).rejects.toMatchObject({ code: "40001" });
+  await expect(invoke("snapshot", workspace)).resolves.toMatchObject({ stock: [{ quantity: 400 }] });
+  await expect(invoke("subscription_request", workspace, "buyer@example.test", "email-key", "token-hash")).resolves.toBe(true);
+  await expect(invoke("subscription_request", workspace, "buyer@example.test", "email-key", "second-token")).resolves.toBe(false);
+  await expect(invoke("subscription_confirm", workspace, "token-hash")).resolves.toBe("buyer@example.test");
+  await expect(invoke("subscription_confirm", workspace, "token-hash")).resolves.toBeNull();
+});

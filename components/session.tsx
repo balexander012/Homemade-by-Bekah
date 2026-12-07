@@ -15,14 +15,14 @@ const modeHelp: Record<string, string> = {
   "Side-by-Side": "Two or three recipes on screen at once.",
 };
 
-export function StartSession({ date, event, initialVersion, store, close, started, browse }: {
-  date: string; event?: Entry<"event">; initialVersion?: string; store: WorkspaceStore;
+export function StartSession({ date, event, initialVersion, initialTarget, store, close, started, browse }: {
+  date: string; event?: Entry<"event">; initialVersion?: string; initialTarget?: number; store: WorkspaceStore;
   close: () => void; started: (id: string) => void; browse?: () => void;
 }) {
   const all = store.library.versions;
   const valid = (version: Version) => canBake(version.document) && ["Ready for Testing", "Tested"].includes(version.document.status);
   const [selection, setSelection] = useState<Selection[]>(() => (event?.document.recipes ??
-    (initialVersion ? [{ versionId: initialVersion, target: null }] : [])).filter((row) => all.some((version) => row.versionId === version.id && valid(version))));
+    (initialVersion ? [{ versionId: initialVersion, target: initialTarget ?? null }] : [])).filter((row) => all.some((version) => row.versionId === version.id && valid(version))));
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(event?.document.title ?? "Baking session");
   const [mode, setMode] = useState<Session["mode"]>("Sequential");
