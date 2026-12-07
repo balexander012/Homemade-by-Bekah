@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { authenticate, IntegrationError } from "@/lib/integration";
-import { dashboardAction, type Dashboard } from "@/lib/bakery-orders";
+import { dashboardAction, type Dashboard, type SandboxPickup } from "@/lib/bakery-orders";
 import { bakeryFailure, bakeryRpc, bakeryWorkspace, boundedBody, liveAvailability, privateHeaders } from "@/lib/bakery-server";
 
 async function dashboard() {
-  const [data, availability] = await Promise.all([bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability()]);
-  return Response.json({ data, availability }, { headers: privateHeaders });
+  const sandboxEnabled = process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
+    process.env.BAKERY_SQUARE_MODE === "sandbox" && process.env.VERCEL_ENV !== "production";
+  const [data, availability, sandboxPickups] = await Promise.all([
+    bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
+    sandboxEnabled ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
+  ]);
+  return Response.json({ data, availability, sandboxPickups }, { headers: privateHeaders });
 }
 
 async function member(request: Request) {

@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability } from "@/lib/bakery-orders";
+import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
 import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -94,6 +94,13 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
     {failure && <p role="alert" className="notice error">{failure}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!result && !failure && <p role="status">Checking paid orders…</p>}
+    {result?.sandboxPickups && <section className="panel stack">
+      <h3>Square Sandbox pickups</h3>
+      {result.sandboxPickups.length ? <ul>{result.sandboxPickups.map((order) =>
+        <li key={order.id}><strong>{pickupLabel(order.pickup_at)}</strong> · {order.status === "refunded" ? "Test refund" : "Test payment"}
+          <ul>{order.items.map((item) => <li key={item.id}>{item.quantity} × {item.label}</li>)}</ul>
+        </li>)}</ul> : <p>No reconciled test orders yet.</p>}
+    </section>}
     {result && plan && <>
       <div className="cols">
         <section className="panel stack">

@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { expect, it } from "vitest";
 import { easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
-import { paymentSnapshot, verifySquareEvent } from "../lib/bakery-square";
+import { linkedPickup, paymentSnapshot, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
 const recipe: Recipe = { name: "Chocolate cookie", category: "Cookies", description: "", source: "", tags: [],
@@ -65,4 +65,22 @@ it("verifies raw Square event signatures and only links a configured location an
   expect(paymentSnapshot(input, "other")).toBeNull();
   expect(paymentSnapshot(input, "location", "other-id")).toBeNull();
   expect(paymentSnapshot(input, "location")).toMatchObject({ data: { status: "paid", amount: 200, refund: 100 } });
+});
+
+it("links a legacy checkout by its Square order, tender, application and location", () => {
+  const amount = { amount: 1000, currency: "USD" as const };
+  const payment = { id: "square_payment", order_id: "square_order", location_id: "bakery",
+    application_details: { application_id: "sandbox-checkout" }, status: "COMPLETED" as const,
+    updated_at: "2026-12-07T17:59:36.777Z", amount_money: amount };
+  const order = { id: "square_order", location_id: "bakery", total_money: amount,
+    line_items: [{ uid: "line-1", name: "Traditional Cookie Box (6)", quantity: "1", note: "4 × Chocolate Chip, 2 × Chocolate Espresso" }],
+    fulfillments: [{ type: "PICKUP", pickup_details: { pickup_at: "2026-12-12T18:45:00.000Z",
+      recipient: { display_name: "Sandbox Buyer" } } }], tenders: [{ payment_id: payment.id, amount_money: amount }] };
+  const result = linkedPickup(payment, order, "bakery", "sandbox-checkout", true);
+  expect(result?.order).toMatchObject({ buyer: "Sandbox Buyer", email: null, pickup: "2026-12-12T18:45:00.000Z", test: true,
+    items: [{ label: "Traditional Cookie Box (6) · 4 × Chocolate Chip, 2 × Chocolate Espresso", quantity: 1, mapping: null }] });
+  expect(linkedPickup({ ...payment, refunded_money: amount }, order, "bakery", "sandbox-checkout", true)?.id).toBe(result?.id);
+  expect(linkedPickup(payment, order, "bakery", "wrong-app", true)).toBeNull();
+  expect(linkedPickup(payment, { ...order, tenders: [{ payment_id: "wrong", amount_money: amount }] }, "bakery", "sandbox-checkout", true)).toBeNull();
+  expect(linkedPickup({ ...payment, status: "FAILED" }, order, "bakery", "sandbox-checkout", true)).toBeNull();
 });

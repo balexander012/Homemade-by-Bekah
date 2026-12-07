@@ -47,6 +47,7 @@ export type OrderingWindow = {
   email: "none" | "pending" | "sending" | "sent" | "failed" | "review" | "skipped";
   variants: Variant[]; slots: { pickup_at: string; capacity: number }[];
 };
+export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status">;
 export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
 export type PublicAvailability = { open: boolean; id?: string; label?: string; revision?: number; opensAt?: string; closesAt?: string;
   slots: string[]; variants: { id: string; label: string; price: number; available: boolean }[] };

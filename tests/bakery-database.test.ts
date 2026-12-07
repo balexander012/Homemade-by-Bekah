@@ -36,6 +36,7 @@ beforeAll(async () => {
     create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces);
   `);
   await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070002_square_pickup_import.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -145,4 +146,19 @@ it("records actual fulfillment cancellation separately and honors a later Square
   expect(data.orders.find((order) => order.id === id)).toMatchObject({ status: "paid", cancelled_at: expect.any(String) });
   const jobs = await invoke<{ reference: string }[]>("pending_jobs", workspace);
   expect(jobs.some((job) => job.reference === id)).toBe(false);
+});
+
+it("atomically imports legacy pickups and preserves idempotency and sandbox isolation", async () => {
+  const id = randomUUID();
+  const payment = { id: "sandbox-linked-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-09T12:00:00Z" };
+  const order = { squareOrderId: "sandbox-order", buyer: "Sandbox Buyer", email: null,
+    pickup, amount: 1000, test: true, items: [{ id: "line-1", label: "Cookie box", quantity: 1, mapping: null }] };
+  await expect(invoke("import_square_pickup", workspace, id, order, payment, "legacy-sandbox")).resolves.toBe("applied");
+  await expect(invoke("import_square_pickup", workspace, id, order, payment, "legacy-sandbox")).resolves.toBe("replayed");
+  await expect(invoke("import_square_pickup", workspace, id, { ...order, test: false }, payment, "legacy-online")).rejects.toMatchObject({ code: "23505" });
+  const { rows } = await db.query("select status,email,test from bakery.orders where id=$1", [id]);
+  expect(rows).toEqual([{ status: "paid", email: null, test: true }]);
+  const data = await invoke<{ orders: { id: string }[] }>("snapshot", workspace);
+  expect(data.orders.some((row) => row.id === id)).toBe(false);
+  await expect(invoke("sandbox_pickups", workspace)).resolves.toMatchObject([{ id, status: "paid" }]);
 });
