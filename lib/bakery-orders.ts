@@ -12,6 +12,7 @@ export const mapping = z.object({ parts: z.array(versionPart).max(20), packaging
 const windowIdentity = { windowId: z.uuid(), revision: count };
 const times = { label, opensAt: timestamp, closesAt: timestamp };
 export const dashboardAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("sync_sandbox_pickups") }),
   z.object({ action: z.literal("create_window"), ...times }),
   z.object({ action: z.literal("edit_window"), ...windowIdentity, ...times }),
   z.object({ action: z.enum(["open", "close", "notify"]), ...windowIdentity }),

@@ -3,12 +3,19 @@ import { authenticate, IntegrationError } from "@/lib/integration";
 import { dashboardAction, type Dashboard, type SandboxPickup } from "@/lib/bakery-orders";
 import { bakeryFailure, bakeryRpc, bakeryWorkspace, boundedBody, liveAvailability, privateHeaders } from "@/lib/bakery-server";
 
+import { reconcilePayments } from "@/lib/bakery-square";
+
+function sandboxEnabled() {
+  return process.env.VERCEL_ENV === "preview" && process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
+    process.env.BAKERY_SQUARE_MODE === "sandbox";
+}
+
+export const maxDuration = 60;
+
 async function dashboard() {
-  const sandboxEnabled = process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
-    process.env.BAKERY_SQUARE_MODE === "sandbox" && process.env.VERCEL_ENV !== "production";
   const [data, availability, sandboxPickups] = await Promise.all([
     bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
-    sandboxEnabled ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
+    sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
   ]);
   return Response.json({ data, availability, sandboxPickups }, { headers: privateHeaders });
 }
@@ -32,6 +39,11 @@ export async function POST(request: Request) {
   try {
     const actor = await member(request);
     const input = dashboardAction.parse(JSON.parse(await boundedBody(request)));
+    if (input.action === "sync_sandbox_pickups") {
+      if (!sandboxEnabled()) throw new IntegrationError("Sandbox pickup sync is available only on the staging preview.", 403);
+      await reconcilePayments();
+      return await dashboard();
+    }
     if (input.action === "map_pickup_line") {
       await bakeryRpc("bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
       return await dashboard();

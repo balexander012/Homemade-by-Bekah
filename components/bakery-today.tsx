@@ -95,7 +95,9 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
     {notice && <p role="status" className="notice">{notice}</p>}
     {!result && !failure && <p role="status">Checking paid orders…</p>}
     {result?.sandboxPickups && <section className="panel stack">
-      <h3>Square Sandbox pickups</h3>
+      <div className="line"><h3>Square Sandbox pickups</h3>
+        <Button tone="secondary" disabled={busy} onClick={() => void save({ action: "sync_sandbox_pickups" })}>Sync Sandbox pickups</Button>
+      </div>
       {result.sandboxPickups.length ? <ul>{result.sandboxPickups.map((order) =>
         <li key={order.id}><strong>{pickupLabel(order.pickup_at)}</strong> · {order.status === "refunded" ? "Test refund" : "Test payment"}
           <ul>{order.items.map((item) => <li key={item.id}>{item.quantity} × {item.label}</li>)}</ul>
