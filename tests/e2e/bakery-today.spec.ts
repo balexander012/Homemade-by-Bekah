@@ -10,7 +10,7 @@ test("Today shows paid pickup details and completes a practice pickup without le
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await bakery.getByRole("button", { name: "Mark pickup complete" }).click();
   await expect(bakery.getByText("No pickups waiting.")).toBeVisible();
-  await expect(bakery.getByText("No open paid orders.")).toBeVisible();
+  await expect(bakery.getByText("No open confirmed orders.")).toBeVisible();
   await bakery.getByText("Completed pickups", { exact: true }).click();
   await expect(bakery.getByText("Sample buyer", { exact: false })).toBeVisible();
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Recipes" }).click();

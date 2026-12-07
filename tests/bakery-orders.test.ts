@@ -36,6 +36,16 @@ it("scales only open paid sales in recipe units, subtracts on-hand stock and kee
   expect(adjusted.refundReview).toHaveLength(0);
 });
 
+it("includes only explicitly confirmed manual pickups in the unpaid bake plan", () => {
+  const draft: Order = { ...paid, id: "unconfirmed-manual", status: "held", refund: 0 };
+  const confirmed: Order = { ...draft, id: "confirmed-manual", manual_confirmed_at: "2026-12-07T12:00:00Z" };
+  const canceled = { ...confirmed, id: "canceled-manual", cancelled_at: "2026-12-07T13:00:00Z" };
+  const plan = productionPlan({ orders: [draft, confirmed, canceled], windows: [], stock: [] }, library);
+  expect(plan.orders.map((order) => order.id)).toEqual([confirmed.id]);
+  expect(plan.orders[0].status).toBe("held");
+  expect(plan.bakes[0].target).toBe(12);
+});
+
 it("flags missing mixed allocation and unapproved recipe baselines", () => {
   const result = productionPlan({ windows: [], stock: [], orders: [{ ...paid, items: [
     ...paid.items, { id: "jar", label: "Mixed jar", quantity: 1, mapping: null },
@@ -111,6 +121,12 @@ it("links a legacy checkout by its Square order, tender, application and locatio
   expect(linkedPickup(payment, order, "bakery", "wrong-app", true)).toBeNull();
   expect(linkedPickup(payment, { ...order, tenders: [{ payment_id: "wrong", amount_money: amount }] }, "bakery", "sandbox-checkout", true)).toBeNull();
   expect(linkedPickup({ ...payment, status: "FAILED" }, order, "bakery", "sandbox-checkout", true)).toBeNull();
+  const mismatched = linkedPickup({ ...payment, customer_id: "payment_customer" }, { ...order, customer_id: "order_customer" },
+    "bakery", "sandbox-checkout", false);
+  expect(mismatched?.providerDetails.customerId).toBeNull();
+  const matched = linkedPickup({ ...payment, customer_id: "matching_customer" }, { ...order, customer_id: "matching_customer" },
+    "bakery", "sandbox-checkout", false);
+  expect(matched?.providerDetails.customerId).toBe("matching_customer");
 });
 
 it("normalizes mixed-box flavor order and rejects ambiguous text or incomplete allocations", async () => {
