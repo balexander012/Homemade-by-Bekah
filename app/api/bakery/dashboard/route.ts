@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     }
     if (input.action === "sync_square_pickups") {
       if (!productionSyncEnabled()) throw new IntegrationError("Live Square pickup sync is disabled.", 403);
-      await reconcilePayments();
+      await reconcilePayments({ automatic: input.automatic });
       return await dashboard();
     }
     if (input.action === "map_pickup_line") {

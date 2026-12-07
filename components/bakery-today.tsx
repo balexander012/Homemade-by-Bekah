@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
@@ -27,6 +27,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const pendingRequest = useRef(false);
   const [requestedOrder, setRequestedOrder] = useState<string | null>(null);
   const plan = useMemo(() => result ? productionPlan(result.data, library) : null, [result, library]);
 
@@ -45,8 +46,19 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
   }, [client, workspace]);
 
   const refresh = useCallback(async () => {
-    try { setResult(await request()); setFailure(""); }
-    catch (error) { setResult(null); setFailure(message(error)); }
+    if (pendingRequest.current) return;
+    pendingRequest.current = true;
+    setBusy(true);
+    try {
+      const current = await request();
+      setResult(current);
+      setFailure("");
+      if (current.canSyncSquare) {
+        try { setResult(await request({ action: "sync_square_pickups", automatic: true })); }
+        catch (error) { setFailure(`Square refresh failed. Showing saved orders. ${message(error)}`); }
+      }
+    } catch (error) { setResult(null); setFailure(message(error)); }
+    finally { pendingRequest.current = false; setBusy(false); }
   }, [request]);
 
   useEffect(() => {
@@ -63,6 +75,8 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
   }, [result, requestedOrder]);
 
   async function save(action: DashboardAction) {
+    if (pendingRequest.current) return false;
+    pendingRequest.current = true;
     setBusy(true); setFailure(""); setNotice("");
     try {
       if (demo && action.action === "pickup" && result) {
@@ -82,7 +96,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
       }
       return true;
     } catch (error) { setFailure(message(error)); return false; }
-    finally { setBusy(false); }
+    finally { pendingRequest.current = false; setBusy(false); }
   }
 
   if (!enabled) return null;

@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
-import { linkedPickup, paymentSnapshot, verifySquareEvent } from "../lib/bakery-square";
+import * as bakeryServer from "../lib/bakery-server";
+import { linkedPickup, paymentSnapshot, reconcilePayments, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
 const recipe: Recipe = { name: "Chocolate cookie", category: "Cookies", description: "", source: "", tags: [],
@@ -67,6 +68,16 @@ it("uses Eastern Friday and Saturday times independently of device time zone", (
   expect(easternInput("2026-12-12T15:00:00Z")).toBe("2026-12-12T10:00");
   expect(() => easternInstant("2027-03-14T02:30")).toThrow("daylight-saving");
   expect(() => easternInstant("2027-11-07T01:30")).toThrow("daylight-saving");
+});
+
+it("reuses a recent reconciliation when the dashboard is opened again", async () => {
+  const rpc = vi.spyOn(bakeryServer, "bakeryRpc").mockResolvedValue(new Date().toISOString());
+  try {
+    await expect(reconcilePayments({ automatic: true })).resolves.toBe(0);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("bakery_reconcile_checkpoint", { p_until: null });
+  } finally {
+    rpc.mockRestore();
+  }
 });
 
 it("verifies raw Square event signatures and only links a configured location and stored reference", () => {
