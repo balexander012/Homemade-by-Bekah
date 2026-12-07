@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
@@ -31,19 +32,8 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
   const [requestedOrder, setRequestedOrder] = useState<string | null>(null);
   const plan = useMemo(() => result ? productionPlan(result.data, library) : null, [result, library]);
 
-  const request = useCallback(async (update?: DashboardAction) => {
-    if (!client) throw new Error("Sign in to use bakery orders.");
-    const { data } = await client.auth.getSession();
-    if (!data.session) throw new Error("Sign in again to verify current orders.");
-    const response = await fetch("/api/bakery/dashboard", {
-      method: update ? "POST" : "GET", cache: "no-store",
-      headers: { Authorization: "Bearer " + data.session.access_token, "X-Bakery-Workspace": workspace, ...(update ? { "Content-Type": "application/json" } : {}) },
-      body: update ? JSON.stringify(update) : undefined,
-    });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error ?? "Orders could not be verified.");
-    return body as DashboardResult;
-  }, [client, workspace]);
+  const request = useCallback((update?: DashboardAction) =>
+    bakeryRequest<DashboardResult>(client, workspace, "dashboard", update), [client, workspace]);
 
   const refresh = useCallback(async () => {
     if (pendingRequest.current) return;

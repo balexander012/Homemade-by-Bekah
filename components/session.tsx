@@ -15,8 +15,8 @@ const modeHelp: Record<string, string> = {
   "Side-by-Side": "Two or three recipes on screen at once.",
 };
 
-export function StartSession({ date, event, initialVersion, initialTarget, store, close, started, browse }: {
-  date: string; event?: Entry<"event">; initialVersion?: string; initialTarget?: number; store: WorkspaceStore;
+export function StartSession({ date, event, initialVersion, initialTarget, productionBatchId, store, close, started, browse }: {
+  date: string; event?: Entry<"event">; initialVersion?: string; initialTarget?: number; productionBatchId?: string; store: WorkspaceStore;
   close: () => void; started: (id: string) => void; browse?: () => void;
 }) {
   const all = store.library.versions;
@@ -35,17 +35,21 @@ export function StartSession({ date, event, initialVersion, initialTarget, store
     if (busy) return;
     setBusy(true);
     try {
-      const id = event ? await taskId(`session:${event.id}:${date}`) : undefined;
-      started(store.put("session", { ...newSession(title, date, selection, event?.id), mode }, id, true));
+      const id = productionBatchId ? await taskId(`production:${productionBatchId}`)
+        : event ? await taskId(`session:${event.id}:${date}`) : undefined;
+      started(store.put("session", { ...newSession(title, date, selection, event?.id), mode, productionBatchId }, id, true));
     } catch (cause) { setError(message(cause)); setBusy(false); }
   }}>
     {skipped.length > 0 && <p className="notice warning">Some scheduled recipes still need verified measurements or instructions.</p>}
     <section className="panel">
+      {productionBatchId ? <div className="stack">{selection.map(({ versionId, target }) =>
+        <p key={versionId}>{versions.find((version) => version.id === versionId)?.document.name} · {target} {versions.find((version) => version.id === versionId)?.document.yieldUnit}</p>)}
+        {!selection.length && <p>The approved recipe version for this batch is unavailable.</p>}</div> :
       <RecipePicker versions={versions} selected={selection} onChange={setSelection} empty={<div className="empty-state tinted" style={{ borderRadius: "var(--radius-lg)" }}>
         <h3 className="display" style={{ fontSize: "1.5rem", fontWeight: 400 }}>No recipes are ready to bake yet</h3>
         <p className="muted">A recipe needs verified ingredients and steps, and the status Ready for Testing or Tested, before it can be baked here.</p>
         {browse && <Button onClick={browse}>Review recipes</Button>}
-      </div>} />
+      </div>} />}
     </section>
     <section className="panel stack"><h2>How do you want to bake?</h2>
       <fieldset className="mode-cards"><legend className="sr-only">Baking mode</legend>{modes.map((name) =>

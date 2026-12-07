@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forecastInventory, type InventoryItem, type InventorySnapshot } from "@/lib/bakery-inventory";
 import { pickupLabel, productionPlan, type Dashboard } from "@/lib/bakery-orders";
@@ -32,19 +33,8 @@ export function BakeryInventory({ client, workspace, library, back }: {
     plan.datedDemand.filter((row) => !through || row.day <= through), ledger,
   ) : null, [plan, ledger, through]);
 
-  const get = useCallback(async <T,>(path: string, body?: object): Promise<T> => {
-    const session = (await client?.auth.getSession())?.data.session;
-    if (!session) throw new Error("Sign in to see stock and grocery requirements.");
-    const response = await fetch("/api/bakery/" + path, {
-      method: body ? "POST" : "GET", cache: "no-store",
-      headers: { Authorization: "Bearer " + session.access_token, "X-Bakery-Workspace": workspace,
-        ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error ?? "Bakery inventory is unavailable.");
-    return data as T;
-  }, [client, workspace]);
+  const get = useCallback(<T,>(path: string, body?: object) =>
+    bakeryRequest<T>(client, workspace, path, body), [client, workspace]);
 
   const load = useCallback(async () => {
     setBusy(true);

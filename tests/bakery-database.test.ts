@@ -33,7 +33,7 @@ beforeAll(async () => {
     create schema auth; create table auth.users(id uuid primary key);
     create table public.workspaces(id uuid primary key);
     create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users);
-    create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces);
+    create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces, document jsonb);
     create table public.recipe_approvals(workspace_id uuid references public.workspaces,version_id uuid references public.recipe_versions);
   `);
   await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
@@ -47,6 +47,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070007_order_operations.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070008_square_recipe_suggestions.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070009_inventory_ledger.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070010_production_batches.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -62,7 +63,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 19, total: 19 });
+  expect(protection.rows[0]).toEqual({ protected: 21, total: 21 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -351,4 +352,50 @@ it("carries stock into the ledger and records purchase and consumption exactly o
   const result = await invoke<{ items: object[] }>("inventory_snapshot", workspace);
   expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: item, quantity: 1000, reserved: 0,
     last_purchase: expect.objectContaining({ quantity: 500, costCents: 400 }) }), expect.objectContaining({ id: unknown, quantity: null })]));
+});
+
+it("tracks paid demand and cannot deduct stock twice when confirming an order-backed bake", async () => {
+  const version = randomUUID();
+  const orderId = randomUUID();
+  const item = randomUUID();
+  const batch = randomUUID();
+  await db.query("insert into public.recipe_versions(id,workspace_id) values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
+  await invoke("add_inventory_item", workspace, actor, item, { kind: "ingredient", name: "Batch flour", unit: "g" });
+  await invoke("move_inventory", workspace, actor, item, randomUUID(), 0, { kind: "count", quantity: 4000 });
+  await invoke("register_order", workspace, orderId, {
+    buyer: "Production Fixture", email: "batch@example.test", pickup: pickup2, amount: 1000, test: false,
+    items: [{ id: "bread", label: "Bread", quantity: 2, mapping: { parts: [{ versionId: version, units: 4 }], packaging: [] } }],
+  });
+  const requirements = async () => invoke<{ order_id: string; id: string; units_required: number; revision: number; batches: unknown[] }[]>(
+    "production_snapshot", workspace,
+  );
+  expect((await requirements()).find((row) => row.order_id === orderId)).toBeUndefined();
+  await invoke("apply_payment", workspace, orderId,
+    { id: "batch-fixture-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, null);
+  const demand = (await requirements()).find((row) => row.order_id === orderId)!;
+  expect(demand.units_required).toBe(8);
+  const data = { requirement: demand.id, revision: demand.revision, target: 8, day: "2090-12-08",
+    supplies: [{ item, quantity: "3840.000000" }] };
+  await invoke("plan_batch", workspace, actor, batch, data);
+  await invoke("plan_batch", workspace, actor, batch, data);
+  await expect(invoke("plan_batch", workspace, actor, randomUUID(), data)).rejects.toMatchObject({ code: "40001" });
+  await expect(invoke("inventory_snapshot", workspace)).resolves.toMatchObject({ items: expect.arrayContaining([
+    expect.objectContaining({ id: item, quantity: 4000, reserved: 3840 }),
+  ]) });
+  await invoke("change_batch", workspace, actor, batch, 0, { action: "start" });
+  const usage = { action: "record_usage", usage: { [item]: 3800 } };
+  await invoke("change_batch", workspace, actor, batch, 1, usage);
+  await invoke("change_batch", workspace, actor, batch, 1, usage);
+  await invoke("change_batch", workspace, actor, batch, 2, { action: "complete", actual: 8, waste: 1 });
+  const completed = (await requirements()).find((row) => row.id === demand.id);
+  expect(completed?.batches).toMatchObject([{ id: batch, status: "complete", actual_yield: 8, yield_waste: 1 }]);
+  await expect(invoke("inventory_snapshot", workspace)).resolves.toMatchObject({ items: expect.arrayContaining([
+    expect.objectContaining({ id: item, quantity: 200, reserved: 0 }),
+  ]) });
+  const replacement = randomUUID();
+  await invoke("plan_batch", workspace, actor, replacement, { ...data, target: 1, supplies: [] });
+  expect((await requirements()).find((row) => row.id === demand.id)?.batches).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: replacement, target: 1, status: "planned" }),
+  ]));
 });

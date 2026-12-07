@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { historyFilter, orderViews, type HistoryFilter, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { pickupLabel, remaining } from "@/lib/bakery-orders";
@@ -29,19 +30,8 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   const [loading, setLoading] = useState(false);
   const [reloading, setReloading] = useState(0);
 
-  const request = useCallback(async <T,>(query: URLSearchParams, update?: object, signal?: AbortSignal): Promise<T> => {
-    const session = (await client?.auth.getSession())?.data.session;
-    if (!session) throw new Error("Sign in to see bakery orders.");
-    const response = await fetch("/api/bakery/orders?" + query, {
-      method: update ? "POST" : "GET", cache: "no-store", signal,
-      headers: { Authorization: "Bearer " + session.access_token, "X-Bakery-Workspace": workspace,
-        ...(update ? { "Content-Type": "application/json" } : {}) },
-      body: update ? JSON.stringify(update) : undefined,
-    });
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error ?? "Order records are unavailable.");
-    return result as T;
-  }, [client, workspace]);
+  const request = useCallback(<T,>(query: URLSearchParams, update?: object, signal?: AbortSignal) =>
+    bakeryRequest<T>(client, workspace, "orders?" + query, update, signal), [client, workspace]);
 
   useEffect(() => {
     if (!client) return;

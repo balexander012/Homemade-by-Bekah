@@ -14,6 +14,7 @@ import { Today, Calendar, EventEditor } from "./planner";
 import { StartSession } from "./session";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
 import { BakeryToday } from "./bakery-today";
+import { BakeryProduction } from "./bakery-production";
 import { BakeryInventory } from "./bakery-inventory";
 import { BakeryOrderHistory } from "./bakery-order-history";
 import { Photos } from "./photos";
@@ -22,6 +23,7 @@ import { More, type Theme } from "./more";
 const demoEnabled = process.env.NEXT_PUBLIC_LOCAL_DEMO === "1";
 const demoWorkspace = "10000000-0000-4000-8000-000000000000";
 type WorkspaceChoice = { id: string; name: string };
+const productionEnabled = process.env.NEXT_PUBLIC_BAKERY_PRODUCTION_BATCHES === "1";
 const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1";
 const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
 const nav = [
@@ -33,7 +35,7 @@ type Tab = typeof nav[number]["label"] | "More" | "Ideas" | "Inventory";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string }
-  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number }
+  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; productionBatchId?: string }
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
@@ -54,6 +56,7 @@ function pathFor(tab: Tab, detail?: Detail) {
     if (detail.eventId) p.set("eventId", detail.eventId);
     if (detail.versionId) p.set("versionId", detail.versionId);
     if (detail.target) p.set("target", String(detail.target));
+    if (detail.productionBatchId) p.set("productionBatch", detail.productionBatchId);
     return "/bake/new?" + p;
   }
   if (detail.screen === "event") {
@@ -75,6 +78,7 @@ function locationState(): { tab: Tab; detail?: Detail } {
     sections[2] === "edit" ? { screen: "recipe-form", id: sections[1] } : { screen: "recipe", id: sections[1] } };
   if (pathname === "/bake/new") return { tab: "Bake", detail: { screen: "start",
     date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
+    productionBatchId: /^[0-9a-f-]{36}$/i.test(params.get("productionBatch") ?? "") ? params.get("productionBatch")! : undefined,
     target: Number(params.get("target")) > 0 && Number(params.get("target")) <= 100000 ? Number(params.get("target")) : undefined } };
   if (sections[0] === "bake" && sections[1]) return { tab: "Bake", detail: { screen: "session", id: sections[1] } };
   if (pathname === "/planner/event") return { tab: "Calendar", detail: {
@@ -344,7 +348,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       back={() => open("Recipes")} bake={() => navigate({ screen: "start", date: today, versionId: version.id })} />;
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
-    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
+    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} productionBatchId={detail.productionBatchId} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
     if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
     switch (tab) {
       case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined}
@@ -359,7 +363,14 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         ? <BakeryOrderHistory client={client} workspace={workspace} back={() => open("Today")} />
         : <div className="stack"><h1>Orders</h1><p>Order history is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
       case "Bake": return <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />;
-      case "Calendar": return <Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />;
+      case "Calendar": return <div className="stack"><Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />
+        {productionEnabled && client && <BakeryProduction client={client} workspace={workspace} library={store.library} day={day}
+          bake={(batch, versionId) => {
+            const existing = allSessions.find(({ document }) => document.productionBatchId === batch.id);
+            if (existing) resume(existing.id);
+            else navigate({ screen: "start", date: batch.scheduled_on, versionId, target: batch.target, productionBatchId: batch.id });
+          }} />}
+      </div>;
       case "Recipes": return <Recipes store={store} show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form" })} ideas={() => open("Ideas")} />;
       case "Photos": return <Photos store={store} client={client} workspace={workspace} />;
       case "Ideas":
