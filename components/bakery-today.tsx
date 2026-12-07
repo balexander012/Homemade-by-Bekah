@@ -17,8 +17,8 @@ const sampleOrders: Dashboard = {
   ],
 };
 
-export function BakeryToday({ client, library, showRecipe, startBake }: {
-  client: SupabaseClient | null; library: Library; showRecipe: (id: string) => void;
+export function BakeryToday({ client, workspace, library, showRecipe, startBake }: {
+  client: SupabaseClient | null; workspace: string; library: Library; showRecipe: (id: string) => void;
   startBake: (version: string, target: number) => void;
 }) {
   const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
@@ -36,13 +36,13 @@ export function BakeryToday({ client, library, showRecipe, startBake }: {
     if (!data.session) throw new Error("Sign in again to verify current orders.");
     const response = await fetch("/api/bakery/dashboard", {
       method: update ? "POST" : "GET", cache: "no-store",
-      headers: { Authorization: "Bearer " + data.session.access_token, ...(update ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: "Bearer " + data.session.access_token, "X-Bakery-Workspace": workspace, ...(update ? { "Content-Type": "application/json" } : {}) },
       body: update ? JSON.stringify(update) : undefined,
     });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error ?? "Orders could not be verified.");
     return body as DashboardResult;
-  }, [client]);
+  }, [client, workspace]);
 
   const refresh = useCallback(async () => {
     try { setResult(await request()); setFailure(""); }
@@ -73,7 +73,11 @@ export function BakeryToday({ client, library, showRecipe, startBake }: {
         setResult(next);
         if ("windowId" in action) {
           const window = next.data.windows.find((item) => item.id === action.windowId);
-          setNotice(`${window?.label ?? "Ordering window"} saved${next.availability.id === action.windowId ? " and verified in the availability feed" : ""}.`);
+          const verified = next.availability.id === action.windowId ? " Verified in the availability feed." : "";
+          if (action.action === "availability") {
+            const variant = window?.variants.find((item) => item.id === action.variantId);
+            setNotice(`${variant?.label ?? "Item"} ${action.soldOut ? "marked sold out" : "reopened"} for ${window?.label ?? "this window"}.${verified}`);
+          } else setNotice(`${window?.label ?? "Ordering window"} saved.${verified}`);
         } else setNotice("Saved.");
       }
       return true;

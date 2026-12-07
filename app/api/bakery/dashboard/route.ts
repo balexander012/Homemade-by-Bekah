@@ -10,7 +10,9 @@ async function dashboard() {
 
 async function member(request: Request) {
   const context = await authenticate(request, false);
-  if (!context.workspaces.some(({ id }) => id === bakeryWorkspace())) throw new IntegrationError("Bakery access is required.", 403);
+  const workspace = bakeryWorkspace();
+  if (request.headers.get("x-bakery-workspace") !== workspace || !context.workspaces.some(({ id }) => id === workspace))
+    throw new IntegrationError("Open the bakery workspace to manage paid orders.", 403);
   return context.userId;
 }
 

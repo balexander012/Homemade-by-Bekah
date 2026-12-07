@@ -343,7 +343,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
     if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
     switch (tab) {
-      case "Today": return <div className="stack"><BakeryToday client={client} library={store.library}
+      case "Today": return <div className="stack"><BakeryToday client={client} workspace={workspace} library={store.library}
         showRecipe={(id) => navigate({ screen: "recipe", id })}
         startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
         <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} /></div>;
