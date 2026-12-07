@@ -106,7 +106,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
     {demo && <p className="notice">Practice orders only.</p>}
     {failure && <p role="alert" className="notice error">{failure}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
-    {!result && !failure && <p role="status">Checking paid orders…</p>}
+    {!result && !failure && <p role="status">Checking orders…</p>}
     {result?.squareSync && <SquareSync status={result.squareSync} busy={busy} save={save} />}
     {result?.sandboxPickups && <section className="panel stack">
       <div className="line"><h3>Square Sandbox pickups</h3>
@@ -121,7 +121,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
       <div className="cols">
         <section className="panel stack">
           <h3>What to bake</h3>
-          {!plan.groups.length && <p>No open paid orders.</p>}
+          {!plan.groups.length && <p>No open confirmed orders.</p>}
           {plan.groups.length > 0 && <ul>{plan.groups.map((row) =>
             <li key={JSON.stringify(row)}><strong>{row.quantity} × {row.label}</strong> · {dateLabel(row.day)}</li>)}</ul>}
           {plan.bakes.map((row) => <div className="stack" key={row.day + row.versionId}>
@@ -139,9 +139,11 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             {order.status === "refunded" && <small>Refunded · fulfillment confirmed</small>}
             <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
               <li key={item.id}>{remaining(order, item)} × {item.label}
-                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} canReuse={result.canReuseMappings} />}
+                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} canReuse={Boolean(result.canReuseMappings && !order.manual_confirmed_at)} />}
               </li>)}</ul>
-            <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>
+            {order.status === "held"
+              ? <p>Payment due. {openOrders && <Button tone="secondary" onClick={openOrders}>Open Orders to record payment</Button>}</p>
+              : <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>}
           </article>)}
           {result.data.orders.some((order) => order.picked_up_at) &&
             <div><details><summary>Completed pickups</summary><ul>{result.data.orders.filter((order) => order.picked_up_at)

@@ -3,16 +3,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { historyFilter, orderViews, type HistoryFilter, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
+import { historyFilter, manualChannels, orderViews, type HistoryFilter, type ManualOrderAction, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { pickupLabel, remaining } from "@/lib/bakery-orders";
 import { Button, Field, message } from "./ui";
+import { ManualOrderActions, ManualOrderForm } from "./bakery-manual-order";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 function pickupStatus(order: OrderHistoryRow | OrderHistoryDetail) {
   if (order.cancelled_at || order.status === "cancelled") return "Canceled";
   if (order.picked_up_at) return "Completed";
-  if (order.status === "paying") return "Payment pending";
+  if (order.status === "paying" || (order.status === "held" && !order.manual_confirmed_at)) return "Payment pending";
   if (order.status === "refunded" && order.refund > order.refund_reviewed) return "Review fulfillment";
   if (order.kitchen_state === "ready" || order.square_fulfillment_state === "PREPARED") return "Ready";
   if (order.kitchen_state === "preparing") return "Preparing";
@@ -25,6 +26,8 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   const [filter, setFilter] = useState<HistoryFilter>(() => historyFilter.parse({}));
   const [orders, setOrders] = useState<OrderHistoryRow[]>([]);
   const [more, setMore] = useState(false);
+  const [manualEnabled, setManualEnabled] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [selected, setSelected] = useState<OrderHistoryDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -41,8 +44,8 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     const query = new URLSearchParams({
       view: filter.view, query: filter.query, date: filter.date, dateField: filter.dateField, page: String(filter.page),
     });
-    void request<{ orders: OrderHistoryRow[]; more: boolean }>(query, undefined, abort.signal)
-      .then((result) => { setOrders(result.orders); setMore(result.more); })
+    void request<{ orders: OrderHistoryRow[]; more: boolean; manualEnabled: boolean }>(query, undefined, abort.signal)
+      .then((result) => { setOrders(result.orders); setMore(result.more); setManualEnabled(result.manualEnabled ?? false); })
       .catch((failure: unknown) => { if (!abort.signal.aborted) setError(message(failure)); })
       .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
@@ -79,11 +82,21 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     finally { setLoading(false); }
   }
 
+  async function saveManual(action: ManualOrderAction) {
+    const { id } = await request<{ id: string }>(new URLSearchParams(), action);
+    setAdding(false);
+    await show(id);
+    setReloading((value) => value + 1);
+  }
+
   return <section className="stack" aria-labelledby="order-history-title">
-    <div className="heading"><h1 id="order-history-title">Orders</h1><Button tone="secondary" onClick={back}>Back to Home</Button></div>
+    <div className="heading"><h1 id="order-history-title">Orders</h1><div className="actions">
+      {manualEnabled && !adding && !selected && <Button disabled={loading} onClick={() => setAdding(true)}>Add manual order</Button>}
+      <Button tone="secondary" onClick={back}>Back to Home</Button></div></div>
     {!client && <p>Sign in to see order history.</p>}
     {error && <p role="alert" className="notice error">{error}</p>}
-    {client && !selected && <>
+    {adding && <ManualOrderForm save={saveManual} back={() => setAdding(false)} />}
+    {client && !selected && !adding && <>
       <form className="panel stack" onSubmit={search}>
         <Field label="Search orders"><input name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
         <div className="cols">
@@ -110,31 +123,35 @@ export function BakeryOrderHistory({ client, workspace, back }: {
         <Button tone="secondary" disabled={loading || !more || filter.page === 200} onClick={() => setFilter({ ...filter, page: filter.page + 1 })}>Next page</Button>
       </div>}
     </>}
-    {selected && <OrderDetails key={selected.id} order={selected} busy={loading} back={() => setSelected(null)} step={step} />}
+    {selected && <OrderDetails key={selected.id} order={selected} busy={loading} back={() => setSelected(null)} step={step} manualSave={manualEnabled ? saveManual : undefined} />}
   </section>;
 }
 
-function OrderDetails({ order, busy, back, step }: {
-  order: OrderHistoryDetail; busy: boolean; back: () => void; step: (order: OrderHistoryDetail, next: "preparing" | "ready") => Promise<void>;
+function OrderDetails({ order, busy, back, step, manualSave }: {
+  order: OrderHistoryDetail; busy: boolean; back: () => void; manualSave?: (action: ManualOrderAction) => Promise<void>; step: (order: OrderHistoryDetail, next: "preparing" | "ready") => Promise<void>;
 }) {
   const provider = order.provider;
+  const manual = order.manual;
   const pickup = pickupStatus(order);
   const canMove = (pickup === "New" || pickup === "Preparing") && order.items.some((line) => remaining(order, line) > 0);
   const priceRows = [
-    { label: "Item subtotal", amount: provider?.subtotalCents }, { label: "Discount", amount: provider?.discountCents },
-    { label: "Tax", amount: provider?.taxCents }, { label: "Tip", amount: provider?.tipCents },
+    { label: "Item subtotal", amount: provider?.subtotalCents ?? manual?.subtotal }, { label: "Discount", amount: provider?.discountCents ?? manual?.discount_cents },
+    { label: "Tax", amount: provider?.taxCents ?? manual?.tax_cents }, { label: "Tip", amount: provider?.tipCents ?? manual?.tip_cents },
     { label: "Service charge", amount: provider?.serviceChargeCents }, { label: "Order total", amount: order.total },
     { label: "Refunded", amount: order.refund },
   ];
   return <article className="panel stack" aria-label={`Order for ${order.buyer}`}>
     <div className="heading"><h2>{order.buyer}</h2><Button tone="secondary" onClick={back}>Back to orders</Button></div>
     <p>{pickup} · {pickupLabel(order.pickup_at)}</p>
-    {(order.email || provider?.phone) && <p>{[order.email, provider?.phone].filter(Boolean).join(" · ")}</p>}
+    {(order.email || provider?.phone || manual?.phone) && <p>{[order.email, provider?.phone ?? manual?.phone].filter(Boolean).join(" · ")}</p>}
     <dl>
       <dt>Order reference</dt><dd>{order.id}</dd>
       {order.square_order_id && <><dt>Square order</dt><dd>{order.square_order_id}</dd></>}
-      {provider?.placedAt && <><dt>Placed</dt><dd>{pickupLabel(provider.placedAt)}</dd></>}
+      {manual && <><dt>Order came from</dt><dd>{manualChannels.find(([value]) => value === manual.channel)?.[1]}</dd></>}
+      {(provider?.placedAt || manual?.placed_at) && <><dt>Placed</dt><dd>{pickupLabel((provider?.placedAt ?? manual?.placed_at)!)}</dd></>}
       {provider?.paymentCreatedAt && <><dt>Payment created</dt><dd>{pickupLabel(provider.paymentCreatedAt)}</dd></>}
+      {manual?.received_at && <><dt>Payment received</dt><dd>{pickupLabel(manual.received_at)} · {manual.payment_method === "cash" ? "Cash" : "External payment"}
+        {manual.payment_reference && " · " + manual.payment_reference}</dd></>}
       <dt>Payment status</dt><dd>{order.status === "refunded" ? "Fully refunded" : order.status === "paid"
         ? order.refund ? "Partially refunded" : "Paid" : order.status === "cancelled" ? "Canceled" : "Pending"}</dd>
     </dl>
@@ -148,9 +165,16 @@ function OrderDetails({ order, busy, back, step }: {
           <li key={modifier.id}>{[modifier.quantity, modifier.name].filter(Boolean).join(" × ") || "Modifier"}</li>)}</ul>}
       </li>;
     })}</ul>
-    {provider?.instructions && <p><strong>Pickup instructions</strong> {provider.instructions}</p>}
+    {(provider?.instructions || manual?.instructions) && <p><strong>Pickup instructions</strong> {provider?.instructions ?? manual?.instructions}</p>}
+    {manual?.internal_note && <p><strong>Internal note</strong> {manual.internal_note}</p>}
+    {manual?.cancellation_reason && <p><strong>Cancellation reason</strong> {manual.cancellation_reason}</p>}
     <dl>{priceRows.filter(({ amount }) => typeof amount === "number").map(({ label, amount }) =>
       <div key={label}><dt>{label}</dt><dd>{currency.format(amount! / 100)}</dd></div>)}</dl>
+    {manualSave && manual && <ManualOrderActions key={order.kitchen_revision} order={order} save={manualSave} />}
+    {!!order.audit?.length && <details><summary>Order activity</summary>
+      <ul>{order.audit.map(({ action, at }, index) =>
+        <li key={at + "/" + index}>{action.replaceAll("_", " ")} · {pickupLabel(at)}</li>)}</ul>
+    </details>}
     {canMove && <div><Button disabled={busy} onClick={() => void step(order, pickup === "New" ? "preparing" : "ready")}>
       {pickup === "New" ? "Start preparing" : "Mark ready"}</Button></div>}
   </article>;

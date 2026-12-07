@@ -58,6 +58,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070018_square_payouts.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070019_bakery_shopping.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070020_window_email_schedule.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070021_manual_orders.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -73,7 +74,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 43, total: 43 });
+  expect(protection.rows[0]).toEqual({ protected: 44, total: 44 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -652,4 +653,85 @@ it("delays a scheduled closing email and prevents a checkout window from schedul
   await expect(invoke("schedule_window_email", kitchen, actor, salesWindow, "orders_closing", when)).resolves.toBe(true);
   await expect(invoke("scheduled_window_email", kitchen)).resolves.toMatchObject([{ window: salesWindow, kind: "orders_closing", state: "pending" }]);
   await expect(invoke("pending_jobs", kitchen, false, true)).resolves.toEqual([]);
+});
+
+it("keeps manual order confirmation distinct from payment and feeds exact recipe demand", async () => {
+  const id = randomUUID();
+  const version = randomUUID();
+  const placedAt = new Date(Date.now() - 3_600_000).toISOString();
+  const data = {
+    buyer: "Fictional Message Order", channel: "text", placedAt, pickup,
+    phone: "+15550100100", note: "Fixture private note", instructions: "Fictional pickup instructions",
+    items: [{ label: "Traditional chocolate chip box", quantity: 2, unitCents: 1000 }],
+    discountCents: 100, taxCents: 80, tipCents: 20,
+  };
+  const change = (revision: number, action: string, values: object = {}) =>
+    invoke("change_manual_order", workspace, actor, id, revision, action, values);
+  await db.query("insert into public.recipe_versions(id,workspace_id) values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
+  await expect(invoke("create_manual_order", workspace, outsider, id, data)).rejects.toMatchObject({ code: "42501" });
+  await expect(invoke("create_manual_order", workspace, actor, id, data)).resolves.toBe(id);
+  await expect(invoke("create_manual_order", workspace, actor, id, data)).resolves.toBe(id);
+  await expect(invoke("create_manual_order", workspace, actor, id, { ...data, channel: "phone" })).rejects.toMatchObject({ code: "23505" });
+  await expect(invoke("order_history", workspace, { view: "review", query: data.buyer })).resolves.toMatchObject([
+    { id, status: "held", manual_channel: "text", total: 2000 },
+  ]);
+  type DashboardOrders = { orders: { id: string; status: string }[] };
+  expect((await invoke<DashboardOrders>("snapshot", workspace)).orders).not.toContainEqual(expect.objectContaining({ id }));
+  await expect(change(0, "confirm")).resolves.toBe(true);
+  await expect(change(0, "confirm")).resolves.toBe(true);
+  expect((await invoke<DashboardOrders>("snapshot", workspace)).orders).toContainEqual(expect.objectContaining({ id, status: "held" }));
+  await invoke("map_pickup_line", workspace, actor, id, "manual-1", {
+    parts: [{ versionId: version, units: 6 }], packaging: [{ name: "Box", quantity: 1, unit: "each" }],
+  });
+  await expect(invoke("production_snapshot", workspace)).resolves.toContainEqual(expect.objectContaining({
+    order_id: id, units_required: 12, pickup_at: pickup.replace(".000Z", "+00:00"),
+  }));
+  const paymentRecord = { method: "external", reference: "fixture-external-1", receivedAt: placedAt, amount: 2000 };
+  await expect(change(1, "record_payment", { ...paymentRecord, amount: 1999 })).rejects.toMatchObject({ code: "23514" });
+  await expect(payment(id, { id: "fixture-unrelated-square", status: "paid", amount: 2000, refund: 0,
+    updatedAt: new Date().toISOString() }, "fixture-square-manual-reference")).resolves.toBe("unlinked");
+  await expect(invoke("cancel_fulfillment", workspace, id)).rejects.toMatchObject({ code: "23514" });
+  await expect(change(1, "record_payment", paymentRecord)).resolves.toBe(true);
+  await expect(change(1, "record_payment", paymentRecord)).resolves.toBe(true);
+  await expect(change(1, "record_payment", { ...paymentRecord, reference: "other" })).resolves.toBe(false);
+  await expect(invoke("order_details", workspace, id)).resolves.toMatchObject({
+    id, status: "paid", payment_id: null, provider: null, total: 2000,
+    manual: { payment_method: "external", payment_reference: paymentRecord.reference, tax_cents: 80 },
+  });
+  const ledger = await db.query("select category,cents,tax_cents from bakery.manual_money_records where workspace=$1 and id=$2", [workspace, id]);
+  expect(ledger.rows).toEqual([{ category: "other_sale", cents: 2000, tax_cents: 80 }]);
+  await expect(change(1, "reschedule", { pickup: pickup2 })).resolves.toBe(false);
+  await expect(change(2, "reschedule", { pickup: pickup2 })).resolves.toBe(true);
+  await expect(change(3, "cancel", { reason: "Fixture order customer canceled" })).resolves.toBe(true);
+  await expect(change(3, "cancel", { reason: "Fixture order customer canceled" })).resolves.toBe(true);
+  await expect(invoke("order_details", workspace, id)).resolves.toMatchObject({
+    status: "paid", refund: 0, audit: [expect.objectContaining({ action: "manual_order_cancel" }), ...Array(5).fill(expect.any(Object))],
+  });
+  expect((await db.query("select units_required from bakery.production_requirements where workspace=$1 and order_id=$2",
+    [workspace, id])).rows).toEqual([{ units_required: 0 }]);
+  expect((await db.query("select cents from bakery.manual_money_records where id=$1", [id])).rows).toEqual([{ cents: 2000 }]);
+});
+
+it("prevents recording the same external payment against two manual orders", async () => {
+  const paidAt = new Date(Date.now() - 3_600_000).toISOString();
+  const ids = [randomUUID(), randomUUID()];
+  const details = { channel: "instagram", buyer: "Fixture buyer", placedAt: paidAt, pickup: pickup2,
+    items: [{ label: "Loaf", unitCents: 1200, quantity: 1 }], discountCents: 0, tipCents: 0 };
+  const pay = (id: string, reference: string) =>
+    invoke("change_manual_order", workspace, actor, id, 0, "record_payment",
+      { amount: 1200, receivedAt: paidAt, method: "external", reference });
+  for (const id of ids) await invoke("create_manual_order", workspace, actor, id, details);
+  await expect(pay(ids[0], "Fixture-One-External-Payment")).resolves.toBe(true);
+  await expect(pay(ids[1], "fixture-one-external-payment")).rejects.toMatchObject({ code: "23505" });
+  await expect(invoke("order_details", workspace, ids[1])).resolves.toMatchObject({ status: "held" });
+  expect((await db.query("select id::text from bakery.manual_money_records where id in ($1,$2)", ids)).rows).toEqual([{ id: ids[0] }]);
+  await expect(invoke("change_manual_order", workspace, actor, ids[1], 0, "record_payment", {
+    amount: 1200, receivedAt: paidAt, method: "cash",
+  })).resolves.toBe(true);
+  expect((await db.query("select category,cents from bakery.manual_money_records where id=$1", [ids[1]])).rows)
+    .toEqual([{ category: "cash_sale", cents: 1200 }]);
+  await expect(invoke("order_details", workspace, ids[1])).resolves.toMatchObject({
+    status: "paid", payment_id: null, manual: { payment_method: "cash" },
+  });
 });

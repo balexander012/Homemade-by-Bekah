@@ -56,7 +56,7 @@ export const checkoutAction = z.discriminatedUnion("action", [
 ]);
 export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
-  status: "paid" | "cancelled" | "refunded" | "paying"; cancelled_at?: string | null; test: boolean; total: number; refund: number;
+  status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
   refund_reviewed: number; items: z.infer<typeof orderLine>[]; cancelled_lines: Record<string, number>;
 };
 export type Variant = {
@@ -105,7 +105,7 @@ export function easternInstant(input: string) {
   return matches[0];
 }
 
-export function remaining(order: Order, line: Order["items"][number]) {
+export function remaining(order: Pick<Order, "cancelled_lines">, line: Order["items"][number]) {
   return Math.max(0, line.quantity - (order.cancelled_lines[line.id] ?? 0));
 }
 
@@ -115,7 +115,7 @@ function stockKey(name: string, unit: string) {
 
 export function productionPlan(data: Dashboard, library: Library) {
   const open = data.orders.filter((order) => !order.picked_up_at && !order.cancelled_at && !order.test);
-  const orders = open.filter((order) => (order.status === "paid" ||
+  const orders = open.filter((order) => (order.status === "paid" || (order.status === "held" && order.manual_confirmed_at) ||
     (order.status === "refunded" && order.refund_reviewed === order.refund)) &&
     order.items.some((line) => remaining(order, line) > 0))
     .sort((a, b) => Date.parse(a.pickup_at) - Date.parse(b.pickup_at) || a.id.localeCompare(b.id));

@@ -48,3 +48,13 @@ Apply migrations `202612070004` through `202612070006` in staging after verifyin
 The webhook durably accepts a scoped receipt, then a worker fetches the current Square records. Duplicate events are harmless. Today shows last payment coverage, the webhook receipt timestamp and retryable exceptions. The worker checks linked scheduled pickups even when only the order changed, and an approved scheduler can POST to the authenticated worker every 15 minutes. Prefer the existing SiteGround Cron facility or an approved Supabase Cron configuration. Keep any worker token in the private SiteGround configuration or Supabase Vault. The endpoint requires a matching `BAKERY_WORKER_TOKEN`. Do not copy staging tokens or test subscriber data into Production.
 
 In staging, verify two independent worker runs and an empty-to-paid flow with the dashboard closed. Move a pickup in Square, cancel it, and separately issue a Sandbox refund with the pickup retained. Verify order-version replay, test-mode separation, and the live SiteGround slot ledger independently. A finished payment scan does not imply every queued case succeeded.
+
+## Manual orders
+
+Apply migration `202612070021_manual_orders.sql` before enabling manual order writes in isolated staging. The Orders screen needs `BAKERY_ENABLE_ORDER_HISTORY=1`, `NEXT_PUBLIC_BAKERY_ORDER_HISTORY=1`, and `BAKERY_ENABLE_MANUAL_ORDERS=1`. If an older database has already recorded code beyond migration 020, compare the actual definitions and migration history first.
+
+Use **Add manual order** for a phone, text, social media, or in-person order. Enter the actual placed and pickup times in Eastern time, quantities, prices, and confirmed tax if known. Use **Confirm for production** only after accepting the order. A confirmed unpaid order appears in the bake plan with payment due. Map its items to approved recipes and packaging the same way as Square pickup items.
+
+Use **Record payment received** after verifying the actual cash or external receipt. The amount must match the order total. An external payment needs a reference and can only be recorded once in the workspace. This records a finance entry and updates the order. It does not submit a payment to Square. Rescheduling updates the bake and pickup dates. Canceling fulfillment retires the remaining demand and keeps the original payment entry. Record any external refund separately.
+
+Manual orders currently have independent pickup entries. Verify available storefront capacity before accepting a manual pickup in an active storefront window. Existing Square or website reservations use their own provider reconciliation controls.

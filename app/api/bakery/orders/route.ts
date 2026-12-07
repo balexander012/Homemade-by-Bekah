@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { historyFilter, kitchenStep, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
+import { historyFilter, kitchenStep, manualOrderAction, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { IntegrationError } from "@/lib/integration";
 
 function enabled() {
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     }
     const filter = historyFilter.parse(Object.fromEntries(parameters));
     const rows = await bakeryRpc<OrderHistoryRow[]>("bakery_order_history", { p_filter: filter });
-    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25 }, { headers: privateHeaders });
+    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25, manualEnabled: process.env.BAKERY_ENABLE_MANUAL_ORDERS === "1" }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 
@@ -28,7 +28,23 @@ export async function POST(request: Request) {
   try {
     enabled();
     const actor = await requireBakeryMember(request);
-    const data = kitchenStep.parse(JSON.parse(await boundedBody(request, 4096)));
+    const raw = JSON.parse(await boundedBody(request, 16384));
+    if (raw?.action) {
+      if (process.env.BAKERY_ENABLE_MANUAL_ORDERS !== "1") throw new IntegrationError("Manual orders are unavailable.", 503);
+      const data = manualOrderAction.parse(raw);
+      if (data.action === "create_manual") {
+        const { action, id, ...details } = data;
+        const orderId = await bakeryRpc<string>("bakery_create_manual_order", { p_actor: actor, p_id: id, p_data: details });
+        return Response.json({ id: orderId }, { headers: privateHeaders });
+      }
+      const { action, id, revision, ...update } = data;
+      const saved = await bakeryRpc<boolean>("bakery_change_manual_order", {
+        p_actor: actor, p_id: id, p_revision: revision, p_action: action, p_data: update,
+      });
+      if (!saved) throw new IntegrationError("This order changed. Refresh it before saving.", 409);
+      return Response.json({ id }, { headers: privateHeaders });
+    }
+    const data = kitchenStep.parse(raw);
     const saved = await bakeryRpc<boolean>("bakery_kitchen_order_step", {
       p_actor: actor, p_id: data.id, p_revision: data.revision, p_next: data.next,
     });
