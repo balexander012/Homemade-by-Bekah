@@ -35,12 +35,12 @@ export async function resend(path: string, method: "POST" | "GET", body?: unknow
   return text ? JSON.parse(text) : null;
 }
 
-function escape(text: string) {
+export function escapeMailHtml(text: string) {
   return text.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 
 export function messageHtml(heading: string, body: string) {
-  return `<main style="background:#FAF6EC;color:#2B2721;padding:28px;font:16px/1.5 Georgia,serif"><p style="color:#4A5530">Homemade by Bekah</p><h1 style="color:#4A5530">${escape(heading)}</h1>${body}</main>`;
+  return `<main style="background:#FAF6EC;color:#2B2721;padding:28px;font:16px/1.5 Georgia,serif"><p style="color:#4A5530">Homemade by Bekah</p><h1 style="color:#4A5530">${escapeMailHtml(heading)}</h1>${body}</main>`;
 }
 
 export function subscribeSegment() {
@@ -81,7 +81,7 @@ async function broadcast(job: Job) {
       provider = z.object({ id: z.uuid() }).parse(await resend("/broadcasts", "POST", {
         name: "Bakery window " + job.reference, segment_id: segment, from, reply_to: replyTo,
         subject: "Orders are open at Homemade by Bekah", send: false,
-        html: messageHtml("Orders are open", `<p>Order by ${escape(cutoff)}.</p><p>Pickup times available when we sent this note: ${escape(slots)}.</p><p><a href="${escape(menu.href)}">See the current menu and order</a></p><p><a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a></p>`),
+        html: messageHtml("Orders are open", `<p>Order by ${escapeMailHtml(cutoff)}.</p><p>Pickup times available when we sent this note: ${escapeMailHtml(slots)}.</p><p><a href="${escapeMailHtml(menu.href)}">See the current menu and order</a></p><p><a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a></p>`),
       })).id;
       if (!await step(job, "sending", "sending", provider)) return;
     }
@@ -130,7 +130,7 @@ async function paidAlert(job: Job) {
     if (!await step(job, "sending", "sending", "email")) return;
     await resend("/emails", "POST", { from, reply_to: replyTo, to: [recipient],
       subject: "A paid bakery order is ready to review",
-      html: messageHtml("New paid order", `<p><a href="${escape(url)}">Open your private pickup schedule</a></p>`) }, "bekah-order-" + job.reference);
+      html: messageHtml("New paid order", `<p><a href="${escapeMailHtml(url)}">Open your private pickup schedule</a></p>`) }, "bekah-order-" + job.reference);
     await step(job, "sending", "sent", "email");
   } catch {
     await step(job, "sending", pushAttempted ? "review" : "failed");

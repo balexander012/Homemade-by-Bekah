@@ -48,6 +48,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070008_square_recipe_suggestions.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070009_inventory_ledger.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070010_production_batches.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070011_customer_mail.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -63,7 +64,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 21, total: 21 });
+  expect(protection.rows[0]).toEqual({ protected: 24, total: 24 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -398,4 +399,38 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
   expect((await requirements()).find((row) => row.id === demand.id)?.batches).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: replacement, target: 1, status: "planned" }),
   ]));
+});
+
+it("freezes customer mail before sending and reconciles a verified event that arrives before the send response", async () => {
+  const kitchen = randomUUID();
+  const order = randomUUID();
+  const provider = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await invoke("register_order", kitchen, order, {
+    buyer: "Customer Mail Fixture", email: "mail-fixture@example.test",
+    pickup: "2090-12-08T16:00:00Z", amount: 1200, test: false,
+    items: [{ id: "loaf", label: "Bread", quantity: 1, mapping: null }],
+  });
+  const claim = () => invoke<{ id: string; lease: string; kind: string } | null>("claim_customer_mail", kitchen, "2020-01-01T00:00:00Z", false);
+  await expect(claim()).resolves.toBeNull();
+  await invoke("apply_payment", kitchen, order, {
+    id: "mail-fixture-payment", status: "paid", amount: 1200, refund: 0, updatedAt: "2090-12-07T22:00:00Z",
+  }, null);
+  const event = await claim();
+  expect(event).toMatchObject({ kind: "confirmation" });
+  await expect(claim()).resolves.toBeNull();
+  const payload = { from: "approved@example.test", html: "approved content" };
+  const prepare = (candidate: object) => invoke("prepare_customer_mail", kitchen, event!.id, event!.lease, candidate);
+  await expect(prepare(payload)).resolves.toEqual(payload);
+  await expect(prepare({ ...payload, html: "different result" })).resolves.toEqual(payload);
+  await expect(invoke("record_resend_receipt", kitchen, "mail-fixture-event", provider, "delivered", "2090-12-07T22:01:00Z"))
+    .resolves.toBe(true);
+  await expect(invoke("finish_customer_mail", kitchen, event!.id, event!.lease, "accepted", provider, null)).resolves.toBe(true);
+  const read = async () => (await db.query("select status from bakery.customer_mail where workspace=$1 and id=$2", [kitchen,event!.id])).rows[0];
+  expect(await read()).toEqual({ status: "delivered" });
+  await expect(invoke("record_resend_receipt", kitchen, "mail-fixture-event", provider, "delivered", "2090-12-07T22:01:00Z"))
+    .resolves.toBe(false);
+  await invoke("record_resend_receipt", kitchen, "mail-fixture-complaint", provider, "suppressed", "2090-12-07T22:02:00Z");
+  await invoke("record_resend_receipt", kitchen, "mail-fixture-delayed", provider, "delivered", "2090-12-07T22:01:01Z");
+  expect(await read()).toEqual({ status: "suppressed" });
 });
