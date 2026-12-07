@@ -4,6 +4,7 @@ import { canBake, easternDate, scale, zone, type Library } from "./domain";
 
 const label = z.string().trim().min(1).max(100);
 export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
+const pickupLineId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().min(0).max(10000);
 const versionPart = z.object({ versionId: z.uuid(), units: count.min(1) });
@@ -21,8 +22,8 @@ export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("slot"), ...windowIdentity, pickupAt: timestamp, capacity: count.max(1000) }),
   z.object({ action: z.literal("pickup"), orderId: z.uuid() }),
   z.object({ action: z.literal("map_pickup_line"), orderId: z.uuid(),
-    lineId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/), mapping: mapping.refine((value) => value.parts.length > 0) }),
-  z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(variantId, count) }),
+    lineId: pickupLineId, mapping: mapping.refine((value) => value.parts.length > 0) }),
+  z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(pickupLineId, count) }),
   z.object({ action: z.literal("stock"), key: z.string().min(1).max(220), quantity: z.number().min(0).max(100000000), revision: z.number().int().min(-1) }),
 ]);
 export type DashboardAction = z.infer<typeof dashboardAction>;
@@ -106,7 +107,9 @@ export function productionPlan(data: Dashboard, library: Library) {
     for (const line of order.items) {
       const quantity = remaining(order, line);
       if (!quantity) continue;
-      const key = JSON.stringify([day, line.id, line.label]);
+      // Square line IDs are unique to each order. Use the displayed product and
+      // flavor combination to group the same item across multiple orders.
+      const key = JSON.stringify([day, line.label]);
       groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
       if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
       if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);

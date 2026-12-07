@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, it } from "vitest";
-import { easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
+import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
 import { linkedPickup, paymentSnapshot, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
@@ -42,6 +42,23 @@ it("flags missing mixed allocation and unapproved recipe baselines", () => {
   expect(result.bakes).toHaveLength(0);
   expect(result.missing).toContain("Mixed jar needs a recipe, yield unit, and flavor allocation.");
   expect(result.missing).toContain("Chocolate cookie needs a current approved recipe with an exact yield.");
+});
+
+it("groups matching Square flavors by pickup day and accepts exact Square line IDs for refunds", () => {
+  const mixedBox = { ...paid.items[0], id: "Square_A", label: "Cookie box · 4 chocolate chip, 2 espresso", quantity: 1 };
+  const orders = [
+    { ...paid, items: [mixedBox] },
+    { ...paid, id: "second", items: [{ ...mixedBox, id: "Square_B", quantity: 2 }] },
+    { ...paid, id: "different-flavors", pickup_at: "2026-12-12T16:00:00Z", items: [{ ...mixedBox, id: "Square_C", label: "Cookie box · 6 espresso" }] },
+    { ...paid, id: "next-day", pickup_at: "2026-12-13T15:00:00Z", items: [{ ...mixedBox, id: "Square_D" }] },
+  ];
+  expect(productionPlan({ orders, windows: [], stock: [] }, library).groups).toEqual([
+    { day: "2026-12-12", label: mixedBox.label, quantity: 3 },
+    { day: "2026-12-12", label: "Cookie box · 6 espresso", quantity: 1 },
+    { day: "2026-12-13", label: mixedBox.label, quantity: 1 },
+  ]);
+  expect(dashboardAction.safeParse({ action: "resolve_refund", orderId: "00000000-0000-4000-8000-000000000001",
+    refund: 200, cancelled: { Square_A: 1 } }).success).toBe(true);
 });
 
 it("uses Eastern Friday and Saturday times independently of device time zone", () => {
