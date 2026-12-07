@@ -14,6 +14,7 @@ import { Today, Calendar, EventEditor } from "./planner";
 import { StartSession } from "./session";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
 import { BakeryToday } from "./bakery-today";
+import { BakeryInventory } from "./bakery-inventory";
 import { BakeryOrderHistory } from "./bakery-order-history";
 import { Photos } from "./photos";
 import { More, type Theme } from "./more";
@@ -21,13 +22,14 @@ import { More, type Theme } from "./more";
 const demoEnabled = process.env.NEXT_PUBLIC_LOCAL_DEMO === "1";
 const demoWorkspace = "10000000-0000-4000-8000-000000000000";
 type WorkspaceChoice = { id: string; name: string };
+const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1";
 const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
 const nav = [
   { label: "Today", icon: LayoutDashboard }, { label: "Recipes", icon: BookOpen },
   { label: "Bake", icon: ChefHat }, { label: "Calendar", icon: CalendarDays },
   { label: "Photos", icon: Camera }, { label: "Orders", icon: ReceiptText },
 ] as const;
-type Tab = typeof nav[number]["label"] | "More" | "Ideas";
+type Tab = typeof nav[number]["label"] | "More" | "Ideas" | "Inventory";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string }
@@ -35,7 +37,7 @@ type Detail =
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
-  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", More: "/settings", Ideas: "/ideas",
+  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", More: "/settings", Ideas: "/ideas",
 };
 function pathFor(tab: Tab, detail?: Detail) {
   if (!detail) return tabPaths[tab];
@@ -345,10 +347,14 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
     if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
     switch (tab) {
-      case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined} client={client} workspace={workspace} library={store.library}
+      case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined}
+        openInventory={inventoryEnabled ? () => open("Inventory") : undefined} client={client} workspace={workspace} library={store.library}
         showRecipe={(id) => navigate({ screen: "recipe", id })}
         startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
         <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} /></div>;
+      case "Inventory": return inventoryEnabled
+        ? <BakeryInventory client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
+        : <div className="stack"><h1>Inventory</h1><p>Inventory is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
       case "Orders": return orderHistoryEnabled
         ? <BakeryOrderHistory client={client} workspace={workspace} back={() => open("Today")} />
         : <div className="stack"><h1>Orders</h1><p>Order history is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;

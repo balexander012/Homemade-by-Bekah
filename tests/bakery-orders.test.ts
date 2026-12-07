@@ -112,3 +112,14 @@ it("links a legacy checkout by its Square order, tender, application and locatio
   expect(linkedPickup(payment, { ...order, tenders: [{ payment_id: "wrong", amount_money: amount }] }, "bakery", "sandbox-checkout", true)).toBeNull();
   expect(linkedPickup({ ...payment, status: "FAILED" }, order, "bakery", "sandbox-checkout", true)).toBeNull();
 });
+
+it("normalizes mixed-box flavor order and rejects ambiguous text or incomplete allocations", async () => {
+  const { squareSelection } = await import("../lib/bakery-square-selections");
+  const box = { name: "Traditional Cookie Box (6)", catalog_object_id: "variation" };
+  const first = squareSelection({ ...box, note: "2 × Espresso, 4 × Chocolate Chip" });
+  expect(first?.allocation).toEqual([["chocolate chip", 4], ["espresso", 2]]);
+  expect(squareSelection({ ...box, note: "4 × Chocolate Chip, 2 × Espresso" })?.signature).toBe(first?.signature);
+  expect(squareSelection({ ...box, note: "3 × Chocolate Chip, 3 × Espresso" })?.signature).not.toBe(first?.signature);
+  expect(squareSelection({ ...box, note: "2 × Espresso" })).toBeNull();
+  expect(squareSelection({ ...box, note: "Please add extra cookies" })).toBeNull();
+});

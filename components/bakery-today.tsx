@@ -8,7 +8,7 @@ import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; squareSync?: SquareSyncStatus | null };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; squareSync?: SquareSyncStatus | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -17,9 +17,9 @@ const sampleOrders: Dashboard = {
   ],
 };
 
-export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders }: {
+export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory }: {
   client: SupabaseClient | null; workspace: string; library: Library; showRecipe: (id: string) => void;
-  startBake: (version: string, target: number) => void; openOrders?: () => void;
+  startBake: (version: string, target: number) => void; openOrders?: () => void; openInventory?: () => void;
 }) {
   const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
   const enabled = demo || (client !== null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1");
@@ -147,7 +147,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             {order.status === "refunded" && <small>Refunded · fulfillment confirmed</small>}
             <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
               <li key={item.id}>{remaining(order, item)} × {item.label}
-                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} />}
+                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} canReuse={result.canReuseMappings} />}
               </li>)}</ul>
             <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>
           </article>)}
@@ -157,6 +157,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
         </section>
       </div>
       <section className="panel stack"><h3>What to buy</h3>
+        {openInventory ? <div><Button tone="secondary" onClick={openInventory}>Inventory and groceries</Button></div> : <>
         {!plan.shortages.length && <p>Map recipes and packaging to see the shopping list.</p>}
         {plan.shortages.map((item) => <form className="line" key={item.key + item.revision} onSubmit={(event) => {
           event.preventDefault();
@@ -168,6 +169,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
           {!demo && <><Field label={`${item.name} on hand (${item.unit})`}><input name="quantity" type="number" min="0" step="any" required defaultValue={item.onHand ?? undefined} /></Field>
             <Button type="submit" tone="secondary" disabled={busy}>Save stock</Button></>}
         </form>)}
+        </>}
       </section>
       {(plan.refundReview.length > 0 || plan.unresolved.length > 0) && <section className="panel stack">
         <h3>Needs review</h3>
@@ -223,8 +225,8 @@ function RefundReview({ order, save, busy }: { order: Order; save: (action: Dash
   </form>;
 }
 
-function PickupRecipeForm({ library, orderId, lineId, save, busy }: {
-  library: Library; orderId: string; lineId: string; save: (action: DashboardAction) => Promise<boolean>; busy: boolean;
+function PickupRecipeForm({ library, orderId, lineId, save, busy, canReuse }: {
+  library: Library; orderId: string; lineId: string; save: (action: DashboardAction) => Promise<boolean>; busy: boolean; canReuse?: boolean;
 }) {
   const [rows, setRows] = useState(1);
   const recipes = library.versions.filter((version) => library.approvals[version.recipe_id] === version.id);
@@ -236,7 +238,7 @@ function PickupRecipeForm({ library, orderId, lineId, save, busy }: {
         versionId: String(values.get("recipe-" + index)), units: Number(values.get("units-" + index)),
       }));
       const packaging = String(values.get("package") ?? "").trim();
-      void save({ action: "map_pickup_line", orderId, lineId, mapping: {
+      void save({ action: "map_pickup_line", orderId, lineId, reusable: values.get("reusable") === "on", mapping: {
         parts, packaging: packaging ? [{ name: packaging, quantity: Number(values.get("packages")), unit: "each" }] : [],
       } });
     }}>
@@ -255,6 +257,7 @@ function PickupRecipeForm({ library, orderId, lineId, save, busy }: {
         <Field label="Packaging name"><input name="package" maxLength={100} /></Field>
         <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>
       </div>
+      {canReuse && <label className="line"><input name="reusable" type="checkbox" />Use for future orders with this exact product and flavor selection</label>}
       <div><Button type="submit" disabled={busy || !recipes.length}>Save recipe mapping</Button></div>
     </form>
   </details>;

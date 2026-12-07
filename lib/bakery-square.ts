@@ -1,6 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { IntegrationError } from "./integration";
+import { squareSelection } from "./bakery-square-selections";
 import { bakeryRpc, sameSecret } from "./bakery-server";
 import { queueSquareWork, runSquareWork, squareWorkEnabled, type SquareEnvironment, type SquareWorkKind } from "./bakery-square-work";
 
@@ -128,7 +129,7 @@ export function linkedPickup(payment: SquarePayment, rawOrder: unknown, location
       effectiveAt: fee.effective_at, type: fee.type, cents: fee.amount_money.amount,
     })) ?? null,
     lines: order.line_items.map((item) => ({
-      id: item.uid, variationId: item.catalog_object_id ?? null, note: item.note ?? null,
+      id: item.uid, variationId: item.catalog_object_id ?? null, note: item.note ?? null, selection: squareSelection(item),
       modifiers: item.modifiers?.map((modifier) => ({
         id: modifier.uid, catalogId: modifier.catalog_object_id ?? null, name: modifier.name ?? null, quantity: modifier.quantity ?? null,
       })) ?? [],

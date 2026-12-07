@@ -31,7 +31,9 @@ async function dashboard() {
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
     environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
   ]);
-  return Response.json({ data, availability, sandboxPickups, squareSync, canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
+  return Response.json({ data, availability, sandboxPickups, squareSync,
+    canReuseMappings: process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1",
+    canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
 
 export async function GET(request: Request) {
@@ -66,7 +68,9 @@ export async function POST(request: Request) {
       return await dashboard();
     }
     if (input.action === "map_pickup_line") {
-      await bakeryRpc("bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
+      const reusable = input.reusable && process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1";
+      if (input.reusable && !reusable) throw new IntegrationError("Reusable product mappings are unavailable.", 409);
+      await bakeryRpc(reusable ? "bakery_map_pickup_line_reusable" : "bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
       return await dashboard();
     }
     const { action, ...data } = input;

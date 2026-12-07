@@ -45,6 +45,8 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070005_square_work_queue.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070006_square_fulfillment_projection.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070007_order_operations.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070008_square_recipe_suggestions.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070009_inventory_ledger.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -60,7 +62,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 14, total: 14 });
+  expect(protection.rows[0]).toEqual({ protected: 19, total: 19 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -289,4 +291,64 @@ it("separates order history from test data and keeps private contact out of sear
   await expect(invoke("kitchen_order_step", workspace, actor, id, 0, "ready")).resolves.toBe(false);
   await expect(invoke("kitchen_order_step", workspace, actor, id, 1, "ready")).resolves.toBe(true);
   await expect(history({ view: "ready", query: "history-fixture" })).resolves.toMatchObject([{ id, kitchen_revision: 2 }]);
+});
+
+it("automatically reuses recipe mappings only for the identical verified selection", async () => {
+  const version = randomUUID();
+  await db.query("insert into public.recipe_versions values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
+  const mapping = { parts: [{ versionId: version, units: 6 }], packaging: [] };
+  async function importOrder(id: string, signature: string, revision = 1) {
+    const input = { squareOrderId: id, buyer: "Selection Fixture", email: null,
+      pickup, amount: 1000, test: false, items: [{ id: "fixture-mixed-box", label: "Cookie box", quantity: 1, mapping: null }] };
+    const payment = { id, status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" };
+    const fulfillment = {
+      uid: "selection-fixture-pickup", state: "RESERVED", version: revision, pickup,
+      updatedAt: "2090-12-07T21:00:00Z", lines: { "fixture-mixed-box": ["Cookie box", 1] },
+    };
+    const details = { lines: [{ id: "fixture-mixed-box", variationId: "square-variation", selection: { signature } }] };
+    return invoke("sync_square_pickup", workspace, id, input, payment, null, fulfillment, details);
+  }
+  const first = randomUUID();
+  const later = randomUUID();
+  const different = randomUUID();
+  const exact = "a".repeat(64);
+  await importOrder(first, exact);
+  await invoke("map_pickup_line_reusable", workspace, actor, first, "fixture-mixed-box", mapping);
+  await expect(importOrder(later, exact)).resolves.toBe("applied");
+  await expect(importOrder(different, "b".repeat(64))).resolves.toBe("applied");
+  await expect(importOrder(later, "b".repeat(64), 2)).resolves.toBe("order_conflict");
+  await expect(invoke("order_details", workspace, later)).resolves.toMatchObject({ items: [{ mapping }] });
+  await expect(invoke("order_details", workspace, different)).resolves.toMatchObject({ items: [{ mapping: null }] });
+});
+
+it("carries stock into the ledger and records purchase and consumption exactly once", async () => {
+  const item = randomUUID();
+  const unknown = randomUUID();
+  const legacyKey = JSON.stringify(["butter", "g"]);
+  await db.query("insert into bakery.stock(workspace,key,quantity) values ($1,$2,1200)", [workspace, legacyKey]);
+  const fixture = { name: "Butter", unit: "g", kind: "ingredient", legacyKey };
+  await invoke("add_inventory_item", workspace, actor, item, fixture);
+  await invoke("add_inventory_item", workspace, actor, item, fixture);
+  await expect(db.query("update bakery.stock set quantity=0 where workspace=$1 and key=$2", [workspace, legacyKey]))
+    .rejects.toThrow("Update this stock count in Inventory");
+  await invoke("add_inventory_item", workspace, actor, unknown, { name: "Bag", kind: "packaging", unit: "each" });
+  await expect(invoke("move_inventory", workspace, actor, unknown, randomUUID(), 0, { kind: "waste", quantity: 1 }))
+    .rejects.toThrow("Count current stock");
+  const receipt = randomUUID();
+  const data = { kind: "receive", quantity: 500, costCents: 400 };
+  await expect(invoke("move_inventory", workspace, actor, item, receipt, 0, data)).resolves.toMatchObject({ quantity: 1700 });
+  await expect(invoke("move_inventory", workspace, actor, item, receipt, 0, data)).resolves.toMatchObject({ replay: true, quantity: 1700 });
+  await expect(invoke("move_inventory", workspace, actor, item, randomUUID(), 0, { kind: "count", quantity: 10 }))
+    .rejects.toMatchObject({ code: "40001" });
+  const requirement = randomUUID();
+  await db.query("insert into bakery.inventory_allocations(workspace,item_id,requirement,needed_on,reserved) values ($1,$2,$3,'2090-12-09',700)",
+    [workspace,item,requirement]);
+  const movement = randomUUID();
+  const bake = { kind: "bake", quantity: 700, batchId: requirement };
+  await expect(invoke("move_inventory", workspace, actor, item, movement, 1, bake)).resolves.toMatchObject({ quantity: 1000 });
+  await expect(invoke("move_inventory", workspace, actor, item, movement, 1, bake)).resolves.toMatchObject({ replay: true, quantity: 1000 });
+  const result = await invoke<{ items: object[] }>("inventory_snapshot", workspace);
+  expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: item, quantity: 1000, reserved: 0,
+    last_purchase: expect.objectContaining({ quantity: 500, costCents: 400 }) }), expect.objectContaining({ id: unknown, quantity: null })]));
 });

@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
-import { canBake, easternDate, scale, zone, type Library } from "./domain";
+import type { DatedDemand } from "./bakery-inventory";
+import { addDays, canBake, easternDate, scale, zone, type Library } from "./domain";
 
 const label = z.string().trim().min(1).max(100);
 export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
@@ -24,7 +25,7 @@ export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("slot"), ...windowIdentity, pickupAt: timestamp, capacity: count.max(1000) }),
   z.object({ action: z.literal("pickup"), orderId: z.uuid() }),
   z.object({ action: z.literal("map_pickup_line"), orderId: z.uuid(),
-    lineId: pickupLineId, mapping: mapping.refine((value) => value.parts.length > 0) }),
+    lineId: pickupLineId, reusable: z.boolean().optional(), mapping: mapping.refine((value) => value.parts.length > 0) }),
   z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(pickupLineId, count) }),
   z.object({ action: z.literal("stock"), key: z.string().min(1).max(220), quantity: z.number().min(0).max(100000000), revision: z.number().int().min(-1) }),
 ]);
@@ -103,9 +104,11 @@ export function productionPlan(data: Dashboard, library: Library) {
   const groups = new Map<string, { day: string; label: string; quantity: number }>();
   const prep = new Map<string, { day: string; versionId: string; target: number }>();
   const supply = new Map<string, { name: string; unit: string; amount: Decimal }>();
+  const datedDemand: DatedDemand[] = [];
   const missing = new Set<string>();
   const versions = new Map(library.versions.map((version) => [version.id, version]));
-  function need(name: string, unit: string, amount: Decimal) {
+  function need(name: string, unit: string, amount: Decimal, day: string, source: string) {
+    datedDemand.push({ day, name, unit, quantity: amount, source });
     const key = stockKey(name, unit);
     const current = supply.get(key);
     supply.set(key, { name, unit, amount: (current?.amount ?? new Decimal(0)).add(amount) });
@@ -121,7 +124,7 @@ export function productionPlan(data: Dashboard, library: Library) {
       groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
       if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
       if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);
-      for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity));
+      for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label);
       for (const part of line.mapping?.parts ?? []) {
         const prepKey = JSON.stringify([day, part.versionId]);
         prep.set(prepKey, { day, versionId: part.versionId, target: (prep.get(prepKey)?.target ?? 0) + part.units * quantity });
@@ -142,6 +145,7 @@ export function productionPlan(data: Dashboard, library: Library) {
       continue;
     }
     bakes.push({ ...row, name: recipe.name, unit: recipe.yieldUnit });
+    const neededOn = addDays(row.day, -Math.max(0, ...recipe.prep.map((task) => task.daysBefore)));
     for (const ingredient of recipe.ingredients) {
       const measurement = scale(ingredient, recipe, row.target);
       if (measurement.warning) missing.add(`${recipe.name} · ${ingredient.name}. ${measurement.warning}`);
@@ -150,9 +154,9 @@ export function productionPlan(data: Dashboard, library: Library) {
         continue;
       }
       const unit = measurement.unit.trim().toLowerCase();
-      if (/^(g|grams?)$/.test(unit)) need(ingredient.name, "g", measurement.upper);
-      else if (/^(kg|kilograms?)$/.test(unit)) need(ingredient.name, "g", measurement.upper.mul(1000));
-      else need(ingredient.name, measurement.unit, measurement.upper);
+      if (/^(g|grams?)$/.test(unit)) need(ingredient.name, "g", measurement.upper, neededOn, recipe.name);
+      else if (/^(kg|kilograms?)$/.test(unit)) need(ingredient.name, "g", measurement.upper.mul(1000), neededOn, recipe.name);
+      else need(ingredient.name, measurement.unit, measurement.upper, neededOn, recipe.name);
     }
   }
   const inventory = new Map(data.stock.map((row) => [row.key, row]));
@@ -161,7 +165,7 @@ export function productionPlan(data: Dashboard, library: Library) {
     return { key, ...item, onHand: stock?.quantity ?? null, revision: stock?.revision ?? -1,
       shortage: stock ? Decimal.max(0, item.amount.sub(stock.quantity)) : null };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  return { orders, groups: [...groups.values()], bakes, shortages, missing: [...missing],
+  return { orders, groups: [...groups.values()], bakes, shortages, datedDemand, missing: [...missing],
     refundReview: open.filter((order) => (order.status === "paid" || order.status === "refunded") && order.refund > 0 && order.refund_reviewed !== order.refund),
     unresolved: data.orders.filter((order) => order.status === "paying") };
 }

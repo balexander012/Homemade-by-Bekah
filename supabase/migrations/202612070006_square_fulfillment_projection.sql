@@ -107,13 +107,24 @@ returns text language plpgsql set search_path = '' as $$
 declare
   payment_result text;
   fulfillment_result text;
+  verified_lines jsonb;
+  incoming_lines jsonb;
 begin
   payment_result := public.bakery_import_square_pickup(p_workspace,p_id,p_data,p_payment,p_event);
   if payment_result='unlinked' then return payment_result; end if;
+  select jsonb_object_agg(line->>'id',jsonb_build_array(line->>'variationId',line->'selection'->>'signature'))
+    into verified_lines
+  from bakery.square_order_details d cross join lateral jsonb_array_elements(d.details->'lines') line
+  where d.workspace=p_workspace and d.order_id=p_id;
+  select jsonb_object_agg(line->>'id',jsonb_build_array(line->>'variationId',line->'selection'->>'signature'))
+    into incoming_lines from jsonb_array_elements(p_details->'lines') line;
+  if verified_lines is not null and verified_lines is distinct from incoming_lines then
+    return 'order_conflict';
+  end if;
   fulfillment_result := public.bakery_apply_square_fulfillment(p_workspace,p_data->>'squareOrderId',
     p_payment->>'id',(p_data->>'test')::boolean,p_fulfillment);
 
-  if p_details<>'{}'::jsonb then
+  if p_details<>'{}'::jsonb and fulfillment_result in ('applied','stale') then
     insert into bakery.square_order_details as d
       (workspace,order_id,environment,square_order_id,order_version,payment_updated_at,details)
     values(p_workspace,p_id,case when (p_data->>'test')::boolean then 'sandbox' else 'production' end,
