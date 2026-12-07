@@ -14,7 +14,14 @@ export function bakeryWorkspace() {
 function serverClient() {
   const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
   if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);
-  return createClient(supabaseUrl, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(supabaseUrl, secret, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    ...(secret.startsWith("sb_secret_") ? { global: { fetch: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.delete("authorization");
+      return fetch(input, { ...init, headers });
+    } } } : {}),
+  });
 }
 
 export async function bakeryRpc<T>(name: string, args: Record<string, unknown> = {}) {
@@ -26,7 +33,10 @@ export async function bakeryRpc<T>(name: string, args: Record<string, unknown> =
     const message = /^[\w .,?!’'-]{1,120}$/.test(error.message) ? error.message : "This change could not be saved.";
     throw new IntegrationError(message, 409);
   }
-  if (error) throw new IntegrationError("The bakery database is unavailable.", 503);
+  if (error) {
+    console.error("Bakery RPC failed", name, typeof error.code === "string" && /^([A-Z0-9]{5}|PGRST[0-9]{3})$/.test(error.code) ? error.code : "unknown");
+    throw new IntegrationError("The bakery database is unavailable.", 503);
+  }
   return data as T;
 }
 
