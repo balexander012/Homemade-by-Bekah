@@ -132,3 +132,17 @@ it("applies on-hand corrections once and consumes signup confirmations once", as
   await expect(invoke("subscription_confirm", workspace, "token-hash")).resolves.toBe("buyer@example.test");
   await expect(invoke("subscription_confirm", workspace, "token-hash")).resolves.toBeNull();
 });
+
+it("records actual fulfillment cancellation separately and honors a later Square event without restoring pickup", async () => {
+  const id = randomUUID();
+  await invoke("register_order", workspace, id, { buyer: request.buyer, email: request.email, pickup,
+    amount: 2400, test: false, items: [{ id: "cookie", label: "Chocolate chip box", quantity: 1, mapping: null }] });
+  await invoke("cancel_fulfillment", workspace, id);
+  await invoke("cancel_fulfillment", workspace, id);
+  await expect(payment(id, { id: "paid-cancelled", status: "paid", amount: 2400, refund: 0,
+    updatedAt: "2090-12-07T21:00:00Z" }, "cancelled-paid-event")).resolves.toBe("applied");
+  const data = await invoke<{ orders: { id: string; status: string; cancelled_at: string | null }[] }>("snapshot", workspace);
+  expect(data.orders.find((order) => order.id === id)).toMatchObject({ status: "paid", cancelled_at: expect.any(String) });
+  const jobs = await invoke<{ reference: string }[]>("pending_jobs", workspace);
+  expect(jobs.some((job) => job.reference === id)).toBe(false);
+});

@@ -21,7 +21,7 @@ it("scales only open paid sales in recipe units, subtracts on-hand stock and kee
   const input: Dashboard = { windows: [], stock: [{ key: '["flour","g"]', quantity: 80, revision: 0 }],
     orders: [{ ...paid, id: "not-paid", status: "paying" }, paid,
       { ...paid, id: "test", test: true }, { ...paid, id: "refunded", status: "refunded", refund: 2400, refund_reviewed: 2400, cancelled_lines: { cookie: 2 } },
-      { ...paid, id: "cancelled", status: "cancelled" }, { ...paid, id: "picked", picked_up_at: paid.pickup_at }] };
+      { ...paid, id: "cancelled", cancelled_at: paid.pickup_at }, { ...paid, id: "picked", picked_up_at: paid.pickup_at }] };
   const result = productionPlan(input, library);
   expect(result.groups).toEqual([{ day: "2026-12-12", label: "Cookie box", quantity: 2 }]);
   expect(result.bakes[0]).toMatchObject({ day: "2026-12-12", target: 12, unit: "cookies" });

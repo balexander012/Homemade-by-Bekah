@@ -25,6 +25,10 @@ export async function POST(request: Request) {
         result = "registered";
         break;
       }
+      case "cancel_fulfillment":
+        await bakeryRpc("bakery_cancel_fulfillment", { p_id: checkout.id });
+        result = "cancelled";
+        break;
       case "reconcile":
         result = await reconcilePayment(checkout.paymentId, undefined, checkout.id);
         break;

@@ -48,6 +48,7 @@ create table bakery.orders (
   refund_reviewed integer not null default 0,
   cancelled_lines jsonb not null default '{}' check (jsonb_typeof(cancelled_lines) = 'object'),
   picked_up_at timestamptz,
+  cancelled_at timestamptz,
   input jsonb,
   foreign key (workspace, window_id) references bakery.windows(workspace,id)
 );
@@ -97,7 +98,8 @@ returns jsonb language sql stable set search_path = '' as $$
             select sum((line->>'quantity')::int - coalesce((o.cancelled_lines->>(line->>'id'))::int,0))
             from bakery.orders o cross join lateral jsonb_array_elements(o.items) line
             where o.window_id=w.id and not o.test and line->>'id'=v.id
-              and (o.status in ('paying','paid','refunded') or (o.status='held' and o.expires_at>now()))
+              and (o.status='paying' or (o.cancelled_at is null and
+                (o.status in ('paid','refunded') or (o.status='held' and o.expires_at>now()))))
           ),0)
       ) order by v.label,v.id) from bakery.variants v where v.window_id=w.id
     ),'[]'::jsonb),
@@ -105,9 +107,10 @@ returns jsonb language sql stable set search_path = '' as $$
       select jsonb_agg(s.pickup_at order by s.pickup_at)
       from bakery.slots s where s.window_id=w.id and s.pickup_at>now()
         and s.capacity>(select count(*) from bakery.orders o where o.window_id=w.id and not o.test
-          and o.pickup_at=s.pickup_at and (o.status='paying' or (o.status='held' and o.expires_at>now()) or
+          and o.pickup_at=s.pickup_at and (o.status='paying' or (o.cancelled_at is null and (
+            (o.status='held' and o.expires_at>now()) or
             (o.status in ('paid','refunded') and exists(select 1 from jsonb_array_elements(o.items) i
-              where (i->>'quantity')::int>coalesce((o.cancelled_lines->>(i->>'id'))::int,0)))))
+              where (i->>'quantity')::int>coalesce((o.cancelled_lines->>(i->>'id'))::int,0)))))))
     ),'[]'::jsonb)
   );
 $$;
@@ -148,7 +151,7 @@ begin
   if p_action='pickup' or p_action='resolve_refund' then
     if p_action='pickup' then
       update bakery.orders set picked_up_at=coalesce(picked_up_at,clock_timestamp())
-        where workspace=p_workspace and id=(p_data->>'orderId')::uuid and not test
+        where workspace=p_workspace and id=(p_data->>'orderId')::uuid and not test and cancelled_at is null
           and (status='paid' or (status='refunded' and refund_reviewed=refund))
           and exists(select 1 from jsonb_array_elements(items) i
             where (i->>'quantity')::int>coalesce((cancelled_lines->>(i->>'id'))::int,0));
@@ -156,7 +159,7 @@ begin
       -- Confirm exact cancelled sales units after reviewing the partial refund.
       update bakery.orders o set cancelled_lines=p_data->'cancelled',refund_reviewed=refund
         where workspace=p_workspace and id=(p_data->>'orderId')::uuid
-          and status in ('paid','refunded') and not test and picked_up_at is null and refund=(p_data->>'refund')::int and refund>0
+          and status in ('paid','refunded') and not test and picked_up_at is null and cancelled_at is null and refund=(p_data->>'refund')::int and refund>0
           and (select count(*) from jsonb_object_keys(p_data->'cancelled'))=jsonb_array_length(o.items)
           and not exists (
             select 1 from jsonb_each_text(p_data->'cancelled') c
@@ -246,16 +249,18 @@ begin
       raise exception 'Checkout reference already in use' using errcode='23505';
     end if;
     return jsonb_build_object('id',existing.id,'amount',existing.total,'status',
-      case when existing.status='held' and existing.expires_at<=clock_timestamp() then 'expired' else existing.status end);
+      case when existing.status='held' and existing.cancelled_at is not null then 'cancelled'
+        when existing.status='held' and existing.expires_at<=clock_timestamp() then 'expired' else existing.status end);
   end if;
   if w.state<>'open' or clock_timestamp()<w.opens_at or clock_timestamp()>=w.closes_at
     then raise exception 'Ordering is closed' using errcode='23514'; end if;
   select * into slot from bakery.slots where window_id=w.id and pickup_at=pickup;
   if not found or pickup<=clock_timestamp() or slot.capacity <= (
     select count(*) from bakery.orders o where o.window_id=w.id and o.pickup_at=pickup and not o.test
-      and (o.status='paying' or (o.status='held' and o.expires_at>clock_timestamp()) or
+      and (o.status='paying' or (o.cancelled_at is null and (
+        (o.status='held' and o.expires_at>clock_timestamp()) or
         (o.status in ('paid','refunded') and exists(select 1 from jsonb_array_elements(o.items) i
-          where (i->>'quantity')::int>coalesce((o.cancelled_lines->>(i->>'id'))::int,0)))))
+          where (i->>'quantity')::int>coalesce((o.cancelled_lines->>(i->>'id'))::int,0)))))))
     then raise exception 'Pickup time is no longer available' using errcode='23514'; end if;
   for selection in select key id,value::integer quantity from jsonb_each_text(p_data->'items') loop
     select * into v from bakery.variants where window_id=w.id and id=selection.id;
@@ -263,7 +268,8 @@ begin
       raise exception 'Item is unavailable' using errcode='23514'; end if;
     select coalesce(sum((item->>'quantity')::int-coalesce((o.cancelled_lines->>selection.id)::int,0)),0) into used
       from bakery.orders o cross join lateral jsonb_array_elements(o.items) item where o.window_id=w.id and not o.test
-      and item->>'id'=selection.id and (o.status in ('paid','paying') or (o.status='held' and o.expires_at>clock_timestamp()));
+      and item->>'id'=selection.id and (o.status='paying' or (o.cancelled_at is null and
+          (o.status in ('paid','refunded') or (o.status='held' and o.expires_at>clock_timestamp()))));
     if v.capacity-used<selection.quantity then raise exception 'Item is sold out' using errcode='23514'; end if;
     amount := amount + v.price::bigint * selection.quantity;
     line_items := line_items || jsonb_build_array(jsonb_build_object(
@@ -288,7 +294,7 @@ begin
   select * into w from bakery.windows where id=o.window_id for update;
   select * into o from bakery.orders where id=p_id for update;
   if o.status='held' then
-    if o.expires_at<=clock_timestamp() or w.state<>'open' or clock_timestamp()>=w.closes_at or clock_timestamp()>=o.pickup_at
+    if o.cancelled_at is not null or o.expires_at<=clock_timestamp() or w.state<>'open' or clock_timestamp()>=w.closes_at or clock_timestamp()>=o.pickup_at
       or not exists(select 1 from bakery.slots where window_id=w.id and pickup_at=o.pickup_at and capacity>0)
       or exists(select 1 from jsonb_array_elements(o.items) i join bakery.variants v
         on v.window_id=w.id and v.id=i->>'id' where v.sold_out or v.capacity=0)
@@ -338,11 +344,22 @@ begin
       when next_status='pending' then o.status else next_status end,
     refund=refunded, refund_reviewed=case when o.refund=refunded then o.refund_reviewed else 0 end, cancelled_lines=case when o.refund=refunded then o.cancelled_lines else '{}'::jsonb end
     where id=o.id;
-  if next_status='paid' and refunded<o.total and not o.test then
+  if next_status='paid' and refunded<o.total and not o.test and o.cancelled_at is null then
     insert into bakery.outbox(workspace,kind,reference) values (p_workspace,'paid_order',o.id)
       on conflict (workspace,kind,reference) do nothing;
   end if;
   return 'applied';
+end;
+$$;
+
+-- The trusted storefront can confirm cancellation without changing the
+-- payment lifecycle. A paying reservation stays held until Square resolves it.
+create function public.bakery_cancel_fulfillment(p_workspace uuid,p_id uuid)
+returns void language plpgsql set search_path = '' as $$
+begin
+  update bakery.orders set cancelled_at=coalesce(cancelled_at,clock_timestamp())
+    where id=p_id and workspace=p_workspace and picked_up_at is null;
+  if not found then raise exception 'Order cannot be cancelled for pickup' using errcode='23514'; end if;
 end;
 $$;
 
@@ -437,7 +454,7 @@ $$;
 create function public.bakery_alert_target(p_workspace uuid,p_reference uuid,p_actor uuid)
 returns jsonb language sql stable set search_path = '' as $$
   select jsonb_build_object('pending',exists(select 1 from bakery.orders where id=p_reference and workspace=p_workspace
-    and not test and status='paid' and picked_up_at is null),'subscription',(
+    and not test and status='paid' and picked_up_at is null and cancelled_at is null),'subscription',(
       select d.subscription from bakery.push_devices d join public.workspace_members m
         on m.workspace_id=d.workspace and m.user_id=d.actor
       where d.workspace=p_workspace and d.actor=p_actor order by d.updated_at desc limit 1));

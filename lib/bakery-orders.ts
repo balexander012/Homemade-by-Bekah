@@ -29,14 +29,14 @@ const nonemptyItems = z.record(variantId, count.min(1).max(1000))
   .refine((items) => { const size = Object.keys(items).length; return size > 0 && size <= 50; });
 export const checkoutAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reserve"), id: z.uuid(), windowId: z.uuid(), ...buyer, items: nonemptyItems }),
-  z.object({ action: z.literal("begin"), id: z.uuid() }),
+  z.object({ action: z.enum(["begin", "cancel_fulfillment"]), id: z.uuid() }),
   z.object({ action: z.literal("register"), id: z.uuid(), ...buyer, amount: z.number().int().min(1).max(100000000), test: z.boolean(),
     items: z.array(orderLine).min(1).max(50).refine((items) => new Set(items.map((item) => item.id)).size === items.length) }),
   z.object({ action: z.literal("reconcile"), id: z.uuid(), paymentId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/) }),
 ]);
 export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
-  status: "paid" | "cancelled" | "refunded" | "paying"; test: boolean; total: number; refund: number;
+  status: "paid" | "cancelled" | "refunded" | "paying"; cancelled_at?: string | null; test: boolean; total: number; refund: number;
   refund_reviewed: number; items: z.infer<typeof orderLine>[]; cancelled_lines: Record<string, number>;
 };
 export type Variant = {
@@ -82,7 +82,7 @@ function stockKey(name: string, unit: string) {
 }
 
 export function productionPlan(data: Dashboard, library: Library) {
-  const open = data.orders.filter((order) => !order.picked_up_at && !order.test);
+  const open = data.orders.filter((order) => !order.picked_up_at && !order.cancelled_at && !order.test);
   const orders = open.filter((order) => (order.status === "paid" ||
     (order.status === "refunded" && order.refund_reviewed === order.refund)) &&
     order.items.some((line) => remaining(order, line) > 0))

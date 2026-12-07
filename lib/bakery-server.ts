@@ -80,6 +80,7 @@ export async function boundedBody(request: Request, limit = 65536) {
 }
 
 export async function liveAvailability() {
+  if (process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1") return closedAvailability;
   return bakeryRpc<PublicAvailability>("bakery_availability");
 }
 
