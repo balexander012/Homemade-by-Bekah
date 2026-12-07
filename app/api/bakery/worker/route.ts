@@ -8,7 +8,7 @@ export async function POST(request: Request) {
     authorizeServer(request, process.env.BAKERY_WORKER_TOKEN);
     const deadline = Date.now() + 35000;
     const [square, mail] = await Promise.allSettled([
-      process.env.BAKERY_SQUARE_ACCESS_TOKEN ? reconcilePayments(deadline) : Promise.resolve(null),
+      process.env.BAKERY_SQUARE_ACCESS_TOKEN ? reconcilePayments({ deadline }) : Promise.resolve(null),
       runMailJobs(deadline),
     ]);
     return Response.json({

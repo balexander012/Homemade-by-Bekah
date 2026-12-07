@@ -113,12 +113,17 @@ export async function reconcilePayment(id: string, event?: string, reference?: s
   return apply(data.payment, event, reference);
 }
 
-export async function reconcilePayments(deadline = Date.now() + 35_000) {
+export async function reconcilePayments({ deadline = Date.now() + 35_000, automatic = false }: {
+  deadline?: number; automatic?: boolean;
+} = {}) {
   // Store progress only after processing every page. Overlap catches eventual
   // consistency; payment versions and IDs make replay safe.
   const checkpoint = await bakeryRpc<string | null>("bakery_reconcile_checkpoint", { p_until: null });
-  const until = new Date().toISOString();
-  const from = new Date((checkpoint ? Date.parse(checkpoint) : Date.now() - 7 * 86400000) - 3600000).toISOString();
+  const now = Date.now();
+  const previousSync = checkpoint ? Date.parse(checkpoint) : now - 7 * 86400000;
+  if (automatic && now - previousSync < 120_000) return 0;
+  const until = new Date(now).toISOString();
+  const from = new Date(previousSync - 3600000).toISOString();
   const query = new URLSearchParams({ location_id: config().location, updated_at_begin_time: from, updated_at_end_time: until });
   let applied = 0;
   for (;;) {
