@@ -8,7 +8,7 @@ import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -78,7 +78,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
             const variant = window?.variants.find((item) => item.id === action.variantId);
             setNotice(`${variant?.label ?? "Item"} ${action.soldOut ? "marked sold out" : "reopened"} for ${window?.label ?? "this window"}.${verified}`);
           } else setNotice(`${window?.label ?? "Ordering window"} saved.${verified}`);
-        } else setNotice("Saved.");
+        } else setNotice(action.action === "sync_square_pickups" ? "Square orders synced." : "Saved.");
       }
       return true;
     } catch (error) { setFailure(message(error)); return false; }
@@ -88,7 +88,10 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
   if (!enabled) return null;
   return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
     <div className="heading"><h2 id="bakery-today-title">Bakery orders</h2>
-      {client && <Button tone="secondary" disabled={busy} onClick={() => void refresh()}>Refresh orders</Button>}
+      {client && <Button tone="secondary" disabled={busy} onClick={() => {
+        if (result?.canSyncSquare) void save({ action: "sync_square_pickups" });
+        else void refresh();
+      }}>{result?.canSyncSquare ? "Sync Square orders" : "Refresh orders"}</Button>}
     </div>
     {demo && <p className="notice">Practice orders only.</p>}
     {failure && <p role="alert" className="notice error">{failure}</p>}

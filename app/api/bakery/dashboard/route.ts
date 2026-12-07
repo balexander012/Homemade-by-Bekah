@@ -10,6 +10,11 @@ function sandboxEnabled() {
     process.env.BAKERY_SQUARE_MODE === "sandbox";
 }
 
+function productionSyncEnabled() {
+  return process.env.VERCEL_ENV === "production" && process.env.BAKERY_ENABLE_SQUARE_SYNC === "1" &&
+    process.env.BAKERY_SQUARE_MODE === "production";
+}
+
 export const maxDuration = 60;
 
 async function dashboard() {
@@ -17,7 +22,7 @@ async function dashboard() {
     bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
   ]);
-  return Response.json({ data, availability, sandboxPickups }, { headers: privateHeaders });
+  return Response.json({ data, availability, sandboxPickups, canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
 
 async function member(request: Request) {
@@ -41,6 +46,11 @@ export async function POST(request: Request) {
     const input = dashboardAction.parse(JSON.parse(await boundedBody(request)));
     if (input.action === "sync_sandbox_pickups") {
       if (!sandboxEnabled()) throw new IntegrationError("Sandbox pickup sync is available only on the staging preview.", 403);
+      await reconcilePayments();
+      return await dashboard();
+    }
+    if (input.action === "sync_square_pickups") {
+      if (!productionSyncEnabled()) throw new IntegrationError("Live Square pickup sync is disabled.", 403);
       await reconcilePayments();
       return await dashboard();
     }
