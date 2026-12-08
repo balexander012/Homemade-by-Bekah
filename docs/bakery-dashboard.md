@@ -40,3 +40,19 @@ The existing MCP access has zero new shop permissions. A future owner-approved g
 ## Existing checkout reconciliation
 
 Apply both bakery migrations in staging. Set `BAKERY_SQUARE_CHECKOUT_APP_ID` to the checkout application ID from the Square payment record for this environment, alongside its location and mode. The worker can now import this checkout's completed payments without a UUID reference. It checks the linked Square order, exact tender, total, location, checkout application and scheduled pickup; flavor notes are retained verbatim. Items still require approved recipe mappings for bake-unit scaling. Enable `BAKERY_SHOW_SANDBOX_PICKUPS=1` on the staging preview to inspect reconciled test orders on Today. Those orders remain outside production totals and alerts. Leave the current SiteGround checkout in place during this sync test.
+
+## Square reconciliation release
+
+Apply migrations `202612070004` through `202612070006` in staging after verifying the hosted schema. Set `BAKERY_PREVIEW_SUPABASE_ORIGIN` to the exact isolated Preview Supabase origin. Set `BAKERY_SQUARE_MERCHANT_ID` to the merchant of that environment and subscribe the exact signed webhook URL to payment, refund, order and available fulfillment updates. Enable `BAKERY_ENABLE_SQUARE_WORK_QUEUE=1` only after verifying the migration and the signed fixture flow.
+
+The webhook durably accepts a scoped receipt, then a worker fetches the current Square records. Duplicate events are harmless. Today shows last payment coverage, the webhook receipt timestamp and retryable exceptions. The worker checks linked scheduled pickups even when only the order changed, and an approved scheduler can POST to the authenticated worker every 15 minutes. Prefer the existing SiteGround Cron facility or an approved Supabase Cron configuration. Keep any worker token in the private SiteGround configuration or Supabase Vault. The endpoint requires a matching `BAKERY_WORKER_TOKEN`. Do not copy staging tokens or test subscriber data into Production.
+
+In staging, verify two independent worker runs and an empty-to-paid flow with the dashboard closed. Move a pickup in Square, cancel it, and separately issue a Sandbox refund with the pickup retained. Verify order-version replay, test-mode separation, and the live SiteGround slot ledger independently. A finished payment scan does not imply every queued case succeeded.
+
+### Run scheduled Square sync independently
+
+For the Square release, invoke `POST /api/bakery/square-worker` with no request body and the dedicated server-only bearer credential `BAKERY_SQUARE_RECONCILE_TOKEN`. It fetches current Square records and drains the Square queue independently of customer messages and subscriptions. A JSON request body to the same authenticated route is reserved for the scoped future-pickup backfill.
+
+Keep the scheduler credential in the scheduler's private secret storage. Verify a wrong credential returns 401 and an authorized request returns a numeric reconciliation count. Close the bakery dashboard, wait for two scheduled calls, and compare their timestamps with payment coverage in the workspace. Compare an exact order, fulfillment version, and refund status with Square. Test duplicate callbacks in Sandbox. Review any unresolved records before calling the live workflow accepted.
+
+For a production cutover, verify the approved hosting plan and capture the existing schema and backup first. Apply migrations 004–006 in order and verify bakery table RLS and service-only grants. Deploy the release before enabling the queue, then confirm Square’s exact merchant, application and location for that environment. Configure the signed webhook and private scheduled trigger. Roll back the trigger or subscription independently if necessary, and use the existing manual sync while resolving failures.

@@ -29,7 +29,7 @@ function manage(action: string, values: object) { return invoke("manage", worksp
 
 beforeAll(async () => {
   await db.exec(`
-    create role anon; create role authenticated; create role service_role;
+    create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create table public.workspaces(id uuid primary key);
     create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users);
@@ -39,6 +39,11 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070001_bakery_orders.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070002_square_pickup_import.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070003_square_pickup_recipe_mapping.sql", import.meta.url), "utf8"));
+  const privacy = await readFile(new URL("../supabase/migrations/202612070004_bakery_private_rls.sql", import.meta.url), "utf8");
+  await db.exec(privacy);
+  await db.exec(privacy);
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070005_square_work_queue.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070006_square_fulfillment_projection.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -49,6 +54,12 @@ beforeAll(async () => {
 afterAll(() => db.close());
 
 it("keeps the ledger and worker functions out of anonymous and signed-in client roles", async () => {
+  const protection = await db.query<{ protected: number; total: number }>(`
+    select count(*) filter (where c.relrowsecurity)::int as protected, count(*)::int as total
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'bakery' and c.relkind = 'r'
+  `);
+  expect(protection.rows[0]).toEqual({ protected: 14, total: 14 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -180,4 +191,67 @@ it("lets authenticated kitchen members map a paid Square line to approved recipe
   await invoke("import_square_pickup", workspace, id, order, payment, null);
   const snapshot = await invoke<{ orders: { id: string; items: unknown[] }[] }>("snapshot", workspace);
   expect(snapshot.orders.find((entry) => entry.id === id)?.items).toMatchObject([{ mapping }]);
+});
+
+it("deduplicates accepted events and keeps a newer Square update through stale lease recovery", async () => {
+  const mode = "sandbox";
+  const order = "square-queue-order";
+  const tag = "square-queue-event";
+  const claim = () => invoke<{ reference: string; kind: string; lease: string } | null>("claim_square_work", workspace, mode);
+  await expect(invoke("queue_square_work", workspace, mode, "order", order, tag, false)).resolves.toBe("queued");
+  await expect(invoke("queue_square_work", workspace, mode, "order", order, tag, false)).resolves.toBe("replayed");
+  await expect(invoke("claim_square_work", workspace, "production")).resolves.toBeNull();
+  const first = await claim();
+  expect(first).toMatchObject({ reference: order, kind: "order" });
+  await expect(claim()).resolves.toBeNull();
+  await invoke("queue_square_work", workspace, mode, "order", order, tag + "-new", false);
+  await db.query("update bakery.square_work set lease_until=now()-interval '1 second' where reference=$1", [order]);
+  const replacement = await claim();
+  expect(replacement?.lease).not.toBe(first?.lease);
+  const finish = (lease: string, outcome: string, reason: string | null) =>
+    invoke("finish_square_work", workspace, mode, "order", order, lease, outcome, reason);
+  await expect(finish(first!.lease, "done", null)).resolves.toBe(false);
+  await expect(finish(replacement!.lease, "retry", "provider_unavailable")).resolves.toBe(true);
+  await expect(claim()).resolves.toBeNull();
+  await invoke("queue_square_work", workspace, mode, "order", order, tag + "-after-retry", false);
+  const last = await claim();
+  await invoke("queue_square_work", workspace, mode, "order", order, tag + "-during-lease", false);
+  await expect(finish(last!.lease, "done", null)).resolves.toBe(true);
+  const pending = await claim();
+  expect(pending?.lease).not.toBe(last?.lease);
+  await expect(finish(pending!.lease, "done", null)).resolves.toBe(true);
+  await expect(claim()).resolves.toBeNull();
+});
+
+it("applies reschedules and exact cancellations in version order while preserving paid totals and line history", async () => {
+  const id = randomUUID();
+  const order = {
+    squareOrderId: "verified-square-fulfillment", buyer: "Fixture Pickup", email: null, pickup, amount: 1000, test: false,
+    items: [{ id: "square-line", label: "Sourdough", quantity: 1, mapping: null }],
+  };
+  const paid = { id: "verified-square-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" };
+  const first = {
+    uid: "verified-fulfillment", state: "RESERVED", version: 1, pickup,
+    updatedAt: "2090-12-07T21:00:00Z", lines: { "square-line": ["Sourdough", 1] },
+  };
+  const apply = (projection: typeof first, payment = paid) =>
+    invoke("sync_square_pickup", workspace, id, order, payment, null, projection);
+  await expect(apply(first)).resolves.toBe("applied");
+  const move = { ...first, version: 3, pickup: pickup2, updatedAt: "2090-12-07T22:00:00Z" };
+  await expect(apply(move)).resolves.toBe("applied");
+  await apply({ ...first, version: 2, state: "CANCELED" });
+  const conflict = { ...move, version: 4, lines: { "square-line": ["Different product", 1] } };
+  await expect(apply(conflict)).resolves.toBe("order_conflict");
+  await expect(apply({ ...move, version: 5, state: "CANCELED", pickup })).resolves.toBe("order_conflict");
+
+  const read = async () => (await db.query(
+    "select status,total,refund,cancelled_at,items,square_order_version,pickup_at from bakery.orders where id=$1", [id],
+  )).rows[0];
+  expect(await read()).toMatchObject({ status: "paid", total: 1000, refund: 0, cancelled_at: null, square_order_version: 3,
+    items: order.items, pickup_at: new Date(pickup2) });
+  const refunded = { ...paid, refund: 1000, updatedAt: "2090-12-07T23:00:00Z" };
+  await apply({ ...move, version: 6 }, refunded);
+  expect(await read()).toMatchObject({ status: "refunded", cancelled_at: null });
+  await expect(apply({ ...move, version: 7, state: "CANCELED" }, refunded)).resolves.toBe("applied");
+  expect(await read()).toMatchObject({ status: "refunded", cancelled_at: new Date(move.updatedAt), square_order_version: 7 });
 });

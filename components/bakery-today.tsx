@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup } from "@/lib/bakery-orders";
+import { closedAvailability, pickupLabel, productionPlan, remaining, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
 import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; squareSync?: SquareSyncStatus | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -92,7 +92,10 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
             const variant = window?.variants.find((item) => item.id === action.variantId);
             setNotice(`${variant?.label ?? "Item"} ${action.soldOut ? "marked sold out" : "reopened"} for ${window?.label ?? "this window"}.${verified}`);
           } else setNotice(`${window?.label ?? "Ordering window"} saved.${verified}`);
-        } else setNotice(action.action === "sync_square_pickups" ? "Square orders synced." : "Saved.");
+        } else if (action.action === "retry_square_record") setNotice("Retry requested. Check Square sync issues for the result.");
+        else if (action.action === "sync_square_pickups") setNotice(next.squareSync?.issues.length
+          ? "Square sync finished. Some records still need review." : "Square orders checked.");
+        else setNotice("Saved.");
       }
       return true;
     } catch (error) { setFailure(message(error)); return false; }
@@ -102,15 +105,17 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
   if (!enabled) return null;
   return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
     <div className="heading"><h2 id="bakery-today-title">Bakery orders</h2>
+      <div className="actions">
       {client && <Button tone="secondary" disabled={busy} onClick={() => {
         if (result?.canSyncSquare) void save({ action: "sync_square_pickups" });
         else void refresh();
-      }}>{result?.canSyncSquare ? "Sync Square orders" : "Refresh orders"}</Button>}
+      }}>{result?.canSyncSquare ? "Sync Square orders" : "Refresh orders"}</Button>}</div>
     </div>
     {demo && <p className="notice">Practice orders only.</p>}
     {failure && <p role="alert" className="notice error">{failure}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!result && !failure && <p role="status">Checking paid orders…</p>}
+    {result?.squareSync && <SquareSync status={result.squareSync} busy={busy} save={save} />}
     {result?.sandboxPickups && <section className="panel stack">
       <div className="line"><h3>Square Sandbox pickups</h3>
         <Button tone="secondary" disabled={busy} onClick={() => void save({ action: "sync_sandbox_pickups" })}>Sync Sandbox pickups</Button>
@@ -172,6 +177,34 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake 
       {client && <BakeryAlerts client={client} />}
       {!demo && <BakeryControls windows={result.data.windows} availability={result.availability} save={save} busy={busy} library={library} />}
     </>}
+  </section>;
+}
+
+function SquareSync({ status, save, busy }: {
+  status: SquareSyncStatus; busy: boolean; save: (action: DashboardAction) => Promise<boolean>;
+}) {
+  const stale = !status.checkedThrough || Date.now() - Date.parse(status.checkedThrough) > 20 * 60_000;
+  const reasons: Record<string, string> = {
+    unlinked: "Payment could not be matched to a pickup",
+    provider_unavailable: "Square or the bakery database was unavailable",
+    invalid_provider_record: "Square returned a record the bakery could not verify",
+    order_conflict: "Square order changes need review",
+  };
+  return <section className="panel stack" aria-labelledby="square-sync-heading">
+    <h3 id="square-sync-heading">Square sync</h3>
+    {stale && <p className="notice warning">Saved orders may be out of date.</p>}
+    <p>{status.checkedThrough ? `Payments checked through ${pickupLabel(status.checkedThrough)}` : "First payment check pending"}
+      {status.pending > 0 && ` · ${status.pending} awaiting reconciliation`}</p>
+    <details>
+      <summary>{status.issues.length ? `Sync issues (${status.issues.length})` : "Connection details"}</summary>
+      <p>{status.lastWebhookAt ? `Last Square event received ${pickupLabel(status.lastWebhookAt)}` : "No Square events received yet."}</p>
+      {status.issues.length > 0 && <ul>{status.issues.map((issue) => <li key={issue.kind + issue.reference}>
+        <p>{reasons[issue.reason] ?? "Square record needs review"} · {issue.kind} {issue.reference}
+          {issue.needsReview ? " · Needs review" : " · Retry pending"}</p>
+        <Button tone="secondary" disabled={busy} onClick={() =>
+          void save({ action: "retry_square_record", kind: issue.kind, reference: issue.reference })}>Retry this record</Button>
+      </li>)}</ul>}
+    </details>
   </section>;
 }
 

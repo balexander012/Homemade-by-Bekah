@@ -4,7 +4,7 @@ import { canBake, easternDate, scale, zone, type Library } from "./domain";
 
 const label = z.string().trim().min(1).max(100);
 export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
-const pickupLineId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
+export const pickupLineId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().min(0).max(10000);
 const versionPart = z.object({ versionId: z.uuid(), units: count.min(1) });
@@ -14,6 +14,7 @@ const windowIdentity = { windowId: z.uuid(), revision: count };
 const times = { label, opensAt: timestamp, closesAt: timestamp };
 export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sync_sandbox_pickups") }),
+  z.object({ action: z.literal("retry_square_record"), kind: z.enum(["payment", "order"]), reference: pickupLineId }),
   z.object({ action: z.literal("sync_square_pickups"), automatic: z.boolean().optional() }),
   z.object({ action: z.literal("create_window"), ...times }),
   z.object({ action: z.literal("edit_window"), ...windowIdentity, ...times }),
@@ -54,6 +55,12 @@ export type OrderingWindow = {
 };
 export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status">;
 export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
+export type SquareSyncStatus = {
+  checkedThrough: string | null;
+  lastWebhookAt: string | null;
+  pending: number;
+  issues: { kind: "payment" | "order"; reference: string; reason: string; updatedAt: string; needsReview: boolean }[];
+};
 export type PublicAvailability = { open: boolean; id?: string; label?: string; revision?: number; opensAt?: string; closesAt?: string;
   slots: string[]; variants: { id: string; label: string; price: number; available: boolean }[] };
 export const closedAvailability: PublicAvailability = { open: false, variants: [], slots: [] };
