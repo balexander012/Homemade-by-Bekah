@@ -125,7 +125,9 @@ export function designStock(day: string): InventorySnapshot {
       last_counted_at: null, last_movement_at: null, legacy_key: stockKey(row.name, unit),
       last_purchase: { quantity: row.pack, costCents: row.cents, at: day + "T12:00:00Z" } };
   });
-  return { items, conversions: [], legacy: [], demand: designDashboard(day, false).data };
+  const conversions = items.map(({ id: item_id, name, base_unit: unit }) =>
+    ({ item_id, name: name.toLowerCase(), unit, base_per_unit: 1 }));
+  return { items, conversions, legacy: [], demand: designDashboard(day, false).data };
 }
 
 
