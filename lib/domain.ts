@@ -23,7 +23,7 @@ export const modes = ["Sequential", "Smart Baking", "Side-by-Side"] as const;
 
 export const ingredientSchema = z.object({
   id: uuid, name: short, quantity: amount.nullable(), unit: z.string().max(60),
-  preparation: z.string().max(200), gramsPerUnit: amount.optional(),
+  preparation: z.string().max(200), gramsPerUnit: amount.optional(), component: z.string().trim().max(200).optional(),
 });
 export const stepSchema = z.object({
   id: uuid, instruction: short.or(z.string().trim().min(1).max(3000)), ingredients: z.array(uuid).max(100),
@@ -33,6 +33,9 @@ export const stepSchema = z.object({
 export const recipeSchema = z.object({
   name: short, category: short, description: notes, source: notes, tags: z.array(short).max(30),
   yieldLow: amount.nullable(), yieldHigh: amount.optional(), yieldUnit: short,
+  panDiameterInches: amount.optional(),
+  doughYield: z.object({ batchGrams: amount, portionGrams: amount })
+    .refine(({ batchGrams, portionGrams }) => batchGrams >= portionGrams, "The batch must weigh at least as much as one portion.").optional(),
   status: z.enum(recipeStatuses), ingredients: z.array(ingredientSchema).max(100), steps: z.array(stepSchema).max(100),
   equipment: z.array(short).max(30), prep: z.array(z.object({ title: short, daysBefore: z.number().int().min(0).max(30) })).max(30),
   storage: notes, freezer: notes, notes, changeReason: notes, exceptions: z.array(short).max(50), shots: z.array(short).max(25),
@@ -50,7 +53,10 @@ export const recipeSchema = z.object({
   }
 });
 
-export const selectionSchema = z.object({ versionId: uuid, target: amount.nullable() });
+export const selectionSchema = z.object({
+  versionId: uuid, target: amount.nullable(), frostingTarget: amount.optional(),
+  cakePans: z.object({ count: z.number().int().min(1).max(100000), diameterInches: amount.optional() }).optional(),
+});
 export const eventSchema = z.object({
   title: short, date, start: z.iso.time({ precision: -1 }).optional(), end: z.iso.time({ precision: -1 }).optional(),
   category: z.enum(eventCategories), status: z.enum(["Draft", "Scheduled", "Cancelled", "Completed"]),
@@ -109,6 +115,27 @@ export type Library = { versions: Version[]; favorites: string[]; approvals: Rec
 export type Selection = z.infer<typeof selectionSchema>;
 export type Session = Doc<"session">;
 
+export function recipeIngredientsWithComponents(recipe: Pick<Recipe, "ingredients" | "tags">): Ingredient[] {
+  return recipe.ingredients.map((ingredient) => recipeIngredientWithComponent(recipe, ingredient));
+}
+
+function recipeIngredientWithComponent(recipe: Pick<Recipe, "tags">, ingredient: Ingredient): Ingredient {
+  if (ingredient.component !== undefined || !ingredient.preparation || !recipe.tags?.includes("December 7 library expansion")) return ingredient;
+  const [component, ...notes] = ingredient.preparation.split(" · ");
+  return { ...ingredient, component, preparation: notes.join(" · ") };
+}
+
+export function recipeIngredientGroups(recipe: Pick<Recipe, "ingredients" | "tags">) {
+  const groups = new Map<string, Ingredient[]>();
+  for (const ingredient of recipeIngredientsWithComponents(recipe)) {
+    const name = ingredient.component ?? "";
+    const current = groups.get(name);
+    if (current) current.push(ingredient);
+    else groups.set(name, [ingredient]);
+  }
+  return [...groups].map(([name, ingredients]) => ({ name, ingredients }));
+}
+
 export function easternDate(value = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(value);
@@ -147,23 +174,37 @@ export function activeVersions(library: Library) {
     library.versions.find((item) => item.id === library.approvals[version.recipe_id]) ?? version);
 }
 
-export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | "yieldHigh">, target: number | null) {
+export function measuredDoughTarget(doughYield: Recipe["doughYield"], target: number) {
+  return doughYield ? new Decimal(doughYield.portionGrams).mul(target) : null;
+}
+
+export function scaleBakeIngredient(ingredient: Ingredient, recipe: Recipe, selection: Pick<Selection, "target" | "frostingTarget">) {
+  const { component } = recipeIngredientWithComponent(recipe, ingredient);
+  const target = component && /\b(frosting|buttercream)\b/i.test(component)
+    ? selection.frostingTarget ?? selection.target : selection.target;
+  return scale(ingredient, recipe, target);
+}
+
+export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | "yieldHigh" | "doughYield">, target: number | null) {
   const { quantity, unit, gramsPerUnit } = ingredient;
-  if (quantity === null || !recipe.yieldLow) return { amount: null, upper: null, unit, warning: "Check the original measurement." };
-  const maxYield = recipe.yieldHigh ?? recipe.yieldLow;
-  const numerator = new Decimal(quantity).mul(target ?? 1);
-  const raw = numerator.div(target === null ? 1 : recipe.yieldLow);
-  const rawLower = numerator.div(target === null ? 1 : maxYield);
+  if (quantity === null || (target !== null && !recipe.yieldLow)) return { amount: null, upper: null, unit, warning: "Check the original measurement." };
+  const doughTarget = target === null ? null : measuredDoughTarget(recipe.doughYield, target);
+  const minBatch = doughTarget && recipe.doughYield ? recipe.doughYield.batchGrams : recipe.yieldLow ?? 1;
+  const maxBatch = doughTarget ? minBatch : recipe.yieldHigh ?? minBatch;
+  const requested = doughTarget ?? new Decimal(target ?? 1);
+  const numerator = requested.mul(quantity);
+  const raw = numerator.div(target === null ? 1 : minBatch);
+  const rawLower = numerator.div(target === null ? 1 : maxBatch);
   const warnings: string[] = [];
-  if (target !== null && (target !== recipe.yieldLow || target !== maxYield)) {
+  if (target !== null && (!requested.eq(minBatch) || !requested.eq(maxBatch))) {
     if (/\beggs?\b/i.test(ingredient.name) && (!raw.isInteger() || !rawLower.isInteger()) && !gramsPerUnit && !/^(g|grams?)$/i.test(unit)) warnings.push("Beat the egg and measure the indicated fraction. A verified weight is unavailable.");
     if (/yeast|baking powder|baking soda|salt/i.test(ingredient.name)) warnings.push("Review this scale-sensitive ingredient.");
-    if (maxYield !== recipe.yieldLow) warnings.push("Original yield is a range. Confirm the baseline before measuring.");
+    if (maxBatch !== minBatch) warnings.push("Original yield is a range. Confirm the baseline before measuring.");
   }
   const converted = numerator.mul(gramsPerUnit ?? 1);
   return {
-    amount: converted.div(target === null ? 1 : maxYield),
-    upper: converted.div(target === null ? 1 : recipe.yieldLow),
+    amount: converted.div(target === null ? 1 : maxBatch),
+    upper: converted.div(target === null ? 1 : minBatch),
     unit: gramsPerUnit ? "g" : unit,
     warning: warnings.join(" "),
   };
@@ -209,8 +250,8 @@ export function sharedIngredients(selections: Selection[], versions: Version[]) 
   for (const selection of selections) {
     const version = versions.find((item) => item.id === selection.versionId);
     if (!version) continue;
-    for (const ingredient of version.document.ingredients) {
-      const measurement = scale(ingredient, version.document, selection.target);
+    for (const ingredient of recipeIngredientsWithComponents(version.document)) {
+      const measurement = scaleBakeIngredient(ingredient, version.document, selection);
       const key = JSON.stringify([ingredient.name.trim().toLowerCase(), ingredient.preparation.trim().toLowerCase(), measurement.unit.trim().toLowerCase()]);
       const row = result.get(key) ?? { name: ingredient.name, preparation: ingredient.preparation, allocations: [] };
       row.allocations.push({ recipe: version.document.name, measurement });
