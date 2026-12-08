@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "kind": "lookup",
+  "importId": "24c33ba2-b51f-5e02-b0e7-b62858c3e6b9",
+  "recipeKey": "traditional-mm-cookies",
+  "name": "M&M Cookies",
+  "aliases": [
+    "Traditional M&M Cookies",
+    "Regular M&M Cookies"
+  ]
+}
