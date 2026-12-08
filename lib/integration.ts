@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { purchaseInput } from "./notebook-costs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { activeVersions, addDays, canBake, date, easternDate, eventSchema, feedbackSchema, ideaSchema, modes, recipeSchema, selectionSchema, taskSchema, uuid } from "./domain";
 import { plannedBakes, planTasks, upcoming } from "./plan";
@@ -38,13 +39,15 @@ export async function authenticate(request: Request, oauth: boolean) {
   return { client, userId: claims.sub, workspaces: workspaces.data as { id: string; name: string }[], writable: !oauth || claims.baking_write === true };
 }
 
-type Context = { client: SupabaseClient; workspaces: { id: string; name: string }[]; writable: boolean };
+type Context = { client: SupabaseClient; userId?: string; workspaces: { id: string; name: string }[]; writable: boolean };
 const span = { workspace: uuid.optional(), from: date.optional(), days: z.number().int().min(1).max(31).optional() };
 const workspace = { workspace: uuid.optional() };
 const revision = { id: uuid, revision: z.number().int().nonnegative() };
 const entityId = { id: uuid };
 const createVersion = { id: uuid, recipeId: uuid, recipe: recipeSchema };
 export const operations = {
+  log_purchase: { description: "Log what Bekah paid for an ingredient or packaging. Always call once with confirm false, read the preview back to her, and only call again with confirm true and the exact preview_token after she says yes. Ask if the unit or item is unclear. Never guess a price.", input: purchaseInput.extend(workspace), write: true },
+  get_costs: { description: "Read current and next batch ingredient, packaging, and product costs, with missing costs called out.", input: z.object(workspace), write: false },
   list_recipes: { description: "List preferred recipe versions and their readiness.", input: z.object({ ...workspace, query: z.string().max(200).optional() }), write: false },
   get_recipe: { description: "Read a specific recipe version, including verified measurements and instructions.", input: z.object({ ...workspace, ...entityId }), write: false },
   get_recipe_versions: { description: "Read revision history using the recipe ID, excluding unrelated recipes.", input: z.object({ ...workspace, ...entityId }), write: false },
@@ -75,6 +78,12 @@ export async function invoke<K extends Operation>(context: Context, name: K, raw
   const input = tool.input.parse(raw) as z.output<(typeof operations)[K]["input"]>;
   const chosen = input.workspace ?? (context.workspaces.length === 1 ? context.workspaces[0].id : undefined);
   if (!chosen || !context.workspaces.some((item) => item.id === chosen)) throw new IntegrationError("Select an authorized workspace.", 403);
+  if (name === "log_purchase" || name === "get_costs") {
+    if (!context.userId) throw new IntegrationError("Valid authorization is required.", 401);
+    const { logNotebookPurchase, getNotebookCosts } = await import("./notebook-costs-server");
+    const actor = { client: context.client, workspace: chosen, actor: context.userId };
+    return name === "log_purchase" ? logNotebookPurchase(actor, input, "chatgpt") : getNotebookCosts(actor);
+  }
   return run(context.client, chosen, name, input);
 }
 

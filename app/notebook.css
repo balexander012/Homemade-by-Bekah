@@ -302,3 +302,8 @@
   .nb-week-graph .nb-chart-plot { height: 64px; }
 }
 @media (prefers-reduced-motion: reduce) { .nb-donut-plot circle, .nb-bar-track i { animation: none; } }
+
+.nb-purchase-sheet { margin: auto; border: 1px solid var(--border); color: var(--text-primary); }
+.nb-purchase-sheet::backdrop { background: color-mix(in srgb,var(--dark-bg) 40%,transparent); }
+.nb-purchase-sheet fieldset { padding: 0; border: 0; min-width: 0; }
+@media (width < 700px) { .nb-purchase-sheet { inset: auto 0 0; margin: auto 0 0; max-width: 100%; } }

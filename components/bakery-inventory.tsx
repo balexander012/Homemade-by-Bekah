@@ -9,7 +9,8 @@ import { forecastInventory, type InventoryItem, type InventorySnapshot, type Sho
 import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
 import { designStock, kitchenPreview } from "@/lib/design-preview";
-import { Chip, PageHeader, PageSkeleton, Pill, StatusDot } from "./notebook/primitives";
+import { PurchaseForm, type PurchaseDefaults } from "./notebook/purchase-form";
+import { Checkbox, Chip, PageHeader, PageSkeleton, Pill, StatusDot } from "./notebook/primitives";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -32,6 +33,7 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   const [through, setThrough] = useState("");
   const [section, setSection] = useState(initialSection);
   const [stockFilter, setStockFilter] = useState("All");
+  const [receipt, setReceipt] = useState<PurchaseDefaults>();
   const [counting, setCounting] = useState<number | null>(null);
   const [stockQuery, setStockQuery] = useState("");
   const [legacyKey, setLegacyKey] = useState("");
@@ -107,13 +109,25 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   }
 
   const shoppingList = ledger?.shopping && <ShoppingList rows={ledger.shopping} items={ledger.items} busy={busy} save={save}
+    record={client ? (row, item) => {
+      const count = row.quantity ?? undefined;
+      const price = count && item.last_purchase?.costCents != null && item.last_purchase.quantity > 0
+        ? new Decimal(item.last_purchase.costCents).mul(count).div(item.last_purchase.quantity).div(100).toDecimalPlaces(2).toNumber() : undefined;
+      setReceipt({ item: item.name, quantity: count, unit: item.base_unit, store: row.store ?? undefined, total: price, shoppingId: row.id });
+    } : undefined}
     copied={(result) => result ? setNotice("Shopping list copied.") : setFailure("The shopping list could not be copied.")} />;
+  const plannedPurchases = ledger?.shopping?.filter((row) => row.state === "planned").length;
   const shoppingInProgress = ledger?.shopping?.some((row) => row.state === "planned" || row.state === "purchased");
 
   return <section className={`stack ${styles.operationalPage}`} aria-labelledby="bakery-inventory-title">
     <PageHeader title={<span id="bakery-inventory-title">{section === "shopping" ? "Shopping" : "Inventory"}</span>}
       eyebrow={section === "shopping" ? forecast?.shopping[0] && "Shop by " + dateLabel(forecast.shopping[0].day, { weekday: "long" }) : "Ingredients and packaging"}
-      action={section === "stock" && ledger?.items.length ? <Pill disabled={!client || busy} onClick={() => setCounting(0)}>Count stock</Pill> : undefined} />
+      action={section === "shopping" ? <Pill disabled={!client || busy} onClick={() => setReceipt({})}>Record purchase</Pill>
+        : ledger?.items.length ? <Pill disabled={!client || busy} onClick={() => setCounting(0)}>Count stock</Pill> : undefined} />
+    {receipt && <PurchaseForm client={client} workspace={workspace} choices={[...new Set(ledger?.items.map(({ name }) => name) ?? [])]}
+      defaults={receipt} close={() => setReceipt(undefined)} saved={(notice) => {
+        setReceipt(undefined); setNotice(notice); void load();
+      }} /> }
     {failure && <p className="notice error" role="alert">{failure}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {(client || preview) && <div className="actions" aria-label="Inventory and shopping">
@@ -125,6 +139,7 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
     {!client && !preview && <p>Sign in to manage ingredient and supply counts.</p>}
     {busy && !ledger && <PageSkeleton label="Loading stock and orders" />}
     {ledger && section === "shopping" && <>
+      {plannedPurchases !== undefined && <p className="muted">{plannedPurchases} to buy{shoppingEstimates.length ? " · about " + usd.format(shoppingTotal / 100) : ""}</p>}
       {shoppingInProgress && shoppingList}
       <section className="stack">
         <h2>Grocery needs</h2>
@@ -312,7 +327,8 @@ function InventoryRow({ item, busy, save, needed, low }: {
   </details>;
 }
 
-function ShoppingList({ rows, items, busy, save, copied }: {
+function ShoppingList({ rows, items, busy, save, copied, record }: {
+  record?: (row: ShoppingItem, item: InventoryItem) => void;
   rows: ShoppingItem[]; items: InventoryItem[]; busy: boolean;
   save: (data: object, existingId?: string) => Promise<boolean>; copied: (success: boolean) => void;
 }) {
@@ -335,6 +351,8 @@ function ShoppingList({ rows, items, busy, save, copied }: {
         const stock = items.find((item) => item.id === row.item_id);
         return <article className={`stack compact ${styles.listLine}`} key={row.id}>
           <div className="line">
+            {record && stock && <Checkbox label={`Add ${row.label} to inventory`} checked={row.state === "received"} disabled={busy || row.state === "received"}
+              onChange={() => record(row,stock)} />}
             <div className="stack compact"><strong>{row.label}</strong><small className="muted">
               {row.state === "planned" ? "To buy" : row.state === "purchased" && stock ? "Purchased · awaiting receipt" : row.state === "purchased" ? "Purchased" : "Received"}
               {row.quantity != null && stock && ` · ${amountLabel(row.quantity, stock.base_unit)}`}
