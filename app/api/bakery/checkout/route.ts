@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { checkoutAction } from "@/lib/bakery-orders";
 import { authorizeServer, bakeryFailure, bakeryRpc, boundedBody, privateHeaders } from "@/lib/bakery-server";
 import { beginSquareCheckout, reconcilePayment, structuredSquareEnvironment } from "@/lib/bakery-square";
@@ -7,11 +8,11 @@ export async function POST(request: Request) {
   try {
     authorizeServer(request, process.env.BAKERY_CHECKOUT_SERVER_TOKEN);
     const checkout = checkoutAction.parse(JSON.parse(await boundedBody(request)));
-    if ((checkout.action === "reserve" || checkout.action === "begin" || checkout.action === "begin_square") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
+    if ((checkout.action === "reserve" || checkout.action === "begin" || checkout.action === "begin_square") && !bakeryFeatureEnabled("ORDER_WINDOWS"))
       throw new IntegrationError("The live ordering controls are disabled.", 503);
-    const structured = process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1";
+    const structured = bakeryFeatureEnabled("STRUCTURED_CHECKOUT");
     if ((checkout.action === "catalog" || checkout.action === "begin_square" || checkout.action === "reserve" && checkout.selections) &&
-      (!structured || process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1"))
+      (!structured || !bakeryFeatureEnabled("ORDER_WINDOWS")))
       throw new IntegrationError("Structured checkout is unavailable.", 503);
     let result: unknown;
     switch (checkout.action) {

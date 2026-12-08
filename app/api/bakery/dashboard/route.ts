@@ -1,4 +1,4 @@
-import { bakeryDeploymentEnv } from "@/lib/deployment-config";
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { smsSendEnabled } from "@/lib/bakery-sms";
 import { z } from "zod";
 import { IntegrationError } from "@/lib/integration";
@@ -15,7 +15,7 @@ function sandboxEnabled() {
 }
 
 function productionSyncEnabled() {
-  return bakeryDeploymentEnv() === "production" && process.env.BAKERY_ENABLE_SQUARE_SYNC === "1" &&
+  return bakeryDeploymentEnv() === "production" && bakeryFeatureEnabled("SQUARE_SYNC") &&
     process.env.BAKERY_SQUARE_MODE === "production";
 }
 
@@ -29,19 +29,19 @@ function syncEnvironment() {
 async function dashboard() {
   const environment = syncEnvironment();
   const packing = packingEnabled();
-  const production = process.env.BAKERY_ENABLE_PRODUCTION_BATCHES === "1";
-  const scheduleEmail = process.env.BAKERY_ENABLE_SCHEDULED_EMAILS === "1" && process.env.BAKERY_ENABLE_BROADCASTS === "1";
+  const production = bakeryFeatureEnabled("PRODUCTION_BATCHES");
+  const scheduleEmail = bakeryFeatureEnabled("SCHEDULED_EMAILS") && bakeryFeatureEnabled("BROADCASTS");
   const [data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail] = await Promise.all([
     production ? bakeryRpc<Dashboard>("bakery_production_dashboard", { p_show_packing: packing })
       : bakeryRpc<Dashboard>(packing ? "bakery_packing_dashboard" : "bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
     environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
-    process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1" ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
+    bakeryFeatureEnabled("STRUCTURED_CHECKOUT") ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
     scheduleEmail ? bakeryRpc<ScheduledWindowEmail[]>("bakery_scheduled_window_email") : null,
   ]);
   return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail, canScheduleSms: smsSendEnabled(),
     canRecordPacking: packing,
-    canReuseMappings: process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1",
+    canReuseMappings: bakeryFeatureEnabled("REUSABLE_RECIPE_MAPPINGS"),
     canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
 
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
       return await dashboard();
     }
     if (input.action === "schedule_window_email") {
-      if (process.env.BAKERY_ENABLE_SCHEDULED_EMAILS !== "1" || process.env.BAKERY_ENABLE_BROADCASTS !== "1")
+      if (!bakeryFeatureEnabled("SCHEDULED_EMAILS") || !bakeryFeatureEnabled("BROADCASTS"))
         throw new IntegrationError("Email scheduling is unavailable.", 503);
       if (!await bakeryRpc<boolean>("bakery_schedule_window_email", { p_actor: actor,
         p_window: input.windowId, p_kind: input.kind, p_when: input.at }))
@@ -91,13 +91,13 @@ export async function POST(request: Request) {
       return await dashboard();
     }
     if (input.action === "checkout_catalog") {
-      if (process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT !== "1") throw new IntegrationError("Catalog changes are disabled.", 409);
+      if (!bakeryFeatureEnabled("STRUCTURED_CHECKOUT")) throw new IntegrationError("Catalog changes are disabled.", 409);
       const { action, ...data } = input;
       await bakeryRpc("bakery_edit_checkout_variant", { p_actor: actor, p_data: data });
       return await dashboard();
     }
     if (input.action === "map_pickup_line") {
-      const reusable = input.reusable && process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1";
+      const reusable = input.reusable && bakeryFeatureEnabled("REUSABLE_RECIPE_MAPPINGS");
       if (input.reusable && !reusable) throw new IntegrationError("Reusable product mappings are unavailable.", 409);
       await bakeryRpc(reusable ? "bakery_map_pickup_line_reusable" : "bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
       return await dashboard();
@@ -114,9 +114,9 @@ export async function POST(request: Request) {
       return await dashboard();
     }
     const { action, ...data } = input;
-    if ((action === "open" || action === "notify") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
+    if ((action === "open" || action === "notify") && !bakeryFeatureEnabled("ORDER_WINDOWS"))
       throw new IntegrationError("Connect the storefront checkout before opening orders here.", 409);
-    if (action === "notify" && process.env.BAKERY_ENABLE_BROADCASTS !== "1")
+    if (action === "notify" && !bakeryFeatureEnabled("BROADCASTS"))
       throw new IntegrationError("Customer email is not set up. You can open orders without email.", 409);
     if ("opensAt" in data && Date.parse(data.opensAt) >= Date.parse(data.closesAt)) throw new z.ZodError([]);
     await bakeryRpc("bakery_manage", { p_actor: actor, p_action: action, p_data: data });

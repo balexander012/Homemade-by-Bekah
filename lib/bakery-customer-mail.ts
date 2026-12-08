@@ -1,4 +1,4 @@
-import { bakeryDeploymentEnv } from "./deployment-config";
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { escapeMailHtml, mailConfig, messageHtml, resend, ResendError } from "./bakery-mail";
@@ -44,7 +44,7 @@ export function customerMessage(
 }
 
 export async function runCustomerMail(deadline: number) {
-  if (process.env.BAKERY_ENABLE_CUSTOMER_EMAIL !== "1") return 0;
+  if (!bakeryFeatureEnabled("CUSTOMER_EMAIL")) return 0;
   const since = z.iso.datetime({ offset: true }).safeParse(process.env.BAKERY_CUSTOMER_EMAIL_NOT_BEFORE);
   const instructions = z.string().min(1).max(1000).safeParse(process.env.BAKERY_PICKUP_EMAIL_INSTRUCTIONS);
   const stage = bakeryDeploymentEnv() === "preview";
@@ -56,7 +56,7 @@ export async function runCustomerMail(deadline: number) {
   let accepted = 0;
   for (let count = 0; count < 12 && Date.now() + 10_000 < deadline; count++) {
     const job = await bakeryRpc<Claim | null>("bakery_claim_customer_mail", {
-      p_since: since.data, p_refunds: process.env.BAKERY_ENABLE_CUSTOMER_REFUND_EMAIL === "1",
+      p_since: since.data, p_refunds: bakeryFeatureEnabled("CUSTOMER_REFUND_EMAIL"),
     });
     if (!job) break;
     if ("skipped" in job) continue;

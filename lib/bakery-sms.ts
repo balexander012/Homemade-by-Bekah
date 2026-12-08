@@ -1,4 +1,4 @@
-import { bakeryDeploymentEnv } from "./deployment-config";
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { bakeryRpc, liveAvailability, sameSecret } from "./bakery-server";
@@ -15,8 +15,8 @@ const callback = z.url().refine((value) => {
   return url.protocol === "https:" && !url.username && !url.password && !url.port && !url.search && !url.hash;
 });
 const quietHour = z.coerce.number().int().min(0).max(23);
-export const smsSignupEnabled = () => process.env.BAKERY_ENABLE_SMS_SIGNUP === "1";
-export const smsSendEnabled = () => process.env.BAKERY_ENABLE_SMS_MARKETING === "1" &&
+export const smsSignupEnabled = () => bakeryFeatureEnabled("SMS_SIGNUP");
+export const smsSendEnabled = () => bakeryFeatureEnabled("SMS_MARKETING") &&
   process.env.BAKERY_SMS_SENDER_VERIFIED === "1" && bakeryDeploymentEnv() === "production";
 
 function webhookConfig() {

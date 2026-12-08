@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "./deployment-config";
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -20,21 +21,21 @@ export async function requireBakeryMember(request: Request) {
 }
 
 export function canManageCustomers(actor: string) {
-  return process.env.BAKERY_ENABLE_CUSTOMERS === "1" &&
+  return bakeryFeatureEnabled("CUSTOMERS") &&
     (process.env.BAKERY_CUSTOMER_MANAGER_IDS ?? "").split(",").some((value) => value.trim() === actor);
 }
 
 export function packingEnabled() {
-  return process.env.BAKERY_ENABLE_ORDER_PACKING === "1" && process.env.BAKERY_ENABLE_INVENTORY === "1";
+  return bakeryFeatureEnabled("ORDER_PACKING") && bakeryFeatureEnabled("INVENTORY");
 }
 
 export function canViewBakeryFinance(actor: string) {
-  return process.env.BAKERY_ENABLE_FINANCE_REPORT === "1" &&
+  return bakeryFeatureEnabled("FINANCE_REPORT") &&
     (process.env.BAKERY_FINANCE_OWNER_IDS ?? "").split(",").some((id) => id.trim() === actor);
 }
 
 export function canViewMaterialCosts(actor: string) {
-  return process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1" && canViewBakeryFinance(actor);
+  return bakeryFeatureEnabled("INVENTORY_COSTING") && canViewBakeryFinance(actor);
 }
 
 function serverClient() {
@@ -127,7 +128,7 @@ export async function boundedBody(request: Request, limit = 65536) {
 }
 
 export async function liveAvailability() {
-  if (process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1") return closedAvailability;
+  if (!bakeryFeatureEnabled("ORDER_WINDOWS")) return closedAvailability;
   return bakeryRpc<PublicAvailability>("bakery_availability");
 }
 

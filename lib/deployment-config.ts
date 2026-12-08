@@ -18,6 +18,12 @@ export function bakeryDeploymentEnv(env: Readonly<Record<string, string | undefi
   return env.VERCEL_ENV ?? env.BAKERY_DEPLOYMENT_ENV;
 }
 
+export function bakeryFeatureEnabled(feature: string, env: Readonly<Record<string, string | undefined>> = process.env) {
+  const individual = env[`BAKERY_ENABLE_${feature}`];
+  if (individual !== undefined) return individual === "1";
+  return env.BAKERY_ENABLED_FEATURES?.split(",").some((name) => name.trim() === feature) ?? false;
+}
+
 export function previewSupabaseAllowed(env: Readonly<Record<string, string | undefined>>) {
   if (bakeryDeploymentEnv(env) !== "preview") return true;
   const host = canonicalProjectHost(env.NEXT_PUBLIC_SUPABASE_URL);

@@ -1,16 +1,17 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { bakeryFailure, bakeryRpc, boundedBody, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { inventoryAction, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
 import type { Dashboard } from "@/lib/bakery-orders";
 import { IntegrationError } from "@/lib/integration";
 
 function enabled() {
-  if (process.env.BAKERY_ENABLE_INVENTORY !== "1") throw new IntegrationError("Ingredient and supply inventory is unavailable.", 503);
+  if (!bakeryFeatureEnabled("INVENTORY")) throw new IntegrationError("Ingredient and supply inventory is unavailable.", 503);
 }
 
 async function respond() {
-  const production = process.env.BAKERY_ENABLE_PRODUCTION_BATCHES === "1";
+  const production = bakeryFeatureEnabled("PRODUCTION_BATCHES");
   const packing = packingEnabled();
-  const shopping = process.env.BAKERY_ENABLE_SHOPPING_LIST === "1";
+  const shopping = bakeryFeatureEnabled("SHOPPING_LIST");
   if (!production && !packing) {
     const [inventory, demand, shoppingList] = await Promise.all([
       bakeryRpc<InventorySnapshot>("bakery_inventory_snapshot"),
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     const actor = await requireBakeryMember(request);
     const input = inventoryAction.parse(JSON.parse(await boundedBody(request, 8192)));
     if (input.action === "shopping_add" || input.action === "shopping_step") {
-      if (process.env.BAKERY_ENABLE_SHOPPING_LIST !== "1") throw new IntegrationError("Shopping list changes are unavailable.", 503);
+      if (!bakeryFeatureEnabled("SHOPPING_LIST")) throw new IntegrationError("Shopping list changes are unavailable.", 503);
       if (input.action === "shopping_add") {
         const { id, ...data } = input;
         await bakeryRpc("bakery_save_shopping_item", { p_actor: actor, p_id: id, p_data: data });

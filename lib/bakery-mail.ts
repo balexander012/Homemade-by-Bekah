@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "./deployment-config";
 import { z } from "zod";
 import { pickupLabel } from "./bakery-orders";
 import { bakeryRpc, liveAvailability } from "./bakery-server";
@@ -55,8 +56,8 @@ const step = (job: Job, expected: string, next: JobState, provider?: string) =>
   bakeryRpc<boolean>("bakery_job_step", { p_id: job.id, p_expected: expected, p_next: next, p_provider: provider ?? null });
 
 async function broadcast(job: Job) {
-  if (process.env.BAKERY_ENABLE_BROADCASTS !== "1" ||
-      job.send_after && process.env.BAKERY_ENABLE_SCHEDULED_EMAILS !== "1") return;
+  if (!bakeryFeatureEnabled("BROADCASTS") ||
+      job.send_after && !bakeryFeatureEnabled("SCHEDULED_EMAILS")) return;
   const closing = job.kind === "orders_closing";
   const heading = closing ? "Orders close soon" : "Orders are open";
   const { from, replyTo } = mailConfig();
@@ -108,7 +109,7 @@ async function broadcast(job: Job) {
 }
 
 async function paidAlert(job: Job) {
-  if (process.env.BAKERY_ENABLE_PAID_ALERTS !== "1" || process.env.BAKERY_ENABLE_MULTI_OWNER_ALERTS === "1") return;
+  if (!bakeryFeatureEnabled("PAID_ALERTS") || bakeryFeatureEnabled("MULTI_OWNER_ALERTS")) return;
   const recipient = process.env.BAKERY_ORDER_ALERT_EMAIL;
   const actor = z.uuid().safeParse(process.env.BAKERY_ORDER_ALERT_USER_ID);
   const url = appOrigin() + "/?order=" + job.reference;
@@ -143,8 +144,8 @@ async function paidAlert(job: Job) {
 
 export async function runMailJobs(deadline = Date.now() + 35000) {
   const jobs = await bakeryRpc<Job[]>("bakery_pending_jobs", {
-    p_paid: process.env.BAKERY_ENABLE_PAID_ALERTS === "1",
-    p_broadcast: process.env.BAKERY_ENABLE_BROADCASTS === "1",
+    p_paid: bakeryFeatureEnabled("PAID_ALERTS"),
+    p_broadcast: bakeryFeatureEnabled("BROADCASTS"),
   });
   let failed = false;
   for (const job of jobs) {

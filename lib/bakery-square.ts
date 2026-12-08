@@ -1,4 +1,4 @@
-import { bakeryDeploymentEnv } from "./deployment-config";
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { IntegrationError } from "./integration";
@@ -225,7 +225,7 @@ async function apply(
         location, environment: mode, application: binding.application_id },
       p_fulfillment: linked?.fulfillment ?? null, p_details: linked?.providerDetails ?? {},
     });
-    if (process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" && mode === "production" && payment.refund_ids?.length &&
+    if (bakeryFeatureEnabled("SQUARE_FINANCE") && mode === "production" && payment.refund_ids?.length &&
       result !== "unlinked" && result !== "order_conflict") await reconcileFinancialRefunds(payment, snapshot.reference);
     return result;
   }
@@ -242,7 +242,7 @@ async function apply(
   const result = await bakeryRpc<ReconciliationResult>("bakery_sync_square_pickup", {
     ...args, p_fulfillment: linked.fulfillment, p_details: linked.providerDetails,
   });
-  if (process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" && mode === "production" && payment.refund_ids?.length &&
+  if (bakeryFeatureEnabled("SQUARE_FINANCE") && mode === "production" && payment.refund_ids?.length &&
       result !== "unlinked" && result !== "order_conflict")
     await reconcileFinancialRefunds(payment, linked.id);
   return result;
@@ -434,7 +434,7 @@ export const squarePayoutScan = z.object({
 
 export async function scanSquarePayouts({ from, until, cursor }: z.infer<typeof squarePayoutScan>) {
   const { location, mode } = config();
-  if (process.env.BAKERY_ENABLE_PAYOUTS !== "1" || mode !== "production" || bakeryDeploymentEnv() !== "production")
+  if (!bakeryFeatureEnabled("PAYOUTS") || mode !== "production" || bakeryDeploymentEnv() !== "production")
     throw new IntegrationError("Settlement import is unavailable.", 503);
   const query = new URLSearchParams({ location_id: location, begin_time: from, end_time: until, limit: "3" });
   if (cursor) query.set("cursor", cursor);

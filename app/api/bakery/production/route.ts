@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { bakeryFailure, bakeryRpc, boundedBody, canViewMaterialCosts, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { productionAction, productionSupplies, type ProductionRequirement } from "@/lib/bakery-production";
 import { recipeSchema } from "@/lib/domain";
@@ -9,7 +10,7 @@ import { z } from "zod";
 const recipeBundle = z.object({ recipe: recipeSchema, versions: z.array(z.object({ id: z.uuid(), document: recipeSchema })) });
 
 function enabled() {
-  if (process.env.BAKERY_ENABLE_PRODUCTION_BATCHES !== "1") throw new IntegrationError("Production batches are unavailable.", 503);
+  if (!bakeryFeatureEnabled("PRODUCTION_BATCHES")) throw new IntegrationError("Production batches are unavailable.", 503);
 }
 async function respond(actor: string) {
   const requirements = await bakeryRpc<ProductionRequirement[]>(canViewMaterialCosts(actor)

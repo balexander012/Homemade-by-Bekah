@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { after } from "next/server";
 import { confirmMarketingConsent, durableConsent, requestMarketingConsent, runMarketingConsent } from "@/lib/bakery-marketing-consent";
 import { createHash, createHmac, randomBytes } from "node:crypto";
@@ -20,7 +21,7 @@ function kickConsentQueue() {
 }
 
 function signupEnabled() {
-  if (process.env.BAKERY_ENABLE_SUBSCRIPTIONS !== "1")
+  if (!bakeryFeatureEnabled("SUBSCRIPTIONS"))
     throw new IntegrationError("Order alerts are not accepting signups right now.", 503);
 }
 
@@ -31,7 +32,7 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   const parsed = formToken.safeParse(new URL(request.url).searchParams.get("token"));
-  if (!parsed.success || process.env.BAKERY_ENABLE_SUBSCRIPTIONS !== "1")
+  if (!parsed.success || !bakeryFeatureEnabled("SUBSCRIPTIONS"))
     return new Response(messageHtml("Link unavailable", "<p>Request a fresh link from the bakery website.</p>"), { headers: htmlHeaders, status: 400 });
   const body = `<form method="post" action="/api/bakery/subscribe"><input type="hidden" name="token" value="${parsed.data}"><button type="submit">Confirm my email subscription</button></form>`;
   return new Response(messageHtml("Confirm order alerts", body), { headers: htmlHeaders });

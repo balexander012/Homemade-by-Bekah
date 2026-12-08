@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleBakeryAutomation } from "../supabase/functions/bakery-automation/index";
 import * as directory from "../lib/bakery-server";
 import * as square from "../lib/bakery-square";
+import { bakeryFeatureEnabled } from "../lib/deployment-config";
 
 const projectUrl = "https://dhmlvkplcfnvqbelovjb.supabase.co";
 const functionUrl = projectUrl + "/functions/v1/bakery-automation/";
@@ -20,6 +21,15 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+
+it("fits server feature flags in one binding while preserving explicit overrides", () => {
+  const env = { BAKERY_ENABLED_FEATURES: " INVENTORY , ORDER_HISTORY,, ", BAKERY_ENABLE_ORDER_HISTORY: "0",
+    BAKERY_ENABLE_SHARED_PICKUPS: "1" };
+  expect(bakeryFeatureEnabled("INVENTORY", env)).toBe(true);
+  expect(bakeryFeatureEnabled("ORDER_HISTORY", env)).toBe(false);
+  expect(bakeryFeatureEnabled("SHARED_PICKUPS", env)).toBe(true);
+  expect(bakeryFeatureEnabled("INVENTORY_COSTING", env)).toBe(false);
 });
 
 it("refuses a preview targeting the production database before calling Square", async () => {
