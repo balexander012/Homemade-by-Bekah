@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "f505c14d-bded-5cbd-8508-e028acd280c0",
+  "recipeKey": "peppermint-chocolate-cookies",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 5."
+  ],
+  "issues": [
+    "Proposed seasonal formula. Confirm the portion, refrigeration time and finished yield."
+  ],
+  "recipe": {
+    "name": "Peppermint Chocolate Cookies",
+    "category": "Cookies",
+    "description": "Seasonal specialty cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 5.",
+    "tags": [
+      "Seasonal specialty cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "7713bb8b-0f15-50ed-aef8-ca9533965f77",
+        "name": "Unsalted butter",
+        "quantity": 224,
+        "unit": "g",
+        "preparation": "Adjusted master dough · Melted and cooled until lukewarm"
+      },
+      {
+        "id": "3c608412-430e-51e1-83ab-ef32c33045c1",
+        "name": "Brown sugar",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "69ef8675-f46a-5952-a10e-8eea3a7870d7",
+        "name": "Granulated cane sugar",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "8f593b95-d9e2-5706-9c6b-1afa2cd9d5de",
+        "name": "Eggs",
+        "quantity": 2,
+        "unit": "each",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "5b90a10b-cad4-5abb-af12-700901749638",
+        "name": "Vanilla extract",
+        "quantity": 4,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "b758b289-b34a-5d20-bf87-f77e7972ac42",
+        "name": "All-purpose flour",
+        "quantity": 300,
+        "unit": "g",
+        "preparation": "Adjusted master dough · 30 g less than the standard base"
+      },
+      {
+        "id": "164f63b6-f48f-59a0-a24b-b97346b4421e",
+        "name": "Baking soda",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "1c02252e-80ae-5507-bc46-65346cb0b95d",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "e23605bc-d077-5374-9d1f-95bdd28f0605",
+        "name": "Fine sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough · Proposed; historical batch used kosher salt"
+      },
+      {
+        "id": "78ecf994-a192-5bde-843b-22075ab41a28",
+        "name": "Unsweetened cocoa",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Mix-ins · Replaces 30 g flour"
+      },
+      {
+        "id": "a91b9848-c601-5035-8b49-c6b745eea444",
+        "name": "Dark chocolate chips",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      },
+      {
+        "id": "2398e14d-80e8-5446-8838-32cded405a4b",
+        "name": "Crushed peppermint candy",
+        "quantity": 50,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      },
+      {
+        "id": "5ad34672-2d7c-51db-8521-ba436f084804",
+        "name": "Crushed peppermint candy",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Topping"
+      }
+    ],
+    "steps": [
+      {
+        "id": "163cb9e5-ead1-5324-b2a1-669b7803c86b",
+        "instruction": "Melt 224 g unsalted butter and allow it to cool until lukewarm.",
+        "ingredients": [
+          "7713bb8b-0f15-50ed-aef8-ca9533965f77"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "8f2e40fa-91dd-5ea4-8154-5f0abe39ac77",
+        "instruction": "Mix with 200 g brown sugar and 150 g cane sugar.",
+        "ingredients": [
+          "7713bb8b-0f15-50ed-aef8-ca9533965f77",
+          "3c608412-430e-51e1-83ab-ef32c33045c1",
+          "69ef8675-f46a-5952-a10e-8eea3a7870d7"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "1a2b6d1e-bc61-50e7-95aa-ef74940461a8",
+        "instruction": "Mix in 2 eggs and 4 tsp vanilla. The measured batch used 3½ tsp.",
+        "ingredients": [
+          "8f593b95-d9e2-5706-9c6b-1afa2cd9d5de",
+          "5b90a10b-cad4-5abb-af12-700901749638"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "71a44f33-5fa6-5911-b1ff-21972aff9cf6",
+        "instruction": "Use 300 g flour in place of 330 g and add 30 g cocoa with 1 tsp baking soda, 1 tsp baking powder and 1 tsp fine sea salt.",
+        "ingredients": [
+          "b758b289-b34a-5d20-bf87-f77e7972ac42",
+          "78ecf994-a192-5bde-843b-22075ab41a28",
+          "164f63b6-f48f-59a0-a24b-b97346b4421e",
+          "1c02252e-80ae-5507-bc46-65346cb0b95d",
+          "e23605bc-d077-5374-9d1f-95bdd28f0605"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "0a19c4df-9481-5ae1-aa2c-20a4c677711e",
+        "instruction": "Fold in 200 g dark chocolate chips and about 50 g peppermint candy.",
+        "ingredients": [
+          "a91b9848-c601-5035-8b49-c6b745eea444",
+          "2398e14d-80e8-5446-8838-32cded405a4b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "16646b91-4614-52ce-b0a1-16f57a093340",
+        "instruction": "Portion and refrigerate.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "9e2690cc-faff-5546-8ea9-874774752a36",
+        "instruction": "Bake at 350°F for 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "d39874a4-38e6-52bf-9b94-5efb677e2049",
+        "instruction": "Sprinkle the remaining 30 g crushed peppermint candy over warm cookies.",
+        "ingredients": [
+          "5ad34672-2d7c-51db-8521-ba436f084804"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "4c3e172a-de0a-526d-bc85-fe6679a30aa2",
+        "instruction": "Cool completely.",
+        "ingredients": [],
+        "kind": "Cool"
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Seasonal specialty cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nIngredient standards for review · Check the candy ingredients and coloring. The formula has no required peppermint extract.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "cdde82f0-538e-517c-8331-dd9231588e15",
+  "recipeKey": "white-chocolate-chip-cookies",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "Confirm the proposed inclusion and finished yield. This is an internal recipe until a menu decision."
+  ],
+  "recipe": {
+    "name": "White Chocolate Chip Cookies",
+    "category": "Cookies",
+    "description": "Internal traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Internal traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "433ed7d7-8940-5a28-bcb0-3148bea613f7",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "0d74c528-3426-50a7-a246-1551686c9f8a",
+        "name": "White chocolate chips",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "8f4d518a-056c-5b56-abef-be7327269553",
+        "instruction": "Prepare one full master dough batch.",
+        "ingredients": [
+          "433ed7d7-8940-5a28-bcb0-3148bea613f7"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "b1242184-9942-598e-a7c0-3f9488089086",
+        "instruction": "Fold 240 g white chocolate chips into the full master batch.",
+        "ingredients": [
+          "0d74c528-3426-50a7-a246-1551686c9f8a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "7921e8af-db3b-5487-943e-e8ea380dee95",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "bdb5a1f7-50ae-5870-87d6-83400517ef25",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "6300344e-b1d9-5838-a84c-781cd88fedd7",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "c3d069d7-aaea-5278-832e-c03a6c4fd3e1",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nIngredient standards for review · Check the actual white chocolate ingredient label.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

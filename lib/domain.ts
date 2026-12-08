@@ -125,7 +125,7 @@ export function recipeIngredientsWithComponents(recipe: Pick<Recipe, "ingredient
 }
 
 function recipeIngredientWithComponent(recipe: Pick<Recipe, "tags">, ingredient: Ingredient): Ingredient {
-  if (ingredient.component !== undefined || !ingredient.preparation || !recipe.tags.includes("December 7 library expansion")) return ingredient;
+  if (ingredient.component !== undefined || !ingredient.preparation || !recipe.tags?.includes("December 7 library expansion")) return ingredient;
   const [component, ...notes] = ingredient.preparation.split(" · ");
   return { ...ingredient, component, preparation: notes.join(" · ") };
 }

@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "6430baba-cd49-5bbb-afeb-f6bd5776ae87",
+  "recipeKey": "master-cookie-base",
+  "aliases": [
+    "Universal Cookie Dough",
+    "Master Cookie Dough"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "Mini Cookie Base Recipe.md, December 5 bakery batch log."
+  ],
+  "issues": [
+    "The December 5 batch used 3½ tsp vanilla and 1½ tsp kosher salt, and weighed 1,006 g before mix-ins. The proposed base uses 4 tsp vanilla and 1 tsp fine sea salt. Keep the measured and theoretical yields separate.",
+    "Compare the recovered base weights against the historical record before approving a common base for the regular and mini sizes."
+  ],
+  "recipe": {
+    "name": "Master Cookie Base",
+    "category": "Cookies",
+    "description": "Shared dough recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Shared dough",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 1,
+    "yieldUnit": "batches",
+    "ingredients": [
+      {
+        "id": "d4905cc4-5d17-5725-b20d-9b8858d5aada",
+        "name": "Unsalted butter",
+        "quantity": 224,
+        "unit": "g",
+        "preparation": "Dough · Melted and cooled until lukewarm"
+      },
+      {
+        "id": "fdf25149-7504-5093-8cba-4f78f9dfe842",
+        "name": "Brown sugar",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "fa27087a-09ab-5f34-9b14-f74223f6f12e",
+        "name": "Granulated cane sugar",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "4e49b15b-4aff-5352-9deb-0675bd0ffba3",
+        "name": "Eggs",
+        "quantity": 2,
+        "unit": "each",
+        "preparation": "Dough"
+      },
+      {
+        "id": "2e2c1ce4-eaa6-54ba-ab11-7f169d3ebc1f",
+        "name": "Vanilla extract",
+        "quantity": 4,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "0641b5aa-949c-5001-b0c5-dfc6beee2ee9",
+        "name": "All-purpose flour",
+        "quantity": 330,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "fc7a3de2-3ffa-5d80-bda4-f37769164b94",
+        "name": "Baking soda",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "1cd82172-c020-55e5-aca3-510e66542339",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "ec458d67-3536-5823-9833-52f655e73196",
+        "name": "Fine sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Dough · Proposed; historical batch used kosher salt"
+      }
+    ],
+    "steps": [
+      {
+        "id": "7b2af1d7-f25a-5c05-967a-fc10a8045458",
+        "instruction": "Melt 224 g unsalted butter and allow it to cool until lukewarm.",
+        "ingredients": [
+          "d4905cc4-5d17-5725-b20d-9b8858d5aada"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "bb9cc17f-b5aa-586f-95a9-59411dd34503",
+        "instruction": "Mix with 200 g brown sugar and 150 g cane sugar.",
+        "ingredients": [
+          "d4905cc4-5d17-5725-b20d-9b8858d5aada",
+          "fdf25149-7504-5093-8cba-4f78f9dfe842",
+          "fa27087a-09ab-5f34-9b14-f74223f6f12e"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "5f220611-1bd4-5781-a95d-fd8739624042",
+        "instruction": "Mix in 2 eggs and 4 tsp vanilla. The measured batch used 3½ tsp.",
+        "ingredients": [
+          "4e49b15b-4aff-5352-9deb-0675bd0ffba3",
+          "2e2c1ce4-eaa6-54ba-ab11-7f169d3ebc1f"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "7e90ecf5-1574-5f08-ada8-d550bfac6c26",
+        "instruction": "Whisk 330 g all-purpose flour with 1 tsp baking soda, 1 tsp aluminum-free baking powder and 1 tsp fine sea salt.",
+        "ingredients": [
+          "0641b5aa-949c-5001-b0c5-dfc6beee2ee9",
+          "fc7a3de2-3ffa-5d80-bda4-f37769164b94",
+          "1cd82172-c020-55e5-aca3-510e66542339",
+          "ec458d67-3536-5823-9833-52f655e73196"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "0f0d3156-3056-540f-a3eb-93a3d8e0924e",
+        "instruction": "Gradually incorporate the dry ingredients and stop mixing once no dry flour remains.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "1f4c8bde-d51b-5248-923a-c37cc4495b2f",
+        "instruction": "Weigh the finished base. Add the chosen flavor ingredients, portion and refrigerate.",
+        "ingredients": [],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Shared dough\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nMeasured December 5 base dough: 1,006 g. Divide by measured weight when splitting.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

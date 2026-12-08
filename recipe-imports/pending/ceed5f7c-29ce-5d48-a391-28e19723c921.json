@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "ceed5f7c-29ce-5d48-a391-28e19723c921",
+  "recipeKey": "traditional-birthday-cake-cookies",
+  "aliases": [
+    "Traditional Birthday Cake Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "Confirm the proposed sprinkle quantity and actual yield."
+  ],
+  "recipe": {
+    "name": "Birthday Cake Cookies",
+    "category": "Cookies",
+    "description": "Traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "211741dd-7b67-5475-949b-14938c3c1e2d",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "787ad3d7-8c3b-57f3-93d7-bf49d9ca8aff",
+        "name": "Naturally colored rainbow sprinkles",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "6611b521-1380-544d-ad0f-794ef1934bfc",
+        "instruction": "Prepare one full master dough batch.",
+        "ingredients": [
+          "211741dd-7b67-5475-949b-14938c3c1e2d"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "89f6b43e-dc04-573f-81c4-6ebf41294917",
+        "instruction": "Gently fold 100 g naturally colored rainbow sprinkles into the full master batch. Avoid overmixing and color bleed.",
+        "ingredients": [
+          "787ad3d7-8c3b-57f3-93d7-bf49d9ca8aff"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "486a1ecb-77c7-5b2d-ab9b-df2704a6cabc",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "c3815525-6671-5224-b632-84869fa44541",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "4d1ab243-e2d9-51c7-a91a-5f799f5df9b3",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "e2121412-026c-51ad-a350-249ef2d31a55",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nTraditional sales use a six-cookie minimum with mixed flavors allowed. The actual menu and pack availability are recorded separately.\n\nIngredient standards for review · Check the coloring and carrier ingredients in the actual sprinkles.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

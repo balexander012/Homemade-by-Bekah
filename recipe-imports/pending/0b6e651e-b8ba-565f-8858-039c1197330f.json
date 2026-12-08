@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "0b6e651e-b8ba-565f-8858-039c1197330f",
+  "recipeKey": "assorted-mini-cookie-jar",
+  "aliases": [
+    "Four-Flavor Mini Cookie Batch"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 6.",
+    "Mini Cookie Base Recipe.md, December 5 bakery batch log."
+  ],
+  "issues": [
+    "Use the confirmed December 5 base recipe with its recorded vanilla and kosher salt. Verify which version to link before production. Confirm the packaging record for the live product.",
+    "Confirm the per-flavor packing split for an assorted jar before allocating ingredients."
+  ],
+  "recipe": {
+    "name": "Assorted Mini Cookie Jar",
+    "category": "Cookies",
+    "description": "Mini cookie jar recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 6.",
+    "tags": [
+      "Mini cookie jar",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 132,
+    "yieldUnit": "mini cookies",
+    "ingredients": [
+      {
+        "id": "b5f42280-db08-5be1-a903-08c9c8e40182",
+        "name": "Master Cookie Base",
+        "quantity": 1006,
+        "unit": "g",
+        "preparation": "Shared dough · Measured December 5 base; divide into four 251.5 g portions"
+      },
+      {
+        "id": "132b3174-7aee-54bc-a9ed-f796ff5fc796",
+        "name": "Mini chocolate chips",
+        "quantity": 60,
+        "unit": "g",
+        "preparation": "Chocolate Chip"
+      },
+      {
+        "id": "2cf00888-4ac1-59c0-8990-5a729fee0dfd",
+        "name": "Mini M&M’s",
+        "quantity": 60,
+        "unit": "g",
+        "preparation": "M&M"
+      },
+      {
+        "id": "e36598c1-50b0-52f8-9619-d03008f272b2",
+        "name": "Cocoa powder",
+        "quantity": 7,
+        "unit": "g",
+        "preparation": "Chocolate Espresso"
+      },
+      {
+        "id": "06d01526-16c7-5899-a0f8-df40b65d3f86",
+        "name": "Instant espresso powder",
+        "quantity": 3,
+        "unit": "g",
+        "preparation": "Chocolate Espresso"
+      },
+      {
+        "id": "cff6edb7-6968-5efe-b59c-cf4dff96c15b",
+        "name": "Mini chocolate chips",
+        "quantity": 50,
+        "unit": "g",
+        "preparation": "Chocolate Espresso"
+      },
+      {
+        "id": "2b8310b8-946e-5a07-adf4-ac686986f09b",
+        "name": "Rainbow sprinkles",
+        "quantity": 25,
+        "unit": "g",
+        "preparation": "Birthday Cake"
+      }
+    ],
+    "steps": [
+      {
+        "id": "f3ae9a36-5bf3-5ae3-963c-1fda91d3eb1a",
+        "instruction": "Divide the measured 1,006 g base into four 251.5 g portions. Weigh the actual dough first.",
+        "ingredients": [
+          "b5f42280-db08-5be1-a903-08c9c8e40182"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "3aac5c7b-f14c-56c4-83d3-e272a8988f91",
+        "instruction": "Chocolate Chip: add 60 g mini chocolate chips.",
+        "ingredients": [
+          "132b3174-7aee-54bc-a9ed-f796ff5fc796"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "866275dc-3034-5bec-946b-4367cd98e7b6",
+        "instruction": "M&M: add 60 g mini M&M’s.",
+        "ingredients": [
+          "2cf00888-4ac1-59c0-8990-5a729fee0dfd"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "d2ed097d-bc0a-5b2d-9f93-3419c6117f80",
+        "instruction": "Chocolate Espresso: add 7 g cocoa, 3 g espresso powder and 50 g mini chocolate chips.",
+        "ingredients": [
+          "e36598c1-50b0-52f8-9619-d03008f272b2",
+          "06d01526-16c7-5899-a0f8-df40b65d3f86",
+          "cff6edb7-6968-5efe-b59c-cf4dff96c15b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "628a4e03-eb78-5b15-9a92-5ca3c10f8693",
+        "instruction": "Birthday Cake: add 25 g rainbow sprinkles.",
+        "ingredients": [
+          "2b8310b8-946e-5a07-adf4-ac686986f09b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "3cfaa42b-d8dc-5afd-b163-98297bf66b07",
+        "instruction": "Scoop into 9 g dough balls and set out parchment-lined baking sheets.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "f32d4ebf-417b-5357-8752-8ee5151a5284",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "c106efa9-108f-5a5a-a6e9-f7ccfc429237",
+        "instruction": "Bake on the middle rack using conventional bake at 350°F for 6–9 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 6,
+        "temperature": 350
+      },
+      {
+        "id": "b9e29462-89cf-5495-a005-abf8f3744a51",
+        "instruction": "Cool on the sheet for 5 minutes and transfer to a wire rack. Cool completely.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      },
+      {
+        "id": "ab3a55b4-fb1c-541c-a942-3fea0497f025",
+        "instruction": "Pack 15 cookies per 16 oz mason jar.",
+        "ingredients": [],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack",
+      "16 oz mason jars"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Mini cookie jar\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nRecorded totals: 311.5 g and 34–35 minis each for Chocolate Chip, M&M and Chocolate Espresso; 276.5 g and 30–31 for Birthday Cake.\n\nTotal 1,211 g dough and 132–136 cookies. At 15 per jar, eight full assorted jars are expected; a ninth needs at least 135 cookies. Single-flavor packing gives two jars per flavor with leftovers.\n\nThe exact assorted mix per jar requires confirmation. Track jars, lids, labels and ribbon by sales unit.\n\nIngredient standards for review · Review packaged candy, chocolate and coloring. Preserve the espresso powder used in the December 5 formula.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": [],
+    "yieldHigh": 136
+  },
+  "portionWeightGrams": 9
+}

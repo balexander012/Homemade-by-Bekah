@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "72bec3ee-80fb-51d0-a7cd-809ce5f0b8e3",
+  "recipeKey": "white-chocolate-biscoff-cookies",
+  "aliases": [
+    "Homemade by Bekah: White Chocolate Biscoff Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 5."
+  ],
+  "issues": [
+    "The saved Biscoff draft uses 113 g butter, 240 g flour, one egg plus one yolk and cookie butter in the dough. This reconstruction uses shared master dough, specified white chocolate and Biscoff amounts, and a separate frozen filling. Keep the saved draft and verify the new yield."
+  ],
+  "recipe": {
+    "name": "White Chocolate Biscoff Cookies",
+    "category": "Cookies",
+    "description": "Specialty cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 5.",
+    "tags": [
+      "Specialty cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "2766f3df-02ef-53d1-a7e2-1ed2951c9c71",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "0521b497-070d-54d2-bc63-d80c5a436619",
+        "name": "White chocolate chips",
+        "quantity": 180,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      },
+      {
+        "id": "2239b99c-7a50-5d90-8efe-9d9232a7367a",
+        "name": "Crushed Biscoff cookies",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      },
+      {
+        "id": "6acac39e-d3e9-58de-96fb-e5f28894870c",
+        "name": "Biscoff cookie butter",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Filling · Approximately 5 g per portion"
+      }
+    ],
+    "steps": [
+      {
+        "id": "42c6a3a2-802a-54a5-a306-9e03da74e849",
+        "instruction": "Portion 100 g cookie butter into roughly 5 g pieces and freeze until firm.",
+        "ingredients": [
+          "6acac39e-d3e9-58de-96fb-e5f28894870c"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "b40c83b1-1c49-52f2-9e12-e64a3524a60f",
+        "instruction": "Prepare one full master dough batch and fold in 180 g white chocolate chips and 120 g crushed Biscoff.",
+        "ingredients": [
+          "2766f3df-02ef-53d1-a7e2-1ed2951c9c71",
+          "0521b497-070d-54d2-bc63-d80c5a436619",
+          "2239b99c-7a50-5d90-8efe-9d9232a7367a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f94faf53-1b48-53df-b944-8f1753659869",
+        "instruction": "Flatten each dough portion. Insert a frozen filling piece and seal the dough around it.",
+        "ingredients": [
+          "6acac39e-d3e9-58de-96fb-e5f28894870c"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f8a845ed-d4eb-57c0-858a-ce069fafc7eb",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "c07c1a36-3f15-5988-8201-28af5ee08f20",
+        "instruction": "Bake at 350°F for 11–15 minutes depending on portion size.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 11,
+        "temperature": 350
+      },
+      {
+        "id": "8f44c78f-4767-548c-aab1-a865ba663f9a",
+        "instruction": "Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool"
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Specialty cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nIngredient standards for review · Conventional Biscoff cookies, cookie butter and white chocolate require ingredient-label review.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

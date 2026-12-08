@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "ed194b87-9566-5bbd-a492-367f4d6e283b",
+  "recipeKey": "nutella-chocolate-hazelnut-cake",
+  "aliases": [
+    "Nutella Cake"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7."
+  ],
+  "issues": [
+    "Reconstructed internal cake. Confirm chilling duration and finished storage."
+  ],
+  "recipe": {
+    "name": "Nutella Chocolate Hazelnut Cake",
+    "category": "Cakes",
+    "description": "Internal cake recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "tags": [
+      "Internal cake",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 3,
+    "yieldUnit": "8-inch layers",
+    "ingredients": [
+      {
+        "id": "5abeccc3-46c3-5514-88f5-a58f4916b4ab",
+        "name": "All-purpose flour",
+        "quantity": 300,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "f4e91be8-cb86-54d3-a711-7cb445e48efc",
+        "name": "Granulated cane sugar",
+        "quantity": 420,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "8d2e255e-f510-5b23-ba13-e22dd5d6f566",
+        "name": "Unsweetened cocoa",
+        "quantity": 90,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "fe7e3b32-8a53-555c-9d97-e928b5f4356c",
+        "name": "Baking soda",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "c9924f27-88b3-5339-8deb-12f746932031",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1.5,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "07f302d2-59ae-5df8-b9e6-e624fcaae783",
+        "name": "Sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "807ebad3-4233-5d60-9a8e-487698b6f232",
+        "name": "Eggs",
+        "quantity": 3,
+        "unit": "each",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "74427bd1-08c6-59ff-b575-415d6995ad15",
+        "name": "Whole milk",
+        "quantity": 290,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "fee54b2b-8d01-5aff-ad97-2a648790bec8",
+        "name": "Refined coconut oil",
+        "quantity": 135,
+        "unit": "g",
+        "preparation": "Chocolate cake layers · Melted"
+      },
+      {
+        "id": "ea1d48aa-fdf2-53d0-a5c2-40b5fe1bd38d",
+        "name": "Vanilla extract",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "0ccc1ad8-723b-5158-985c-0c0fab934ac0",
+        "name": "Hot brewed coffee",
+        "quantity": 290,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "fdd300b4-195e-5889-90ab-2bcfc00e2512",
+        "name": "Unsalted butter",
+        "quantity": 340,
+        "unit": "g",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "3199dd9a-adc4-5f88-8247-8481cfa230f2",
+        "name": "Nutella or compatible chocolate hazelnut spread",
+        "quantity": 250,
+        "unit": "g",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "25c433ab-b09b-526a-ab13-d5a18a5dab96",
+        "name": "Powdered sugar",
+        "quantity": 500,
+        "unit": "g",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "2025f819-47fe-59b9-9fdd-e15d90910411",
+        "name": "Cocoa powder",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "e7f627e8-e1d5-5c0c-9d0e-eb988508ca6c",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "1dfc9850-0a87-5d35-8234-dd8994975f78",
+        "name": "Sea salt",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Chocolate hazelnut buttercream"
+      },
+      {
+        "id": "7d403f62-78db-580f-a8c2-95c865c2c66a",
+        "name": "Heavy cream",
+        "quantity": 15,
+        "unit": "g",
+        "preparation": "Chocolate hazelnut buttercream · Add up to 45 g total as needed"
+      },
+      {
+        "id": "8368d0bf-1440-5adf-8292-58232bdef7db",
+        "name": "Chocolate hazelnut spread",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Filling and decoration"
+      },
+      {
+        "id": "a5cfbcc5-04f7-566c-8c43-1a29ed1d411a",
+        "name": "Hazelnuts",
+        "quantity": 75,
+        "unit": "g",
+        "preparation": "Filling and decoration · Toasted and chopped"
+      },
+      {
+        "id": "86269479-b0ac-5f55-a9dd-fbc93c1172db",
+        "name": "Dark chocolate",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Filling and decoration · Finely chopped"
+      },
+      {
+        "id": "a8000b68-0d7e-5318-a3d2-9d4f636760dd",
+        "name": "Heavy cream",
+        "quantity": 80,
+        "unit": "g",
+        "preparation": "Filling and decoration"
+      }
+    ],
+    "steps": [
+      {
+        "id": "c683a4ed-bb6c-52cd-b934-17eaa067b880",
+        "instruction": "Preheat to 350°F. Grease and line three 8-inch round pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "7ca2ce11-6c64-530d-bb97-38cfcac2bb73",
+        "instruction": "Combine 300 g flour, 420 g sugar, 90 g cocoa, 2½ tsp baking soda, 1½ tsp baking powder and 1 tsp salt.",
+        "ingredients": [
+          "5abeccc3-46c3-5514-88f5-a58f4916b4ab",
+          "f4e91be8-cb86-54d3-a711-7cb445e48efc",
+          "8d2e255e-f510-5b23-ba13-e22dd5d6f566",
+          "fe7e3b32-8a53-555c-9d97-e928b5f4356c",
+          "c9924f27-88b3-5339-8deb-12f746932031",
+          "07f302d2-59ae-5df8-b9e6-e624fcaae783"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "ad1008c1-f432-5603-98a6-79c62ba222ea",
+        "instruction": "Add 3 eggs, 290 g milk, 135 g melted coconut oil and 2½ tsp vanilla.",
+        "ingredients": [
+          "807ebad3-4233-5d60-9a8e-487698b6f232",
+          "74427bd1-08c6-59ff-b575-415d6995ad15",
+          "fee54b2b-8d01-5aff-ad97-2a648790bec8",
+          "ea1d48aa-fdf2-53d0-a5c2-40b5fe1bd38d"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "6fd488b5-6f9e-57b2-896a-0ade49375bad",
+        "instruction": "Gradually add 290 g hot coffee.",
+        "ingredients": [
+          "0ccc1ad8-723b-5158-985c-0c0fab934ac0"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "ccd62d54-5724-504b-b490-e3ff68fc2a82",
+        "instruction": "Divide evenly between three pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "c03f1075-0cb3-571a-a95c-6f4ae26199f4",
+        "instruction": "Bake at 350°F for 25–35 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 25,
+        "temperature": 350
+      },
+      {
+        "id": "f739f05f-11e7-5818-abc6-389e8f50f6ea",
+        "instruction": "Cool completely.",
+        "ingredients": [],
+        "kind": "Cool"
+      },
+      {
+        "id": "ab9d1212-7341-5665-83fb-b64496494361",
+        "instruction": "Beat 340 g butter. Add 250 g hazelnut spread, then 500 g powdered sugar, 30 g cocoa, 1 tsp vanilla and ¼ tsp salt. Adjust with 15–45 g cream as needed.",
+        "ingredients": [
+          "fdd300b4-195e-5889-90ab-2bcfc00e2512",
+          "3199dd9a-adc4-5f88-8247-8481cfa230f2",
+          "25c433ab-b09b-526a-ab13-d5a18a5dab96",
+          "2025f819-47fe-59b9-9fdd-e15d90910411",
+          "e7f627e8-e1d5-5c0c-9d0e-eb988508ca6c",
+          "1dfc9850-0a87-5d35-8234-dd8994975f78",
+          "7d403f62-78db-580f-a8c2-95c865c2c66a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "4f3792fd-f49c-520c-8eb0-c80774418c44",
+        "instruction": "Stack with buttercream, 150 g hazelnut spread and 75 g toasted chopped hazelnuts. Crumb coat and refrigerate. Apply the final frosting.",
+        "ingredients": [
+          "8368d0bf-1440-5adf-8292-58232bdef7db",
+          "a5cfbcc5-04f7-566c-8c43-1a29ed1d411a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "97b859b9-9e56-588b-8cbe-2920f0d6642b",
+        "instruction": "Pour 80 g heated cream over 100 g chopped dark chocolate. Cool the ganache and decorate.",
+        "ingredients": [
+          "a8000b68-0d7e-5318-a3d2-9d4f636760dd",
+          "86269479-b0ac-5f55-a9dd-fbc93c1172db"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowls",
+      "Mixer",
+      "Kitchen scale",
+      "8-inch round cake pans",
+      "Parchment",
+      "Wire racks",
+      "Offset spatula"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal cake\n\nAllergens indicated by the formula · Wheat, Milk, Eggs, Tree nuts (hazelnuts). Verify packaged-ingredient labels and cross-contact.\n\nInternal recipe for personal baking and management.\n\nAbout 15–20 servings.\n\nIngredient standards for review · Check the actual hazelnut spread for ingredient-standard exceptions.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

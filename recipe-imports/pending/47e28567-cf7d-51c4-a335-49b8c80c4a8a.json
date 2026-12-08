@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "47e28567-cf7d-51c4-a335-49b8c80c4a8a",
+  "recipeKey": "classic-sourdough-sandwich-loaf",
+  "aliases": [
+    "Classic Sourdough Sandwich Bread",
+    "Sourdough Sandwich Bread",
+    "Classic Sourdough"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2."
+  ],
+  "issues": [
+    "Ingredient ratios were previously recorded. Verify the working baking schedule against the saved procedure before commercial use."
+  ],
+  "recipe": {
+    "name": "Classic Sourdough Sandwich Loaf",
+    "category": "Sourdough",
+    "description": "Traditional bread recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2.",
+    "tags": [
+      "Traditional bread",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 1,
+    "yieldUnit": "loaves",
+    "ingredients": [
+      {
+        "id": "ab71259e-a601-5148-826a-2ddee0fbbb73",
+        "name": "Water",
+        "quantity": 345,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "6a0eac21-2c70-5c39-b0f2-09065c267207",
+        "name": "Active sourdough starter",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Dough · Bubbly"
+      },
+      {
+        "id": "8805d831-80ab-58f3-a969-7c39c5732e82",
+        "name": "Bread flour",
+        "quantity": 480,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "dbacd4b6-5467-5c8a-8047-5c4d8b930c5a",
+        "name": "Sea salt",
+        "quantity": 10,
+        "unit": "g",
+        "preparation": "Dough"
+      }
+    ],
+    "steps": [
+      {
+        "id": "81902298-4bcd-5883-be82-3ab514fc899e",
+        "instruction": "Mix 345 g water with 100 g active, bubbly starter.",
+        "ingredients": [
+          "ab71259e-a601-5148-826a-2ddee0fbbb73",
+          "6a0eac21-2c70-5c39-b0f2-09065c267207"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "6e8006af-ac5e-5809-a858-c199140ca040",
+        "instruction": "Add 480 g bread flour and 10 g sea salt. Mix until no dry flour remains.",
+        "ingredients": [
+          "8805d831-80ab-58f3-a969-7c39c5732e82",
+          "dbacd4b6-5467-5c8a-8047-5c4d8b930c5a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "ac9fd9cf-218f-5689-8791-87f8c2aa889b",
+        "instruction": "Cover and rest for 30 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "06987453-4025-5533-9e7b-91c2cfe0ef32",
+        "instruction": "Perform four sets of stretch and folds approximately 30 minutes apart. Count the first fold with any inclusions as one of the four.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "93fe0ba4-0ca3-54f2-96af-6b91711f0bc1",
+        "instruction": "Continue bulk fermentation until aerated and slightly domed. Around 72°F dough temperature, start assessing at about 50% volume increase for an overnight cold proof.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "f022d824-d5d4-59cf-9fbd-9566f76195ab",
+        "instruction": "Divide by actual dough weight if making multiple loaves. Gently preshape.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "408b8654-3e2d-539b-a483-98d12b639b2d",
+        "instruction": "Rest the preshaped dough for 15–20 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 15
+      },
+      {
+        "id": "de54839c-402f-503e-b8af-7add10db8574",
+        "instruction": "Shape and transfer into a prepared 9 × 5-inch loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "e0e2a7bd-fd31-559c-bde7-40debfb60083",
+        "instruction": "Cover and refrigerate for approximately 8–14 hours.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 480
+      },
+      {
+        "id": "61f81599-420a-50ba-9bb3-de42e21c0577",
+        "instruction": "Preheat the oven to 425°F. Score and cover with a second oven-safe loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "ddddedc8-b5bd-5bce-9e01-805e53a6038b",
+        "instruction": "Bake covered at 425°F for 35–40 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 35,
+        "temperature": 425
+      },
+      {
+        "id": "14389a65-ce79-5d91-91b5-69483f4f3b15",
+        "instruction": "Uncover and bake another 5–15 minutes, checking crust color and internal temperature. Target 205–210°F inside the loaf.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 5,
+        "temperature": 425
+      },
+      {
+        "id": "5dc47bad-bbb8-5a4b-8a43-182de436e5e3",
+        "instruction": "Remove from the pan and cool on a wire rack for at least two hours before slicing or packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 120
+      }
+    ],
+    "equipment": [
+      "9 × 5-inch loaf pan",
+      "Second oven-safe loaf pan",
+      "Kitchen scale",
+      "Wire rack",
+      "Instant-read thermometer"
+    ],
+    "prep": [
+      {
+        "title": "Cold proof the shaped loaf",
+        "daysBefore": 1
+      }
+    ],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional bread\n\nAllergens indicated by the formula · Wheat. Verify packaged-ingredient labels and cross-contact.\n\nTheoretical dough: 935 g for one loaf, 1,870 g for two and 3,740 g for four. A previous four-loaf batch actually weighed 3,686 g, or 921.5 g per loaf. Use actual dough weight to portion.\n\nTypical household temperature is 68–70°F. Evaluate fermentation by dough temperature, volume and physical appearance.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

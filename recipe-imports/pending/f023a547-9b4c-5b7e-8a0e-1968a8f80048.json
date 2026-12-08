@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "f023a547-9b4c-5b7e-8a0e-1968a8f80048",
+  "recipeKey": "chocolate-espresso-cake",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "Bekah Baking Project Context/Processes.md, historical chocolate espresso cake."
+  ],
+  "issues": [
+    "Reconstructed from a previously completed cake. Compare the layer and buttercream formulas with saved records and confirm finished storage."
+  ],
+  "recipe": {
+    "name": "Chocolate Espresso Cake",
+    "category": "Cakes",
+    "description": "Internal cake recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "tags": [
+      "Internal cake",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 3,
+    "yieldUnit": "8-inch layers",
+    "ingredients": [
+      {
+        "id": "9b094e40-2f2c-5eb8-acd7-ae334d95b5db",
+        "name": "All-purpose flour",
+        "quantity": 300,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "17d608fb-2c37-5b0c-a4dd-fb4dda15af4c",
+        "name": "Granulated cane sugar",
+        "quantity": 400,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "1493da15-a942-5377-a543-94673c8efb1c",
+        "name": "Unsweetened cocoa",
+        "quantity": 90,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "1c3055ba-bdb0-51b0-a51b-e18e657cf7fc",
+        "name": "Baking soda",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "d0daab45-495a-5fea-bc60-3c8b33be8178",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1.5,
+        "unit": "tsp",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "51c3a2f8-baec-5563-b1fc-110b597034b6",
+        "name": "Sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "1e18abf2-690a-5ce1-9647-34b873609ec1",
+        "name": "Eggs",
+        "quantity": 3,
+        "unit": "each",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "e80cc44f-c1d1-54b0-9ca6-868bfba9fd94",
+        "name": "Whole milk",
+        "quantity": 290,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "ae1b67b9-76ad-5c1c-8e2f-d771b517fb71",
+        "name": "Refined coconut oil",
+        "quantity": 135,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers · Melted"
+      },
+      {
+        "id": "6a8bd53d-bdf7-50de-a5c6-72c97c6d0717",
+        "name": "Vanilla extract",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "b47867ac-bdd0-50ee-aabf-31b87c3dab7f",
+        "name": "Freshly brewed espresso",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "b4e8f24f-5211-5a20-8667-03337a4ea53a",
+        "name": "Hot water",
+        "quantity": 170,
+        "unit": "g",
+        "preparation": "Chocolate espresso cake layers"
+      },
+      {
+        "id": "5c67d73b-39cc-55b6-85fb-e6d7464372fc",
+        "name": "Unsalted butter",
+        "quantity": 340,
+        "unit": "g",
+        "preparation": "Espresso buttercream"
+      },
+      {
+        "id": "a204db79-1b15-5f81-929c-6fa1b929b002",
+        "name": "Powdered sugar",
+        "quantity": 550,
+        "unit": "g",
+        "preparation": "Espresso buttercream"
+      },
+      {
+        "id": "14bea2e9-1df9-53b4-9567-156629e0409b",
+        "name": "Concentrated freshly brewed espresso",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Espresso buttercream · Cooled; add up to 15 g more as needed"
+      },
+      {
+        "id": "f321a5ff-0a93-565b-b432-4e197599885b",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Espresso buttercream"
+      },
+      {
+        "id": "2962f73d-6abf-5384-bd03-93d28fab4331",
+        "name": "Sea salt",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Espresso buttercream"
+      },
+      {
+        "id": "7caa227d-3342-5940-9be2-d5370b56d1f0",
+        "name": "Dark chocolate",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Optional ganache · Finely chopped"
+      },
+      {
+        "id": "373f1a01-7f73-5cba-b696-e4184a54f7aa",
+        "name": "Heavy cream",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Optional ganache"
+      },
+      {
+        "id": "35aedf59-91ea-5312-bf09-1d33bd7d324a",
+        "name": "Dark chocolate shavings or chocolate-covered espresso beans",
+        "quantity": null,
+        "unit": "g",
+        "preparation": "Optional decoration · Optional; amount unspecified"
+      }
+    ],
+    "steps": [
+      {
+        "id": "48822142-c27d-539a-a477-8db17a406495",
+        "instruction": "Preheat to 350°F. Grease and line three 8-inch round pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "ae023f2a-e67a-5d1e-9bee-b9975fe0da84",
+        "instruction": "Combine 300 g flour, 400 g sugar, 90 g cocoa, 2½ tsp baking soda, 1½ tsp baking powder and 1 tsp salt.",
+        "ingredients": [
+          "9b094e40-2f2c-5eb8-acd7-ae334d95b5db",
+          "17d608fb-2c37-5b0c-a4dd-fb4dda15af4c",
+          "1493da15-a942-5377-a543-94673c8efb1c",
+          "1c3055ba-bdb0-51b0-a51b-e18e657cf7fc",
+          "d0daab45-495a-5fea-bc60-3c8b33be8178",
+          "51c3a2f8-baec-5563-b1fc-110b597034b6"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f5982ca9-2d69-5159-a249-0b6d9cb8a3d0",
+        "instruction": "Add 3 eggs, 290 g milk, 135 g melted coconut oil and 2 tsp vanilla.",
+        "ingredients": [
+          "1e18abf2-690a-5ce1-9647-34b873609ec1",
+          "e80cc44f-c1d1-54b0-9ca6-868bfba9fd94",
+          "ae1b67b9-76ad-5c1c-8e2f-d771b517fb71",
+          "6a8bd53d-bdf7-50de-a5c6-72c97c6d0717"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "35b1f029-795f-50f0-9557-e6ec7e9425c4",
+        "instruction": "Mix 120 g freshly brewed espresso with 170 g hot water, then gradually incorporate.",
+        "ingredients": [
+          "b47867ac-bdd0-50ee-aabf-31b87c3dab7f",
+          "b4e8f24f-5211-5a20-8667-03337a4ea53a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "8097c7c9-adf8-5dc6-abb3-c15bdbe22bb9",
+        "instruction": "Divide evenly between three pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "c50934de-2272-5f9e-be6d-88a287b1b955",
+        "instruction": "Bake at 350°F for 25–35 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 25,
+        "temperature": 350
+      },
+      {
+        "id": "4ca20197-c264-56b9-97f6-ceeef68d967c",
+        "instruction": "Cool completely.",
+        "ingredients": [],
+        "kind": "Cool"
+      },
+      {
+        "id": "ce697243-80bb-5f0f-b3f4-98c208d37b29",
+        "instruction": "Beat 340 g softened butter for approximately five minutes.",
+        "ingredients": [
+          "5c67d73b-39cc-55b6-85fb-e6d7464372fc"
+        ],
+        "kind": "Work",
+        "minutes": 5
+      },
+      {
+        "id": "4d638911-ad12-5dc8-9fda-6a4d9bdabcc4",
+        "instruction": "Gradually add 550 g powdered sugar, 1 tsp vanilla and ¼ tsp salt. Add 30 g cooled brewed espresso slowly and up to 15 g more as needed. Beat until smooth.",
+        "ingredients": [
+          "a204db79-1b15-5f81-929c-6fa1b929b002",
+          "f321a5ff-0a93-565b-b432-4e197599885b",
+          "2962f73d-6abf-5384-bd03-93d28fab4331",
+          "14bea2e9-1df9-53b4-9567-156629e0409b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "1fe2c3dd-bc4c-517e-bb81-b17e88c13bee",
+        "instruction": "Level and stack the cake with espresso buttercream. Apply a crumb coat.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "27a39fd9-677f-5c92-9716-515a2ffb9f4a",
+        "instruction": "Refrigerate the crumb coat for 20–30 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 20
+      },
+      {
+        "id": "86d41236-2ef3-5712-ad9f-213df2977de2",
+        "instruction": "Apply the final buttercream. For optional ganache, heat 120 g cream and combine with 150 g dark chocolate. Add chocolate shavings or chocolate-covered espresso beans if desired.",
+        "ingredients": [
+          "373f1a01-7f73-5cba-b696-e4184a54f7aa",
+          "7caa227d-3342-5940-9be2-d5370b56d1f0",
+          "35aedf59-91ea-5312-bf09-1d33bd7d324a"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowls",
+      "Mixer",
+      "Kitchen scale",
+      "8-inch round cake pans",
+      "Parchment",
+      "Wire racks",
+      "Offset spatula"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal cake\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nInternal recipe for personal baking and management.\n\nAbout 15–20 servings. Brew fresh espresso for the frosting.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

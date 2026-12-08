@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "ba782039-2e97-5f0d-b874-20412ac4c8ea",
+  "recipeKey": "traditional-mm-cookies",
+  "aliases": [
+    "Traditional M&M Cookies",
+    "Regular M&M Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "Review the proposed 240 g inclusion and verify the finished regular-cookie yield. The December 5 mini M&M formula is a separate size."
+  ],
+  "recipe": {
+    "name": "M&M Cookies",
+    "category": "Cookies",
+    "description": "Traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "6f1a8e71-7785-5d6d-a714-88ac14f09254",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "e2ff5c08-46b2-5c26-8e56-b16afc7c26c7",
+        "name": "M&M’s or equivalent candy-coated chocolate",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "0fb2ef70-c3a4-5d87-bf7b-a78cc72a903d",
+        "instruction": "Prepare one full master dough batch.",
+        "ingredients": [
+          "6f1a8e71-7785-5d6d-a714-88ac14f09254"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "ba64980c-fd89-5ead-8017-aab9a4d020de",
+        "instruction": "Fold 240 g candy-coated chocolate into the full batch. Reserve some of the same 240 g to press into the tops.",
+        "ingredients": [
+          "e2ff5c08-46b2-5c26-8e56-b16afc7c26c7"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "485fa69f-7351-5d7b-a354-7a3fda92eb0c",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "32b63f16-8b5d-568e-969c-23f64242c868",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "003d6782-1a71-545f-8162-94bbb7f6e61d",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "a7f54926-0cf5-53ec-bfe1-e1a5965525eb",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nTraditional sales use a six-cookie minimum with mixed flavors allowed. The actual menu and pack availability are recorded separately.\n\nIngredient standards for review · Conventional M&M’s are an ingredient-standard exception. Record the brand used and verify the label.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

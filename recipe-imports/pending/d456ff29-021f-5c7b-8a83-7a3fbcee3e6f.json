@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "kind": "lookup",
+  "importId": "d456ff29-021f-5c7b-8a83-7a3fbcee3e6f",
+  "recipeKey": "master-cookie-base",
+  "name": "Master Cookie Base",
+  "aliases": [
+    "Universal Cookie Dough",
+    "Master Cookie Dough"
+  ]
+}

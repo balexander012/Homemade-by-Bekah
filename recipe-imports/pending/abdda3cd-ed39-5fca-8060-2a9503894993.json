@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "abdda3cd-ed39-5fca-8060-2a9503894993",
+  "recipeKey": "cinnamon-roll-vanilla-glaze",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3."
+  ],
+  "issues": [
+    "Review the water range, actual batch yield, storage and commercial eligibility."
+  ],
+  "recipe": {
+    "name": "Cinnamon Roll Vanilla Glaze",
+    "category": "Frostings and fillings",
+    "description": "Cinnamon roll component recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3.",
+    "tags": [
+      "Cinnamon roll component",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "batches",
+    "ingredients": [
+      {
+        "id": "6de094d7-7ab8-53cf-aa2e-c70113756dad",
+        "name": "Powdered sugar",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Glaze"
+      },
+      {
+        "id": "c5597f14-afa8-590f-8b36-11fdd6ad5748",
+        "name": "Water",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Glaze · Add up to 45 g total as needed"
+      },
+      {
+        "id": "9bff10f5-ffac-5818-9d67-ece9e5fa44c7",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Glaze"
+      },
+      {
+        "id": "fb5b182f-fc7b-5575-af8b-c6a76c7143c3",
+        "name": "Sea salt",
+        "quantity": 1,
+        "unit": "pinch",
+        "preparation": "Glaze"
+      }
+    ],
+    "steps": [
+      {
+        "id": "3aa181e1-f855-5769-b183-11caf1f5498b",
+        "instruction": "Whisk 240 g powdered sugar with 30–45 g water, 1 tsp vanilla and a pinch of sea salt until smooth. Drizzle over rolls.",
+        "ingredients": [
+          "6de094d7-7ab8-53cf-aa2e-c70113756dad",
+          "c5597f14-afa8-590f-8b36-11fdd6ad5748",
+          "9bff10f5-ffac-5818-9d67-ece9e5fa44c7",
+          "fb5b182f-fc7b-5575-af8b-c6a76c7143c3"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Bowl",
+      "Whisk"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Cinnamon roll component\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

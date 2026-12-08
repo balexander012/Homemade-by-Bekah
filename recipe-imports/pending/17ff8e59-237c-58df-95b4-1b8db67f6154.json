@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "17ff8e59-237c-58df-95b4-1b8db67f6154",
+  "recipeKey": "hot-chocolate-cinnamon-rolls",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3."
+  ],
+  "issues": [
+    "Reconstructed chocolate filling and marshmallow topping. Confirm the intended dough version, exact proof time, storage and cottage-food eligibility before commercial use."
+  ],
+  "recipe": {
+    "name": "Hot Chocolate Cinnamon Rolls",
+    "category": "Cinnamon rolls and sweet rolls",
+    "description": "Seasonal cinnamon rolls recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3.",
+    "tags": [
+      "Seasonal cinnamon rolls",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 12,
+    "yieldUnit": "rolls",
+    "ingredients": [
+      {
+        "id": "bad5ad76-f9fc-5be2-9241-6db9e21090bb",
+        "name": "Traditional Cinnamon Rolls dough",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "f1e91d28-4b53-5cf1-beda-54939eac27eb",
+        "name": "Unsalted butter",
+        "quantity": 113,
+        "unit": "g",
+        "preparation": "Chocolate filling · Softened"
+      },
+      {
+        "id": "4f7727d2-71c4-5f25-b558-fb695d289e11",
+        "name": "Brown sugar",
+        "quantity": 180,
+        "unit": "g",
+        "preparation": "Chocolate filling"
+      },
+      {
+        "id": "13dc1144-218d-56fb-a99e-9246280a66a2",
+        "name": "Unsweetened cocoa",
+        "quantity": 35,
+        "unit": "g",
+        "preparation": "Chocolate filling"
+      },
+      {
+        "id": "0e4a87f6-0226-5071-97f2-6a2810561d33",
+        "name": "Dark chocolate",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Chocolate filling · Finely chopped"
+      },
+      {
+        "id": "84dbc2d5-d8b1-5d69-89de-524630ab6c71",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate filling"
+      },
+      {
+        "id": "606fdb7a-79e8-5108-93a4-114a6e90efcd",
+        "name": "Ground cinnamon",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate filling"
+      },
+      {
+        "id": "ec06790a-2bc8-5aac-bb3d-e05d72a0e4c3",
+        "name": "Sea salt",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Chocolate filling"
+      },
+      {
+        "id": "83242f0d-d2a4-55c4-902f-6af3d4f817a5",
+        "name": "Egg whites",
+        "quantity": 90,
+        "unit": "g",
+        "preparation": "Toasted marshmallow topping"
+      },
+      {
+        "id": "cb008654-92d0-5790-b496-4c7355173326",
+        "name": "Granulated cane sugar",
+        "quantity": 180,
+        "unit": "g",
+        "preparation": "Toasted marshmallow topping"
+      },
+      {
+        "id": "7bc15134-58a3-5211-bba1-b1e482b04063",
+        "name": "Cream of tartar",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Toasted marshmallow topping"
+      },
+      {
+        "id": "b33f3a74-2e20-583d-b298-a56e2487d3f2",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Toasted marshmallow topping"
+      }
+    ],
+    "steps": [
+      {
+        "id": "df037bda-d283-5d79-8b8b-e2c31f215a9c",
+        "instruction": "Prepare one full batch of traditional cinnamon roll dough and complete its first rise.",
+        "ingredients": [
+          "bad5ad76-f9fc-5be2-9241-6db9e21090bb"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "6dbeba36-7b85-5438-987a-8a94e0be6255",
+        "instruction": "Combine 180 g brown sugar, 35 g cocoa, 1 tsp cinnamon and ¼ tsp sea salt.",
+        "ingredients": [
+          "4f7727d2-71c4-5f25-b558-fb695d289e11",
+          "13dc1144-218d-56fb-a99e-9246280a66a2",
+          "606fdb7a-79e8-5108-93a4-114a6e90efcd",
+          "ec06790a-2bc8-5aac-bb3d-e05d72a0e4c3"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "88438427-1c4c-5619-8862-fae2fb52ae5a",
+        "instruction": "Roll to approximately 18 × 14 inches. Mix 113 g softened butter with 1 tsp vanilla, spread, then add the chocolate-sugar mixture and 100 g finely chopped dark chocolate.",
+        "ingredients": [
+          "f1e91d28-4b53-5cf1-beda-54939eac27eb",
+          "84dbc2d5-d8b1-5d69-89de-524630ab6c71",
+          "4f7727d2-71c4-5f25-b558-fb695d289e11",
+          "13dc1144-218d-56fb-a99e-9246280a66a2",
+          "606fdb7a-79e8-5108-93a4-114a6e90efcd",
+          "ec06790a-2bc8-5aac-bb3d-e05d72a0e4c3",
+          "0e4a87f6-0226-5071-97f2-6a2810561d33"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "da374c35-4f49-5c30-a59f-df8936c4cfef",
+        "instruction": "Roll into a log, cut 12 rolls, and arrange four per 8 × 8-inch pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "3434243a-22b9-5dd4-be20-d165d3184d1d",
+        "instruction": "Cover and proof until noticeably puffy.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "31c60867-c705-5be3-bc3a-ed59e88afaae",
+        "instruction": "Bake at 350°F for 25–35 minutes and check the center rolls for doneness.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 25,
+        "temperature": 350
+      },
+      {
+        "id": "5eeea701-44c5-5f8f-bf0e-75cfb6bad3cf",
+        "instruction": "Cool 15–20 minutes.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 15
+      },
+      {
+        "id": "1d51bb2e-ac29-518e-9520-5a9ca2f3be2c",
+        "instruction": "Combine 90 g egg whites, 180 g cane sugar and ¼ tsp cream of tartar in a heatproof bowl over gently simmering water. Whisk continuously until the sugar dissolves and the mixture reaches 160°F.",
+        "ingredients": [
+          "83242f0d-d2a4-55c4-902f-6af3d4f817a5",
+          "cb008654-92d0-5790-b496-4c7355173326",
+          "7bc15134-58a3-5211-bba1-b1e482b04063"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "4cd69623-241a-5ac2-9496-c35d1286432b",
+        "instruction": "Remove from heat, whip until thick and glossy with stiff peaks, then add 1 tsp vanilla.",
+        "ingredients": [
+          "b33f3a74-2e20-583d-b298-a56e2487d3f2"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "993e05a4-1c9f-5787-902d-220b936ca702",
+        "instruction": "Spread or pipe the topping onto the cooled rolls and lightly toast with a culinary torch.",
+        "ingredients": [],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowl",
+      "Rolling pin",
+      "Three 8 × 8-inch pans",
+      "Mixer or whisk",
+      "Instant-read thermometer",
+      "Heatproof bowl",
+      "Saucepan",
+      "Culinary torch"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Seasonal cinnamon rolls\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nFour rolls per 8 × 8-inch aluminum pan. Shared dough uses the separately reviewed cinnamon roll recipe.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}
