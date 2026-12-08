@@ -1,13 +1,16 @@
 "use client";
 
 import Decimal from "decimal.js";
+import { Check, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forecastInventory, type InventoryItem, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
 import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
+import { designStock, kitchenPreview } from "@/lib/design-preview";
 import { Button, Field, message } from "./ui";
+import styles from "./bakery-operations.module.css";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 function value(fields: FormData, key: string) {
@@ -17,14 +20,17 @@ function optional(fields: FormData, key: string) {
   return value(fields, key) || undefined;
 }
 
-export function BakeryInventory({ client, workspace, library, back }: {
-  client: SupabaseClient | null; workspace: string; library: Library; back: () => void;
+export function BakeryInventory({ client, workspace, library, back, initialSection = "shopping" }: {
+  client: SupabaseClient | null; workspace: string; library: Library; back: () => void; initialSection?: "shopping" | "stock";
 }) {
-  const [ledger, setLedger] = useState<InventorySnapshot>();
+  const preview = !client && kitchenPreview;
+  const [ledger, setLedger] = useState<InventorySnapshot | undefined>(() => preview ? designStock(easternDate()) : undefined);
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [through, setThrough] = useState("");
+  const [section, setSection] = useState(initialSection);
+  const [stockQuery, setStockQuery] = useState("");
   const [legacyKey, setLegacyKey] = useState("");
   const lastRequest = useRef<{ payload: string; id: string } | null>(null);
   const plan = useMemo(() => ledger?.demand ? productionPlan(ledger.demand, library) : null, [ledger?.demand, library]);
@@ -41,6 +47,9 @@ export function BakeryInventory({ client, workspace, library, back }: {
   const shoppingEstimates = forecast?.shopping.filter(({ estimatedCents }) => estimatedCents !== null) ?? [];
   const shoppingTotal = shoppingEstimates.reduce((total, row) => total + (row.estimatedCents?.toNumber() ?? 0), 0);
   const allShortagesPriced = !incompleteForecast && shoppingEstimates.length === forecast?.shopping.length;
+  const stockItems = ledger?.items.filter(({ name }) => name.toLowerCase().includes(stockQuery.trim().toLowerCase()));
+
+  useEffect(() => setSection(initialSection), [initialSection]);
 
   const get = useCallback(<T,>(path: string, body?: object) =>
     bakeryRequest<T>(client, workspace, path, body), [client, workspace]);
@@ -58,6 +67,7 @@ export function BakeryInventory({ client, workspace, library, back }: {
   useEffect(() => { if (client) void load(); }, [client, load]);
 
   async function save(body: object, existingId?: string) {
+    if (!client) return false;
     const payload = JSON.stringify(body);
     if (lastRequest.current?.payload !== payload) lastRequest.current = { payload, id: existingId ?? crypto.randomUUID() };
     setBusy(true); setNotice(""); setFailure("");
@@ -65,7 +75,8 @@ export function BakeryInventory({ client, workspace, library, back }: {
       const next = await get<InventorySnapshot>("inventory", { ...body, id: lastRequest.current.id });
       setLedger(next);
       lastRequest.current = null;
-      setNotice("Inventory saved.");
+      setNotice("state" in body && body.state === "purchased" ? "Purchase marked. Receive it to update stock." :
+        "state" in body && body.state === "received" ? "Purchase received into stock." : "Inventory saved.");
       return true;
     } catch (error) { setFailure(message(error)); return false; }
     finally { setBusy(false); }
@@ -86,42 +97,42 @@ export function BakeryInventory({ client, workspace, library, back }: {
     if (saved) { form.reset(); setLegacyKey(""); }
   }
 
-  return <section className="stack" aria-labelledby="bakery-inventory-title">
-    <div className="heading"><h1 id="bakery-inventory-title">Inventory and groceries</h1>
-      <Button tone="secondary" onClick={back}>Back to Home</Button></div>
+  const shoppingList = ledger?.shopping && <ShoppingList rows={ledger.shopping} items={ledger.items} busy={busy} save={save}
+    copied={(result) => result ? setNotice("Shopping list copied.") : setFailure("The shopping list could not be copied.")} />;
+  const shoppingInProgress = ledger?.shopping?.some((row) => row.state === "planned" || row.state === "purchased");
+
+  return <section className={`stack ${styles.operationalPage}`} aria-labelledby="bakery-inventory-title">
+    <div className={`heading ${styles.operationHeading}`}><h1 id="bakery-inventory-title">{section === "shopping" ? "Shopping" : "Inventory"}</h1>
+      <Button tone="ghost" onClick={back}>Back to Home</Button></div>
     {failure && <p className="notice error" role="alert">{failure}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    {client && <div><Button tone="secondary" disabled={busy} onClick={() => void load()}>Refresh inventory and orders</Button></div>}
-    {!client && <p>Sign in to manage ingredient and supply counts.</p>}
-    {ledger && <>
-      <section className="panel stack">
+    {(client || preview) && <div className="actions" aria-label="Inventory and shopping">
+      <Button tone={section === "shopping" ? "secondary" : "ghost"} aria-pressed={section === "shopping"} onClick={() => setSection("shopping")}>Shopping</Button>
+      <Button tone={section === "stock" ? "secondary" : "ghost"} aria-pressed={section === "stock"} onClick={() => setSection("stock")}>Stock counts</Button>
+      {client && <Button tone="ghost" disabled={busy} aria-label="Refresh inventory and orders" onClick={() => void load()}><RefreshCw size={18} aria-hidden="true" /> Refresh</Button>}
+    </div>}
+    {preview && <p className="muted">Fictional counts for preview.</p>}
+    {!client && !preview && <p>Sign in to manage ingredient and supply counts.</p>}
+    {busy && !ledger && <p role="status">Loading stock and orders…</p>}
+    {ledger && section === "shopping" && <>
+      {shoppingInProgress && shoppingList}
+      <section className="stack">
         <h2>Grocery needs</h2>
         <div className="actions"><Field label="Needed through"><input type="date" value={through} onChange={(event) => setThrough(event.target.value)} /></Field></div>
         {plan && forecast && <>
           {incompleteForecast &&
-            <div className="notice warning"><strong>Grocery needs are incomplete.</strong>
+            <details className="notice warning"><summary>Grocery needs are incomplete</summary>
               <ul>{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}
                 {[...new Set(forecast.missingConversions.map((issue) => issue.name + " (" + issue.unit + ")"))].map((issue) =>
                   <li key={issue}>Add an inventory item or approved conversion for {issue}.</li>)}
                 {[...new Set(forecast.days.filter((row) => row.missing === null).map((row) => row.item.name))].map((name) =>
                   <li key={name}>Count {name} to calculate its shortage.</li>)}
               </ul>
-            </div>}
+            </details>}
           {shoppingEstimates.length > 0 && <p>{allShortagesPriced ? "Estimated purchase total" : "Estimated cost of priced items"} {usd.format(shoppingTotal / 100)}.</p>}
-          {forecast.shopping.length > 0 && <ul>{forecast.shopping.map(({ item, day, amount, packages, estimatedCents }) =>
-            <li key={item.id}><strong>{item.name}</strong> · Buy {amount.toSignificantDigits(7).toString()} {item.base_unit} by {dateLabel(day)}
-              {packages && ` · ${packages.toString()} packs${item.pack_label ? ` of ${item.pack_label}` : ""}`}
-              {item.preferred_brand && ` · ${item.preferred_brand}`}
-              {item.preferred_store && ` · ${item.preferred_store}`}
-              {estimatedCents && ` · Estimate ${usd.format(estimatedCents.toNumber() / 100)}`}
-              {ledger.shopping && <div><Button tone="secondary" disabled={busy} onClick={() => void save({
-                action: "shopping_add", item: item.id, neededOn: day, label: item.name, store: item.preferred_store ?? undefined,
-                quantity: packages && item.pack_base_quantity ? packages.mul(item.pack_base_quantity).toNumber() : amount.toNumber(),
-                packs: packages?.toNumber(), estimateCents: estimatedCents?.toNumber(), suggested: true,
-              })}>Add {item.name} to shopping list</Button></div>}
-            </li>)}</ul>}
+          {forecast.shopping.length > 0 && <GroceryNeeds forecast={forecast} busy={busy} save={ledger.shopping ? save : undefined} />}
           {!forecast.shopping.length && !incompleteForecast && <p>No shortages for this period.</p>}
-          {forecast.days.length > 0 && <details><summary>Demand by date</summary>
+          {forecast.days.length > 0 && <details className={styles.disclosure}><summary>Demand by date</summary>
             <ul>{forecast.days.map(({ item, day, quantity, sources, missing }) =>
               <li key={day + item.id}>{dateLabel(day)} · {item.name} · Need {quantity.toSignificantDigits(7).toString()} {item.base_unit}
                 {missing === null ? " · Stock count needed" : missing.gt(0) ? ` · Short ${missing.toSignificantDigits(7).toString()} ${item.base_unit}` : ""}
@@ -129,15 +140,17 @@ export function BakeryInventory({ client, workspace, library, back }: {
           </details>}
         </>}
       </section>
-      {ledger.shopping && <ShoppingList rows={ledger.shopping} items={ledger.items} busy={busy} save={save}
-        copied={(result) => result ? setNotice("Shopping list copied.") : setFailure("The shopping list could not be copied.")} />}
-      <section className="panel stack">
-        <h2>Stock counts</h2>
+      {!shoppingInProgress && shoppingList}
+    </>}
+    {ledger && section === "stock" && <>
+      <section className="stack" aria-label="Stock counts">
+        <Field label="Find stock"><input type="search" value={stockQuery} onChange={(event) => setStockQuery(event.target.value)} /></Field>
         {!ledger.items.length && <p>Add your first ingredient or packaging supply.</p>}
-        {ledger.items.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy} save={save} />)}
+        {ledger.items.length > 0 && stockItems?.length === 0 && <p>No stock matches this search.</p>}
+        {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy || preview} save={save} />)}
       </section>
-      <section className="panel stack">
-        <h2>Add an ingredient or supply</h2>
+      <details className={styles.disclosure}>
+        <summary>Add an ingredient or supply</summary>
         <form onSubmit={(event) => void add(event)} className="stack">
           {ledger.legacy.length > 0 && <Field label="Carry over an existing stock count">
             <select value={legacyKey} onChange={(event) => setLegacyKey(event.target.value)}>
@@ -157,19 +170,79 @@ export function BakeryInventory({ client, workspace, library, back }: {
           </div>
           <div><Button type="submit" disabled={busy}>Add inventory item</Button></div>
         </form>
-      </section>
+      </details>
     </>}
   </section>;
+}
+
+function amountLabel(value: Decimal.Value, unit: string) {
+  return `${new Decimal(value).toSignificantDigits(7)} ${unit}`;
+}
+
+function GroceryNeeds({ forecast, busy, save }: {
+  forecast: ReturnType<typeof forecastInventory>; busy: boolean; save?: (data: object) => Promise<boolean>;
+}) {
+  const totalNeeds = new Map<string, Decimal>();
+  for (const { item, quantity } of forecast.days) {
+    totalNeeds.set(item.id, (totalNeeds.get(item.id) ?? new Decimal(0)).add(quantity));
+  }
+  const grouped = new Map<string, typeof forecast.shopping>();
+  for (const row of forecast.shopping) {
+    const store = row.item.preferred_store ?? "Any store";
+    if (!grouped.has(store)) grouped.set(store, []);
+    grouped.get(store)!.push(row);
+  }
+  return <div className="stack">
+    {[...grouped].map(([store, rows]) => <section className="stack compact" key={store}>
+      <h3>{store}</h3>
+      <ul className={styles.dividedList}>{rows.map(({ item, day, amount, packages, estimatedCents }) => {
+        const purchaseNote = [item.preferred_brand, estimatedCents == null ? null : `Est. ${usd.format(estimatedCents.toNumber() / 100)}`].filter(Boolean).join(" · ");
+        return <li key={item.id} className={styles.itemDetail}>
+          <div className="line"><strong>{item.name}</strong><time dateTime={day} className="muted">By {dateLabel(day, { weekday: "short", month: "short", day: "numeric" })}</time></div>
+          <dl className={styles.inlineMetrics}>
+            <div><dt>Need</dt><dd>{amountLabel(totalNeeds.get(item.id) ?? amount, item.base_unit)}</dd></div>
+            <div><dt>Have</dt><dd>{item.quantity === null ? "Not counted" : amountLabel(item.quantity, item.base_unit)}</dd></div>
+            {item.reserved > 0 && <div><dt>Reserved</dt><dd>{amountLabel(item.reserved, item.base_unit)}</dd></div>}
+            <div><dt>Buy</dt><dd>{amountLabel(amount, item.base_unit)}</dd></div>
+          </dl>
+          {packages && <small>Buy {packages.toString()} {packages.eq(1) ? "pack" : "packs"}{item.pack_label ? ` of ${item.pack_label}` : ""}</small>}
+          {purchaseNote && <small className="muted">{purchaseNote}</small>}
+          {save && <div><Button tone="secondary" disabled={busy} onClick={() => void save({
+            action: "shopping_add", item: item.id, neededOn: day, label: item.name, store: item.preferred_store ?? undefined,
+            quantity: packages && item.pack_base_quantity ? packages.mul(item.pack_base_quantity).toNumber() : amount.toNumber(),
+            packs: packages?.toNumber(), estimateCents: estimatedCents?.toNumber(), suggested: true,
+          })}>Add {item.name} to shopping list</Button></div>}
+        </li>;
+      })}</ul>
+    </section>)}
+  </div>;
 }
 
 function InventoryRow({ item, busy, save }: {
   item: InventoryItem; busy: boolean; save: (data: object) => Promise<boolean>;
 }) {
   const [movement, setMovement] = useState("count");
-  const quantity = item.quantity === null ? "Not counted" : `${item.quantity} ${item.base_unit} on hand`;
-  return <details>
-    <summary><strong>{item.name}</strong> · {quantity}{!!item.reserved && ` · ${item.reserved} reserved`}</summary>
-    <p>{item.last_counted_at ? `Counted ${pickupLabel(item.last_counted_at)}` : "No confirmed count date recorded."}
+  const available = item.quantity == null ? null : Math.max(0, item.quantity - item.reserved);
+  const needed = Math.max(item.minimum_quantity, 0);
+  const low = available != null && available < needed;
+  return <details className={styles.disclosure}>
+    <summary className="stock-refined-row" data-low={low}>
+      <span><strong>{item.name}</strong><small>{item.reserved > 0 ? amountLabel(item.reserved, item.base_unit) + " reserved" : item.kind === "packaging" ? "Packaging" : "Ingredient"}</small></span>
+      <span className="stock-refined-number"><strong>{available == null ? "Not counted" : amountLabel(available, item.base_unit)}</strong>
+        <small>{low ? "Below minimum" : available == null ? "Count needed" : "Available"}</small></span>
+      {available != null && needed > 0 && <meter className="stock-meter" data-low={low} min={0} max={needed}
+        value={Math.min(available, needed)} aria-label={`${item.name} available compared with minimum ${amountLabel(needed, item.base_unit)}`} />}
+    </summary>
+    <form className={`actions ${styles.quickCount}`} onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      void save({ action: "movement", item: item.id, revision: item.revision, kind: "count", quantity: Number(value(fields, "count")) });
+    }}>
+      <Field label={`Physical count in ${item.base_unit}`}><input name="count" type="number" inputMode="decimal" min="0" step="any" defaultValue={item.quantity ?? undefined} required /></Field>
+      <Button type="submit" tone="secondary" disabled={busy}>Save count</Button>
+    </form>
+    <details className={styles.disclosure}><summary>Stock details</summary>
+    <p>{item.quantity != null && <strong>{amountLabel(item.quantity, item.base_unit)} on hand · </strong>}{item.last_counted_at ? `Counted ${pickupLabel(item.last_counted_at)}` : "No confirmed count date recorded."}
       {item.last_movement_at && ` · Last movement ${pickupLabel(item.last_movement_at)}`}</p>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
@@ -212,6 +285,7 @@ function InventoryRow({ item, busy, save }: {
         <div><Button type="submit" disabled={busy}>Save conversion</Button></div>
       </form>
     </details>
+    </details>
   </details>;
 }
 
@@ -224,8 +298,8 @@ function ShoppingList({ rows, items, busy, save, copied }: {
     const store = row.store ?? "No store selected";
     stores.set(store, [...(stores.get(store) ?? []), row]);
   }
-  return <section className="panel stack">
-    <div className="heading"><h2>Shopping list</h2>
+  return <section className="stack">
+    <div className={`heading ${styles.operationHeading}`}><h2>Shopping list</h2>
       {rows.some((row) => row.state === "planned") && <Button tone="secondary" onClick={() => {
         const text = [...stores].map(([store, entries]) => [store, ...entries.filter((row) => row.state === "planned")
           .map((row) => [row.label, row.pack_count ? row.pack_count + " packs" : undefined, row.note].filter(Boolean).join(" · "))].join("\n")).join("\n\n");
@@ -236,9 +310,21 @@ function ShoppingList({ rows, items, busy, save, copied }: {
       <h3>{store}</h3>
       {entries.map((row) => {
         const stock = items.find((item) => item.id === row.item_id);
-        return <details key={row.id + row.revision}><summary>{row.label} · {row.state === "planned" ? "To buy" : row.state === "purchased" ? "Purchased" : "Received"}</summary>
+        return <article className={`stack compact ${styles.listLine}`} key={row.id}>
+          <div className="line">
+            <div className="stack compact"><strong>{row.label}</strong><small className="muted">
+              {row.state === "planned" ? "To buy" : row.state === "purchased" && stock ? "Purchased · awaiting receipt" : row.state === "purchased" ? "Purchased" : "Received"}
+              {row.quantity != null && stock && ` · ${amountLabel(row.quantity, stock.base_unit)}`}
+            </small></div>
+            {row.state === "planned" && (row.quantity != null || !stock) && <Button tone="secondary" disabled={busy}
+              aria-label={`Mark ${row.label} purchased`} onClick={() => void save({
+                action: "shopping_step", revision: row.revision, state: "purchased", expectedOn: easternDate(),
+              }, row.id)}><Check size={18} aria-hidden="true" /> Mark purchased</Button>}
+          </div>
+          <details key={row.id + row.revision}><summary>{row.state === "planned" ? "Purchase details" : row.state === "purchased" && stock ? "Receive into stock" : "Details"}</summary>
           <p>Needed {dateLabel(row.needed_on)}{row.pack_count && ` · ${row.pack_count} packs`}
-            {row.estimate_cents != null && ` · Estimated ${usd.format(row.estimate_cents / 100)}`}</p>
+            {row.estimate_cents != null && ` · Estimated ${usd.format(row.estimate_cents / 100)}`}
+            {row.expected_on && row.state === "purchased" && ` · Expected ${dateLabel(row.expected_on)}`}</p>
           {row.state === "planned" && <form className="stack" onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
@@ -276,7 +362,8 @@ function ShoppingList({ rows, items, busy, save, copied }: {
             <div><Button disabled={busy} type="submit">Receive into stock</Button></div>
           </form>}
           {row.state === "purchased" && !stock && <p>Personal shopping entry.</p>}
-        </details>;
+          </details>
+        </article>;
       })}
     </section>)}
     <details><summary>Add a shopping item</summary>

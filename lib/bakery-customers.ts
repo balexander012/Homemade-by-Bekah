@@ -25,3 +25,10 @@ export type CustomerProfile = CustomerRow & {
     items: string[];
   }[];
 };
+
+export type CustomerSubscriberOverview = {
+  email: number;
+  sms: number;
+  emailSending: boolean;
+  smsSending: boolean;
+};

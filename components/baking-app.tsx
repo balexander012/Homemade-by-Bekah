@@ -1,7 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { BookOpen, CalendarDays, Camera, ChefHat, LayoutDashboard, Settings2, ArrowRight, Clock3, ReceiptText } from "lucide-react";
+import { BookOpen, CalendarDays, Camera, ChefHat, LayoutDashboard, Settings2, ArrowRight, Clock3, ReceiptText, Ellipsis, ShoppingBag, Package, Globe2, Wallet, PanelTop, UsersRound } from "lucide-react";
 import type { Session as AuthSession, SupabaseClient } from "@supabase/supabase-js";
 import { easternDate, isLaunchCheckSession, timerTime, type Entry, type Selection } from "@/lib/domain";
 import { authStorageKey, browserClient, recordsOf } from "@/lib/store";
@@ -15,25 +16,39 @@ import { StartSession } from "./session";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
 import { BakeryToday } from "./bakery-today";
 import { BakeryFinance } from "./bakery-finance";
+import { BakeryCustomers } from "./bakery-customers";
 import { BakeryProduction } from "./bakery-production";
 import { BakeryInventory } from "./bakery-inventory";
 import { BakeryOrderHistory } from "./bakery-order-history";
 import { Photos } from "./photos";
 import { More, type Theme } from "./more";
+import { clearPhotoQueueForUser } from "@/lib/product-photo-browser";
+import { kitchenPreview } from "@/lib/design-preview";
+
+const Styleguide = dynamic(() => import("./styleguide").then((module) => module.Styleguide));
 
 const demoEnabled = process.env.NEXT_PUBLIC_LOCAL_DEMO === "1";
-const demoWorkspace = "10000000-0000-4000-8000-000000000000";
+const demoWorkspace = kitchenPreview ? "10000000-0000-4000-8000-000000000001" : "10000000-0000-4000-8000-000000000000";
 type WorkspaceChoice = { id: string; name: string };
-const financeEnabled = process.env.NEXT_PUBLIC_BAKERY_FINANCE_REPORT === "1";
+const financeEnabled = process.env.NEXT_PUBLIC_BAKERY_FINANCE_REPORT === "1" || (demoEnabled && kitchenPreview);
 const productionEnabled = process.env.NEXT_PUBLIC_BAKERY_PRODUCTION_BATCHES === "1";
-const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1";
+const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1" || (demoEnabled && kitchenPreview);
 const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
+const dashboardEnabled = process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1" || process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
 const nav = [
-  { label: "Today", icon: LayoutDashboard }, { label: "Recipes", icon: BookOpen },
-  { label: "Bake", icon: ChefHat }, { label: "Calendar", icon: CalendarDays },
-  { label: "Photos", icon: Camera }, { label: "Orders", icon: ReceiptText },
+  { label: "Today", icon: LayoutDashboard }, { label: "Orders", icon: ReceiptText },
+  { label: "Bake", icon: ChefHat }, { label: "Recipes", icon: BookOpen }, { label: "Photos", icon: Camera },
 ] as const;
-type Tab = typeof nav[number]["label"] | "More" | "Ideas" | "Inventory" | "Finance";
+const tools = [
+  { tab: "Calendar", label: "Planner", icon: CalendarDays },
+  { tab: "Shopping", label: "Shopping", icon: ShoppingBag, enabled: inventoryEnabled || dashboardEnabled },
+  { tab: "Inventory", label: "Inventory", icon: Package, enabled: inventoryEnabled },
+  { tab: "Website", label: "Website", icon: Globe2, enabled: dashboardEnabled },
+  { tab: "Customers", label: "Customers", icon: UsersRound, enabled: orderHistoryEnabled },
+  { tab: "Finance", label: "Money", icon: Wallet, enabled: financeEnabled },
+  { tab: "More", label: "Settings", icon: Settings2 },
+] as const;
+type Tab = typeof nav[number]["label"] | typeof tools[number]["tab"] | "Ideas" | "Styleguide" | "Menu";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
@@ -41,7 +56,7 @@ type Detail =
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
-  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/finance", More: "/settings", Ideas: "/ideas",
+  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/finance", More: "/settings", Ideas: "/ideas", Shopping: "/shopping", Website: "/website", Customers: "/customers", Styleguide: "/styleguide", Menu: "/more",
 };
 function pathFor(tab: Tab, detail?: Detail) {
   if (!detail) return tabPaths[tab];
@@ -203,6 +218,7 @@ export function BakingApp() {
             localStorage.removeItem(key);
           }
         }
+        await clearPhotoQueueForUser(userId);
       } catch { setError("Device storage could not be cleared. Close this tab and clear site data on a shared device."); }
     }
   }
@@ -211,9 +227,10 @@ export function BakingApp() {
   const selected = workspaces?.find((workspace) => workspace.id === workspaceId) ?? (workspaces?.length === 1 ? workspaces[0] : undefined);
   if (userId && selected && client) return <Workspace key={`${userId}:${selected.id}`} client={client}
     workspace={selected.id} identity={userId} signOut={() => void signOut()} />;
+  const initializing = !hydrated || (client && booting && online) || (userId && !workspaces);
   return <main className="signin"><section className="panel stack">
-    <Brand />
-    {!hydrated || (client && booting && online) || (userId && !workspaces) ? <p role="status">Opening your kitchen…</p> :
+    <Brand variant={initializing ? "primary" : "horizontal"} />
+    {initializing ? <p role="status">Opening your kitchen…</p> :
       userId && workspaces?.length ? <><h1>Choose a kitchen</h1>{workspaces.map((workspace) =>
         <Button onClick={() => setWorkspaceId(workspace.id)} key={workspace.id}>{workspace.name}</Button>)}</> :
       userId ? <><h1>Workspace access</h1><p>Your account needs an invitation to this baking workspace.</p><Button onClick={() => void signOut()}>Sign out</Button></> :
@@ -232,8 +249,14 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const photoStore = usePhotoStore(client, workspace);
   const [tab, setTab] = useState<Tab>("Today");
   const [detail, setDetail] = useState<Detail>();
+  const [requestedOrder, setRequestedOrder] = useState<string>();
   useEffect(() => {
-    const sync = () => { const state = locationState(); setTab(state.tab); setDetail(state.detail); };
+    const sync = () => {
+      const state = locationState();
+      setTab(state.tab);
+      setDetail(state.detail);
+      setRequestedOrder(new URLSearchParams(window.location.search).get("order") ?? undefined);
+    };
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
@@ -341,12 +364,14 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     setDetail(next);
     window.history.pushState(null, "", pathFor(related, next));
   };
-  const open = (next: Tab) => {
+  const open = (next: Tab, orderId?: string) => {
     setSelectedProductionBatch(undefined);
     setTab(next);
     setDetail(undefined);
-    if (window.location.pathname !== tabPaths[next] || window.location.search || window.location.hash)
-      window.history.pushState(null, "", tabPaths[next]);
+    setRequestedOrder(orderId);
+    const url = tabPaths[next] + (orderId ? "?order=" + encodeURIComponent(orderId) : "");
+    if (window.location.pathname + window.location.search !== url || window.location.hash)
+      window.history.pushState(null, "", url);
   };
   const edit = (date: string, event?: Entry<"event">) => navigate({ screen: "event", date, id: event?.id });
   const resume = (id: string) => navigate({ screen: "session", id });
@@ -355,6 +380,29 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (existing) resume(existing.id);
     else navigate({ screen: "start", date, eventId: planned?.id });
   };
+
+  const planDay = (date: string, batch?: string) => {
+    open("Calendar");
+    setDay(date);
+    setSelectedProductionBatch(batch);
+  };
+  const startForOrder = (versionId: string, target: number, date: string, productionBatchId?: string) => {
+    const existing = productionBatchId && allSessions.find(({ document }) => document.productionBatchId === productionBatchId && !document.cleared);
+    if (existing) resume(existing.id);
+    else navigate({ screen: "start", date, versionId, target, productionBatchId });
+  };
+  const ordersPanel = (view: "today" | "pickups" | "website" | "shopping" | "bake") =>
+    <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled}
+      activity={resumeEntry ? { title: resumeEntry.document.title,
+        recipe: store.library.versions.find(({ id }) => id === upcomingTimer?.timer.versionId)?.document.name,
+        timer: upcomingTimer ? { label: upcomingTimer.timer.label, clock: timerTime(upcomingTimer.timer.deadline - now) } : undefined,
+        resume: () => resume(resumeEntry.id) } : undefined}
+      client={client} workspace={workspace} library={store.library}
+      openOrders={(id) => open("Orders", id)} openShopping={() => open("Shopping")}
+      openWebsite={() => open("Website")} openInventory={inventoryEnabled ? () => open("Inventory") : undefined}
+      openProduction={productionEnabled ? planDay : undefined}
+      openFinance={financeEnabled ? () => open("Finance") : undefined}
+      showRecipe={(id) => navigate({ screen: "recipe", id })} startBake={startForOrder} />;
 
   function render() {
     if (store.loading) return <p role="status">Loading your baking workspace…</p>;
@@ -377,23 +425,43 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         setSelectedProductionBatch(active.document.productionBatchId);
       } : undefined} />;
     switch (tab) {
-      case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined}
-        openInventory={inventoryEnabled ? () => open("Inventory") : undefined}
-        openProduction={productionEnabled ? () => { setDay(today); open("Calendar"); } : undefined}
-        openFinance={financeEnabled ? () => open("Finance") : undefined} client={client} workspace={workspace} library={store.library}
-        showRecipe={(id) => navigate({ screen: "recipe", id })}
-        startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
-        <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} /></div>;
+      case "Today": return <div className="stack">
+        {dashboardEnabled && ordersPanel("today")}
+        <Today embedded={dashboardEnabled} leadingSession={dashboardEnabled && (client || kitchenPreview) ? resumeEntry?.id : undefined} today={today} now={now} store={store} edit={edit} start={start} resume={resume}
+          showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />
+      </div>;
+      case "Styleguide": return client ? <Styleguide /> : <section className="stack"><h1>Styleguide</h1><p>Sign in to view the styleguide.</p></section>;
+      case "Menu": return <section className="stack kitchen-menu"><h1>More</h1>
+        {tools.filter((item) => !("enabled" in item) || item.enabled).map(({ tab, label, icon: Icon }) =>
+          <button className="kitchen-summary" type="button" key={tab} onClick={() => open(tab)}>
+            <Icon aria-hidden="true" /><strong>{label}</strong><ArrowRight aria-hidden="true" />
+          </button>)}
+        {client && <button className="kitchen-summary" type="button" onClick={() => open("Styleguide")}>
+          <PanelTop aria-hidden="true" /><strong>Styleguide</strong><ArrowRight aria-hidden="true" />
+        </button>}
+      </section>;
+      case "Website": return ordersPanel("website");
+      case "Customers": return <BakeryCustomers client={client} workspace={workspace}
+        showOrder={(id) => open("Orders", id)} back={() => open("Menu")} />;
       case "Finance": return financeEnabled
         ? <BakeryFinance client={client} workspace={workspace} back={() => open("Today")} />
         : <div className="stack"><h1>Sales and costs</h1><p>Financial reporting is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
-      case "Inventory": return inventoryEnabled
-        ? <BakeryInventory client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
-        : <div className="stack"><h1>Inventory</h1><p>Inventory is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
-      case "Orders": return orderHistoryEnabled
-        ? <BakeryOrderHistory client={client} workspace={workspace} back={() => open("Today")} />
-        : <div className="stack"><h1>Orders</h1><p>Order history is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
-      case "Bake": return <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />;
+      case "Inventory":
+      case "Shopping": return inventoryEnabled
+        ? <BakeryInventory key={tab} initialSection={tab === "Inventory" ? "stock" : "shopping"}
+          client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
+        : ordersPanel("shopping");
+      case "Orders": return orderHistoryEnabled && client && requestedOrder !== "pickups"
+        ? <BakeryOrderHistory key={requestedOrder ?? "all"} initialOrderId={requestedOrder} client={client} workspace={workspace}
+          back={() => open("Today")} pickups={() => open("Orders", "pickups")} />
+        : ordersPanel("pickups");
+      case "Bake": return <div className="stack">
+        <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />
+        {dashboardEnabled && ordersPanel("bake")}
+        <button className="kitchen-summary" type="button" onClick={() => planDay(today)}>
+          <CalendarDays aria-hidden="true" /><strong>Production and planner</strong><ArrowRight aria-hidden="true" />
+        </button>
+      </div>;
       case "Calendar": return <div className="stack"><Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />
         {productionEnabled && client && <BakeryProduction client={client} workspace={workspace} library={store.library} day={day}
           selectedBatch={selectedProductionBatch}
@@ -414,28 +482,42 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
 
   const pending = Object.values(store.queue);
   const running = sessions.filter((item) => item.document.status === "Active");
-  const nextTimer = running.flatMap((item) => item.document.timers).filter((timer) => !timer.cancelled).sort((a, b) => a.deadline - b.deadline)[0];
-  return <PhotoContext.Provider value={photoStore}><div className="shell">
+  const upcomingTimer = running.flatMap((entry) => entry.document.timers
+    .filter((timer) => !timer.cancelled && timer.deadline > now).map((timer) => ({ timer, entry })))
+    .sort((a, b) => a.timer.deadline - b.timer.deadline)[0];
+  const resumeEntry = upcomingTimer?.entry ?? running[0];
+  const bakeLabel = resumeEntry ? "Resume baking" : "Start baking";
+  function bakingAction() {
+    return <button type="button" className="persistent-bake" onClick={() => resumeEntry ? resume(resumeEntry.id) : start(today)}>
+      {resumeEntry ? <Clock3 size={20} aria-hidden="true" /> : <ChefHat size={20} aria-hidden="true" />}
+      <span><strong>{bakeLabel}</strong>{upcomingTimer && <small>{upcomingTimer.timer.label} · {timerTime(upcomingTimer.timer.deadline - now)}</small>}</span>
+      <ArrowRight size={17} aria-hidden="true" />
+    </button>;
+  }
+  return <PhotoContext.Provider value={photoStore}><div className="shell kitchen-shell">
     <a href="#workspace" className="skip">Skip to content</a>
-    <aside className="rail">
-      <div className="rail-head"><img className="rail-logo" src="/brand/hb-app-icon.svg" alt="" width="48" height="48" />
-        <span className="rail-brand"><strong>Homemade by Bekah</strong><small>Kitchen workspace</small></span></div>
-      <nav aria-label="Main navigation" className={orderHistoryEnabled ? "with-orders" : undefined}>
-        {nav.filter(({ label }) => label !== "Orders" || orderHistoryEnabled).map(({ label, icon: Icon }) => <button type="button" key={label} aria-current={tab === label || (label === "Recipes" && tab === "Ideas") ? "page" : undefined} onClick={() => open(label)}>
-          <Icon size={21} strokeWidth={1.8} aria-hidden="true" /><span>{label === "Today" ? "Home" : label === "Calendar" ? "Planner" : label}</span>
-        </button>)}
+    <aside className="rail kitchen-rail">
+      <div className="rail-head"><Brand /></div>
+      <nav aria-label="Main navigation">
+        {nav.filter(({ label }) => label !== "Orders" || dashboardEnabled || orderHistoryEnabled).map(({ label, icon: Icon }) =>
+          <button type="button" key={label} aria-current={tab === label || (label === "Recipes" && tab === "Ideas") ? "page" : undefined} onClick={() => open(label)}>
+            <Icon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
+          </button>)}
       </nav>
-      <div className="rail-footer">
-        {running.length > 0 && <button type="button" className="rail-running" onClick={() => resume(running[0].id)}>
-          <Clock3 size={19} aria-hidden="true" /><span><strong>Resume baking</strong><small>{nextTimer ? timerTime(nextTimer.deadline - now) + " next timer" : running[0].document.title}</small></span><ArrowRight size={16}/></button>}
-        <button type="button" className="rail-settings" aria-current={tab === "More" ? "page" : undefined} onClick={() => open("More")}>
-          <Settings2 size={21} aria-hidden="true" /><span>Settings</span></button>
-      </div>
+      <nav aria-label="Workspace tools" className="kitchen-tools">
+        {tools.filter((item) => !("enabled" in item) || item.enabled).map(({ tab: destination, label, icon: Icon }) =>
+          <button type="button" key={destination} aria-current={tab === destination ? "page" : undefined} onClick={() => open(destination)}>
+            <Icon size={19} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
+          </button>)}
+      </nav>
+      <div className="rail-footer">{bakingAction()}</div>
     </aside>
     <main className="workspace" id="workspace">
-      <header className="mobile-topbar"><span>Homemade by Bekah</span><button type="button" aria-label="Settings" onClick={() => open("More")}><Settings2 size={22}/></button></header>
-      {running.length > 0 && detail?.screen !== "session" && <button type="button" className="mobile-resume" onClick={() => resume(running[0].id)}>
-        <Clock3 size={17} aria-hidden="true" /><strong>Resume baking</strong><span>{nextTimer ? timerTime(nextTimer.deadline - now) : ""}</span><ArrowRight size={17} aria-hidden="true"/></button>}
+      <header className="mobile-topbar">
+        <button type="button" className="mobile-planner" onClick={() => planDay(today)} aria-label="Planner"><CalendarDays size={22} aria-hidden="true" /></button>
+        <button type="button" onClick={() => open("Menu")} aria-label="More"><Ellipsis size={24} aria-hidden="true" /></button>
+      </header>
+      <div className="mobile-baking-action">{bakingAction()}</div>
       <div className="statusbar">
         {demo && <span className="hb-sync hb-sync--pending">Local demo</span>}
         {!store.online && <span role="status" className="hb-sync hb-sync--offline">Offline</span>}

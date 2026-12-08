@@ -208,8 +208,8 @@ function TaskRow({ task, store }: { task: Entry<"task">; store: WorkspaceStore }
   </div>;
 }
 
-export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes }: {
-  today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
+export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes, leadingSession, embedded = false }: {
+  embedded?: boolean; leadingSession?: string; today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
   start: (date: string, event?: Entry<"event">) => void; resume: (id: string) => void;
   showCalendar: (date: string) => void; showPhotos: () => void; showRecipes: () => void;
 }) {
@@ -243,7 +243,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
   const dismissed = tasks.filter((task) => task.document.status === "Dismissed" && task.document.date >= today);
   const sections = ["Preparation", "Baking", "Photography", "Wrap Up"] as const;
   const hasPrep = bakes.ingredients.length > 0 || bakes.equipment.length > 0;
-  const quiet = active.length === 0 && scheduled.length === 0 && marked.length === 0 && !adding;
+  const inlineSessions = active.filter(({ id }) => id !== leadingSession);
+  const quiet = inlineSessions.length === 0 && scheduled.length === 0 && marked.length === 0 && !adding;
   const addTask = adding && <form className="today-new-task" onSubmit={(e) => {
     e.preventDefault(); store.put("task", { title, date: today, section, status: "Open" }); setTitle(""); setAdding(false);
   }}>
@@ -253,24 +254,24 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
     <div className="actions"><Button type="submit">Save task</Button>
       <Button tone="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
   </form>;
-  return <div className="today-page">
-    <Heading title="Today’s Plan" detail={dateLabel(today)}>
-      <div className="actions today-page-actions">
-        <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
-        <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
-      </div>
-    </Heading>
+  const actions = <div className="actions today-page-actions">
+    <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
+    <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
+  </div>;
+  return <div className={embedded ? "today-page today-personal" : "today-page"}>
+    {embedded ? <header className="line"><h2>Kitchen planner</h2>{actions}</header>
+      : <Heading title="Today’s Plan" detail={dateLabel(today)}>{actions}</Heading>}
     {adding && <section className="panel stack compact today-task-add"><h2>New task</h2>{addTask}</section>}
-    {quiet ? <section className="today-quiet">
+    {quiet ? embedded ? null : <section className="today-quiet">
       <h2>Nothing urgent today</h2>
       <p className="muted">Plan a baking session or choose a recipe to work on.</p>
       <div className="actions"><Button onClick={() => edit(today)}>Plan a bake</Button>
         <Button tone="secondary" onClick={showRecipes}>Browse recipes</Button></div>
     </section> : <>
-      {active.length > 0 && <section className="today-live-section" aria-label="Active baking sessions">
-        <div className="today-section-heading"><h2>In the kitchen</h2>
-          <span className="today-section-count">{active.length} active</span></div>
-        <div className="today-live-list">{active.map((entry) => {
+      {inlineSessions.length > 0 && <section className="today-live-section" aria-label="Active baking sessions">
+        <div className="today-section-heading"><h2>{leadingSession ? "Other active bakes" : "In the kitchen"}</h2>
+          <span className="today-section-count">{inlineSessions.length} active</span></div>
+        <div className="today-live-list">{inlineSessions.map((entry) => {
           const total = entry.document.recipes.reduce((count, row) =>
             count + (versions.find((version) => version.id === row.versionId)?.document.steps.length ?? 0), 0);
           const completed = entry.document.recipes.reduce((count, row) => count + row.completed.length, 0);
@@ -279,7 +280,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
           const first = timers[0];
           return <article className="today-live-card" key={entry.id}>
             <div className="today-live-main">
-              <p className="eyebrow">Baking in progress</p>
+              {!embedded && <p className="eyebrow">Baking in progress</p>}
               <h3 title={entry.document.title}>{entry.document.title}</h3>
               <div className="today-live-progress">
                 <span>{completed} of {total} steps complete</span><span>{total ? Math.round(completed / total * 100) : 0}%</span>
@@ -287,7 +288,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
               <div className="today-progress-track" role="progressbar" aria-valuenow={completed}
                 aria-valuemin={0} aria-valuemax={total || 1} aria-label={"Progress for " + entry.document.title}>
                 <span style={{ width: (total ? completed / total * 100 : 0) + "%" }} /></div>
-              {step && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
+              {step && !embedded && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
               {first && <p className={"today-live-timer" + (first.deadline <= now ? " is-due" : "")}>
                 {first.deadline <= now ? "Timer overdue" : "Timer running"} · {first.label} · {timerTime(first.deadline - now)}
               </p>}
@@ -296,8 +297,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
           </article>;
         })}</div>
       </section>}
-      <div className="today-content-grid">
-        <section className="today-schedule-section stack compact" aria-label="Today's schedule">
+      {(!embedded || scheduled.length > 0 || marked.length > 0 || hasPrep) && <div className="today-content-grid">
+        {(!embedded || scheduled.length > 0) && <section className="today-schedule-section stack compact" aria-label="Today's schedule">
           <div className="today-section-heading"><h2>Today’s schedule</h2>
             <button type="button" className="today-text-link" onClick={() => showCalendar(today)}>Open planner <ChevronRight size={15}/></button></div>
           {scheduled.length > 0 ? <div className="today-event-list">
@@ -307,12 +308,12 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
                 edit={() => edit(day, entry)} start={() => start(day, entry)}
                 resume={running ? () => resume(running.id) : undefined} />;
             })}
-          </div> : <div className="today-schedule-empty">
+          </div> : embedded ? null : <div className="today-schedule-empty">
             <CalendarDays size={18}/><span>Nothing scheduled today.</span>
             <Button tone="ghost" onClick={() => edit(today)}>Add an event</Button>
           </div>}
-        </section>
-        <section className="today-todos panel stack compact" aria-label="Today's checklist">
+        </section>}
+        {(!embedded || marked.length > 0 || hasPrep) && <section className="today-todos panel stack compact" aria-label="Today's checklist">
           <div className="today-section-heading"><h2>To do</h2>
             <span className="today-section-count">{pending.length} left{marked.length ? " · " + done.length + " done" : ""}</span></div>
           {pending.length === 0 && <p className="today-all-done muted">{marked.length ? "All of today's tasks are complete." : "No tasks due today."}</p>}
@@ -331,8 +332,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
               {bakes.equipment.length > 0 && <p><strong>Equipment:</strong> {bakes.equipment.join(", ")}</p>}
             </div>
           </details>}
-        </section>
-      </div>
+        </section>}
+      </div>}
     </>}
     {(tomorrow.length > 0 || dismissed.length > 0 || coming.length > 0) && <section className="today-later panel stack compact">
       <div className="today-section-heading"><h2>Coming up</h2>

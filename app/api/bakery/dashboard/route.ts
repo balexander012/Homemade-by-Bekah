@@ -2,6 +2,7 @@ import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "@/lib/deployment-conf
 import { smsSendEnabled } from "@/lib/bakery-sms";
 import { z } from "zod";
 import { IntegrationError } from "@/lib/integration";
+import { readLegacyStorefrontStatus } from "@/lib/ordering-display";
 import { dashboardAction, type CatalogProductionProfile, type CheckoutCatalogItem, type Dashboard, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { bakeryFailure, bakeryRpc, boundedBody, liveAvailability, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 
@@ -32,7 +33,7 @@ async function dashboard() {
   const production = bakeryFeatureEnabled("PRODUCTION_BATCHES");
   const catalogProductionEnabled = bakeryFeatureEnabled("CATALOG_PRODUCTION");
   const scheduleEmail = bakeryFeatureEnabled("SCHEDULED_EMAILS") && bakeryFeatureEnabled("BROADCASTS");
-  const [data, availability, sandboxPickups, squareSync, checkoutCatalog, catalogProduction, scheduledEmail] = await Promise.all([
+  const [data, availability, sandboxPickups, squareSync, checkoutCatalog, catalogProduction, scheduledEmail, storefrontStatus] = await Promise.all([
     production ? bakeryRpc<Dashboard>("bakery_production_dashboard", { p_show_packing: packing })
       : bakeryRpc<Dashboard>(packing ? "bakery_packing_dashboard" : "bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
@@ -41,9 +42,13 @@ async function dashboard() {
       ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
     catalogProductionEnabled ? bakeryRpc<CatalogProductionProfile[]>("bakery_catalog_production_profiles") : null,
     scheduleEmail ? bakeryRpc<ScheduledWindowEmail[]>("bakery_scheduled_window_email") : null,
+    bakeryDeploymentEnv() === "production" && !bakeryFeatureEnabled("ORDER_WINDOWS") ? readLegacyStorefrontStatus() : null,
   ]);
-  return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, catalogProduction, scheduledEmail, canScheduleSms: smsSendEnabled(),
+  return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, catalogProduction, scheduledEmail, storefrontStatus, canScheduleSms: smsSendEnabled(),
     canRecordPacking: packing,
+    canManageOrdering: bakeryFeatureEnabled("ORDER_WINDOWS"),
+    canSendOrderEmail: bakeryFeatureEnabled("BROADCASTS"),
+    canManageProductPhotos: bakeryFeatureEnabled("PRODUCT_PHOTOS"),
     canReuseMappings: bakeryFeatureEnabled("REUSABLE_RECIPE_MAPPINGS"),
     canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }

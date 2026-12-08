@@ -77,6 +77,9 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070031_actual_material_costs.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070032_sms_send_preflight.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070033_catalog_production_profiles.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070035_chronological_pickup_lists.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070036_subscriber_overview.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261208154819_finance_activity.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -902,6 +905,17 @@ it("reports Square totals and actual fees once, with refunds and purchase spendi
     refunds: { count: 1, refunded: 100, feeAdjustments: -3 }, manual: { cash_sale: 500 },
     unmatchedRefunds: 0, missingPaymentRecords: 0, inventoryPurchases: { total: null, unpriced: 0 },
   });
+  const day = "2090-12-08";
+  await expect(invoke("finance_activity", kitchen, day, day)).resolves.toMatchObject({
+    days: [{ day, charged: 1200, refunded: 100 }],
+    recent: [{ kind: "refund", cents: 100 }, { kind: "sale", cents: 1200 }],
+  });
+  await expect(invoke("finance_activity", kitchen, "2090-12-07", "2090-12-07"))
+    .resolves.toEqual({ days: [], recent: [] });
+  await expect(invoke("finance_activity", randomUUID(), day, day)).resolves.toEqual({ days: [], recent: [] });
+  const privilege = await db.query(`select has_function_privilege('authenticated',
+    'public.bakery_finance_activity(uuid,date,date)', 'execute') as accessible`);
+  expect(privilege.rows).toEqual([{ accessible: false }]);
 });
 
 it("claims one new-order alert per authorized owner and isolates device deliveries", async () => {
@@ -1439,4 +1453,45 @@ it("requires an exact Square order binding and retains capacity until a verified
   await expect(invoke("sync_bound_checkout", kitchen, pending, decline, null, null, {})).resolves.toBe("applied");
   await expect(invoke("square_checkout_status", kitchen, pending)).resolves.toMatchObject({ state: "released", reason: "card_declined" });
   await reserve(randomUUID(), thirdTime);
+});
+
+
+it("starts each upcoming pickup page with its earliest eligible order without changing all-orders history", async () => {
+  const isolated = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [isolated]);
+  await db.query(`
+    insert into bakery.orders (id,workspace,buyer,pickup_at,total,status,test,input,items)
+    select gen_random_uuid(),$1,'Pickup ' || day, '2090-12-01 15:00:00+00'::timestamptz + (day-1) * interval '1 day',
+      1000,'paid',false,'{}'::jsonb,'[{"id":"box","label":"Cookies","quantity":1}]'::jsonb
+    from generate_series(1,28) as fixture(day)
+  `, [isolated]);
+  const ascending = await invoke<{buyer: string}[]>("order_history", isolated, { view: "upcoming", page: 0 });
+  expect(ascending.map((order) => order.buyer)).toEqual(Array.from({ length: 26 }, (_, index) => `Pickup ${index + 1}`));
+  const next = await invoke<{buyer: string}[]>("order_history", isolated, { view: "upcoming", page: 1 });
+  expect(next.map((order) => order.buyer)).toEqual(["Pickup 26", "Pickup 27", "Pickup 28"]);
+  const newest = await invoke<{buyer: string}[]>("order_history", isolated, { view: "all", page: 0 });
+  expect(newest[0]?.buyer).toBe("Pickup 28");
+});
+
+
+it("shows only confirmed subscribers within the requested workspace and protects counts from client roles", async () => {
+  const bakery = randomUUID();
+  const other = randomUUID();
+  await db.query("insert into public.workspaces values ($1),($2)", [bakery, other]);
+  await db.query(`
+    insert into bakery.marketing_contacts (workspace,email,status)
+    values ($1,'confirmed@example.test','confirmed'),($1,'pending@example.test','pending'),($1,'out@example.test','unsubscribed'),
+      ($2,'other@example.test','confirmed')
+  `, [bakery, other]);
+  await db.query(`
+    insert into bakery.sms_contacts(workspace,phone,status,requested_at)
+    values ($1,'+12025550111','confirmed',now()),($1,'+12025550112','pending',now()),
+      ($1,'+12025550113','stopped',now()),($2,'+12025550114','confirmed',now()),($2,'+12025550115','confirmed',now())
+  `, [bakery, other]);
+  expect(await invoke("subscriber_overview", bakery)).toEqual({ email: 1, sms: 1 });
+  expect(await invoke("subscriber_overview", other)).toEqual({ email: 1, sms: 2 });
+  await db.exec("set role authenticated");
+  try {
+    await expect(invoke("subscriber_overview", bakery)).rejects.toMatchObject({ code: "42501" });
+  } finally { await db.exec("reset role"); }
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { designCatalog, kitchenPreview } from "@/lib/design-preview";
+import { storefrontProductImage } from "@/lib/storefront-product-images";
 import { useEffect, useState } from "react";
 import { Camera } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -8,6 +10,7 @@ import { imageAccept, uploadPhoto, validatePhoto } from "@/lib/images";
 import { recordsOf } from "@/lib/store";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { Button, Field, Heading, Status, message } from "./ui";
+import { PhotographyStudio } from "./photography-studio";
 
 const uses = ["Website", "Instagram", "Facebook", "TikTok", "Product catalog", "Packaging"] as const;
 export function Photo({ client, path, alt }: { client: SupabaseClient; path: string; alt: string }) {
@@ -115,7 +118,7 @@ function ProductPhotos({ client, workspace, session, version, store }: {
       <Status>{approved === shots.length ? "Approved" : "Ready for photos"}</Status>
     </header>
     <section className="stack compact" aria-label="Photography shot list">
-      <div className="photos-section-heading"><h3>Shot list</h3><p className="muted">Select a shot to upload or update its status.</p></div>
+      <div className="photos-section-heading"><h3>Shot list</h3></div>
       <div className="photos-shot-list">{shots.map((name) => {
         const count = related.filter((item) => item.document.shot === name).length;
         const status = check[name] ?? "Not started";
@@ -128,7 +131,7 @@ function ProductPhotos({ client, workspace, session, version, store }: {
       })}</div>
     </section>
     <section className="photos-upload-panel stack compact" aria-label="Add baking photos">
-      <div className="photos-section-heading"><h3>Add photos</h3><p className="muted">Save photos to the selected shot.</p></div>
+      <div className="photos-section-heading"><h3>Add batch photos</h3></div>
       <form className="stack compact" onSubmit={(e) => { e.preventDefault(); void upload(); }}>
         <div className="photos-upload-fields">
           <Field label="Shot type"><select value={shot} onChange={(e) => setShot(e.target.value)}>
@@ -144,7 +147,7 @@ function ProductPhotos({ client, workspace, session, version, store }: {
             onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); setUploaded(0); }} />
             <span className="hb-btn hb-btn--app hb-btn--secondary" aria-hidden="true"><Camera size={17} /> Choose photos</span></label>
           <span className="photos-file-status muted">{files.length ? files.length + (files.length === 1 ? " photo selected" : " photos selected") : "Camera or photo library"}</span>
-          <Button type="submit" disabled={!store.online || busy || !files.length}>{busy ? "Uploading…" : "Upload" + (files.length ? " " + files.length : "")}</Button>
+          <Button tone="secondary" type="submit" disabled={!store.online || busy || !files.length}>{busy ? "Uploading…" : "Upload" + (files.length ? " " + files.length : "")}</Button>
           {uploaded > 0 && <span role="status">{uploaded} uploaded</span>}
         </div> : <p className="muted">Connect Supabase Storage to upload photos.</p>}
         {!store.online && <p className="muted">Reconnect to upload photos.</p>}
@@ -249,8 +252,17 @@ export function Photos({ store, client, workspace }: { store: WorkspaceStore; cl
   const keyOf = ({ session, version }: (typeof queue)[number]) => session.id + ":" + version.id;
   const active = queue.find((item) => keyOf(item) === selected) ?? queue[0];
   return <div className="photos-page">
-    <Heading title="Photos" detail="Product photography"/>
-    <p className="muted photos-page-intro">Manage finished-batch photos, choose hero shots, and record baking feedback.</p>
+    <Heading title="Photos" />
+    <PhotographyStudio client={client} workspace={workspace} online={store.online} />
+    {!client && kitchenPreview && <section className="stack compact" aria-label="Storefront photos">
+      <h2>Storefront photos</h2>
+      <div className="website-product-grid">{designCatalog.map(({ id, label }) => {
+        const src = storefrontProductImage(id);
+        return src ? <figure key={id} className="website-product-tile">
+          <span><img src={src} alt="" /></span><figcaption className="website-product-caption">{label}</figcaption>
+        </figure> : null;
+      })}</div>
+    </section>}
     {queue.length ? <div className="photos-layout">
       <aside className="photos-batch-nav" aria-label="Baking batches ready for photos">
         <div className="photos-batch-nav-heading"><h2>Ready for photos</h2><span className="muted">{queue.length}</span></div>
@@ -266,8 +278,7 @@ export function Photos({ store, client, workspace }: { store: WorkspaceStore; cl
       </aside>
       <div className="photos-detail">{active && <ProductPhotos key={keyOf(active)} client={client} workspace={workspace}
         session={active.session} version={active.version} store={store} />}</div>
-    </div> : <section className="panel photos-no-batches"><Camera size={24}/><h2>No batches ready for photos</h2>
-      <p className="muted">Completed baking steps appear here when a real batch is ready to photograph.</p></section>}
+    </div> : <p className="muted">No finished batches to photograph.</p>}
     {client && <References {...{ store, client, workspace }} />}
   </div>;
 }

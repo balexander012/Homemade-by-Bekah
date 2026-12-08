@@ -7,6 +7,7 @@ import type { WorkspaceStore } from "@/lib/use-workspace";
 import { cakePanLabel } from "@/lib/cake-scaling";
 import { Button, Field, Heading, message } from "./ui";
 import { RecipeImage } from "./recipe-photos";
+import { BakeTimeline } from "./bake-timeline";
 import { SideBySideSteps } from "./side-by-side";
 
 type View = "steps" | "prep" | "overview" | "finish";
@@ -66,7 +67,7 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
   return <div className="stack bake-landing">
     <Heading title="Bake" detail="Your kitchen"><Button onClick={start}><ChefHat size={18} aria-hidden="true" /> New baking session</Button></Heading>
     {(visible.length > 0 || managing) && <div className="bake-manage-bar">
-      <p className="muted">Only real baking sessions should stay in your kitchen history.</p>
+      <p className="muted">{visible.length} saved {visible.length === 1 ? "session" : "sessions"}</p>
       <Button tone="secondary" onClick={() => { if (managing) stopManaging(); else setManaging(true); }}>
         {managing ? "Done managing" : "Manage sessions"}
       </Button>
@@ -92,7 +93,12 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
     </section>}
     {active.length > 0 ? <section className="stack compact">
       <h2>Continue baking</h2>
-      <div className="bake-session-list">{active.map((item) => sessionRow(item, false))}</div>
+      <div className="bake-session-list">{active.map((item) => managing ? sessionRow(item, false) :
+        <article key={item.id} className="bake-manage-row bake-timeline-surface">
+          <header className="line"><div><h3>{item.document.title}</h3><small className="muted">{item.document.date}</small></div>
+            <Button tone="secondary" onClick={() => resume(item.id)}>Open session</Button></header>
+          <BakeTimeline session={item.document} library={store.library} now={now} />
+        </article>)}</div>
     </section> : !history.length ? <section className="panel empty-state tinted">
       <ChefHat size={28} aria-hidden="true"/>
       <h2 className="display">Ready for your next bake?</h2>

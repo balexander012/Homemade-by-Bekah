@@ -4,13 +4,21 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { closedAvailability, completeCookieMapping, pickupLabel, productionPlan, remaining, testedProductionRecipe, type CatalogProductionProfile, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PickupLine, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
-import { dateLabel, type Library } from "@/lib/domain";
+import { salesByProduct, type FinanceSummary } from "@/lib/bakery-finance";
+import { addDays, dateLabel, easternDate, type Library } from "@/lib/domain";
+import { designCatalog, designDashboard, designFinance, designStock, kitchenPreview } from "@/lib/design-preview";
 import { BakeryAlerts } from "./bakery-alerts";
+import { FulfillmentBoard } from "./fulfillment-board";
+import { bakeRows, KitchenOverview, type TodayBakeActivity, type TodayRevenue, type TodayShopping } from "./kitchen-overview";
+import { forecastInventory, type InventorySnapshot } from "@/lib/bakery-inventory";
+import Decimal from "decimal.js";
+import type { OrderHistoryDetail } from "@/lib/bakery-order-history";
+import type { OrderingDisplay } from "@/lib/ordering-display";
 import { PackagingFields, readPackaging } from "./bakery-packaging-fields";
 import { BakeryControls } from "./bakery-controls";
-import { Button, Field, message } from "./ui";
+import { Button, Field, Status, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; canRecordPacking?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; storefrontStatus?: OrderingDisplay | null; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; canRecordPacking?: boolean; canManageOrdering?: boolean; canManageProductPhotos?: boolean; canSendOrderEmail?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
@@ -21,20 +29,75 @@ const sampleOrders: Dashboard = {
   ],
 };
 
-export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory, openFinance, openProduction }: {
-  client: SupabaseClient | null; workspace: string; library: Library; showRecipe: (id: string) => void;
-  startBake: (version: string, target: number) => void; openOrders?: () => void; openInventory?: () => void; openFinance?: () => void;
-  openProduction?: () => void;
+type KitchenView = "today" | "pickups" | "website" | "shopping" | "bake";
+export function BakeryToday({ view, today, client, workspace, library, readyActionEnabled, activity, showRecipe, startBake, openOrders, openShopping, openWebsite, openInventory, openFinance, openProduction }: {
+  view: KitchenView; today: string; client: SupabaseClient | null; workspace: string; library: Library; readyActionEnabled?: boolean; activity?: TodayBakeActivity;
+  showRecipe: (id: string) => void; startBake: (version: string, target: number, day: string, batch?: string) => void;
+  openOrders: (id?: string) => void; openShopping: () => void; openWebsite: () => void;
+  openInventory?: () => void; openFinance?: () => void; openProduction?: (day: string, batch?: string) => void;
 }) {
   const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
   const enabled = demo || (client !== null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1");
-  const [result, setResult] = useState<DashboardResult | null>(demo ? { data: sampleOrders, availability: closedAvailability } : null);
+  const [result, setResult] = useState<DashboardResult | null>(() => demo
+    ? kitchenPreview ? designDashboard(today, new URLSearchParams(window.location.search).get("scenario") === "pickup-day")
+      : { data: sampleOrders, availability: closedAvailability } : null);
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const pendingRequest = useRef(false);
+  const [board, setBoard] = useState(false);
+  const [boardDetail, setBoardDetail] = useState<string>();
+  const canReadInventory = Boolean(openInventory);
   const [requestedOrder, setRequestedOrder] = useState<string | null>(null);
   const plan = useMemo(() => result ? productionPlan(result.data, library) : null, [result, library]);
+  const canReadFinance = Boolean(openFinance);
+  const [ledger, setLedger] = useState<InventorySnapshot | undefined>(() => demo && kitchenPreview && view === "today" ? designStock(today) : undefined);
+  const [revenue, setRevenue] = useState<TodayRevenue>();
+  useEffect(() => {
+    if (view !== "today") return;
+    const from = addDays(today, -29);
+    const totals = (summary: FinanceSummary) => {
+      const lines = salesByProduct(summary.productSales);
+      if (!lines.length && summary.square.payments > 0) return;
+      return { cents: lines.reduce((sum, product) => sum + product.gross, 0),
+        partial: summary.productSalesTruncated || summary.missingPaymentRecords > 0 || summary.undatedPayments > 0 ||
+          summary.productSales.length < summary.square.payments || summary.productSales.some(({ lines }) =>
+            !lines.length || lines.some((line) => !line.name || !Number.isInteger(line.quantity) || !Number.isInteger(line.grossCents))) };
+    };
+    if (demo && kitchenPreview) { setRevenue(totals(designFinance(from, today))); return; }
+    if (!client || !canReadFinance) return;
+    const abort = new AbortController();
+    const dates = new URLSearchParams({ from, through: today });
+    void bakeryRequest<FinanceSummary>(client, workspace, "finance?" + dates, undefined, abort.signal)
+      .then((summary) => { if (!abort.signal.aborted) setRevenue(totals(summary)); }).catch(() => {});
+    return () => abort.abort();
+  }, [client, canReadFinance, demo, workspace, view, today]);
+  useEffect(() => {
+    if (!client || !canReadInventory || view !== "today") return;
+    const abort = new AbortController();
+    void bakeryRequest<InventorySnapshot>(client, workspace, "inventory", undefined, abort.signal)
+      .then((stock) => { if (!abort.signal.aborted) setLedger(stock); }).catch(() => {});
+    return () => abort.abort();
+  }, [client, canReadInventory, workspace, view]);
+  const shopping = useMemo<TodayShopping | undefined>(() => {
+    if (!plan) return;
+    if (ledger) {
+      const forecast = forecastInventory(plan.datedDemand, ledger, {
+        incoming: (ledger.shopping ?? []).flatMap((row) => row.state === "purchased" && row.quantity && row.item_id && row.expected_on
+          ? [{ itemId: row.item_id, day: row.expected_on, quantity: new Decimal(row.quantity) }] : []),
+        otherCommitments: plan.otherCommitments,
+      });
+      const incomplete = Boolean(plan.missing.length || forecast.missingConversions.length || forecast.days.some(({ missing }) => missing === null));
+      if (!forecast.shopping.length) return { count: 0, partial: incomplete };
+      const prices = forecast.shopping.flatMap((row) => row.estimatedCents == null ? [] : [row.estimatedCents.toNumber()]);
+      return { count: forecast.shopping.length, by: forecast.shopping.map(({ day }) => day).sort()[0],
+        cents: prices.length ? prices.reduce((sum, cents) => sum + cents, 0) : undefined,
+        partial: prices.length !== forecast.shopping.length || incomplete };
+    }
+    const needed = new Set(plan.shortages.filter(({ shortage }) => shortage?.gt(0)).map(({ name, unit }) => JSON.stringify([name, unit])));
+    const by = plan.datedDemand.filter(({ name, unit }) => needed.has(JSON.stringify([name, unit]))).map(({ day }) => day).sort()[0];
+    return { count: needed.size, by };
+  }, [plan, ledger]);
   const trackingProduction = Boolean(result?.data.batchCommitments);
 
   const request = useCallback((update?: DashboardAction) =>
@@ -48,13 +111,13 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
       const current = await request();
       setResult(current);
       setFailure("");
-      if (current.canSyncSquare) {
+      if (view !== "bake" && current.canSyncSquare) {
         try { setResult(await request({ action: "sync_square_pickups", automatic: true })); }
         catch (error) { setFailure(`Square refresh failed. Showing saved orders. ${message(error)}`); }
       }
     } catch (error) { setResult(null); setFailure(message(error)); }
     finally { pendingRequest.current = false; setBusy(false); }
-  }, [request]);
+  }, [request, view]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -101,21 +164,80 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
     finally { pendingRequest.current = false; setBusy(false); }
   }
 
-  if (!enabled) return null;
-  return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
-    <div className="heading"><h2 id="bakery-today-title">Bakery orders</h2>
-      <div className="actions">{openFinance && <Button tone="secondary" onClick={openFinance}>Sales and costs</Button>}{openOrders && <Button tone="secondary" onClick={openOrders}>View orders</Button>}
-      {client && <Button tone="secondary" disabled={busy} onClick={() => {
-        if (result?.canSyncSquare) void save({ action: "sync_square_pickups" });
-        else void refresh();
-      }}>{result?.canSyncSquare ? "Sync Square orders" : "Refresh orders"}</Button>}</div>
-    </div>
-    {demo && <p className="notice">Practice orders only.</p>}
+  const title = { today: "Today’s Plan", pickups: "Pickups", website: "Website", shopping: "Shopping", bake: "Production schedule" }[view];
+  const controls = result && !demo && <BakeryControls windows={result.data.windows} availability={result.availability}
+    catalog={result.checkoutCatalog} catalogProduction={result.catalogProduction} canScheduleSms={result.canScheduleSms}
+    scheduledEmail={result.scheduledEmail} canManageOrdering={result.canManageOrdering} canManageProductPhotos={result.canManageProductPhotos} canSendOrderEmail={result.canSendOrderEmail} save={save} busy={busy} library={library} />;
+  const sync = result?.squareSync && <SquareSync status={result.squareSync} busy={busy} save={save} />;
+  const review = plan && <>
+    {plan.missing.length > 0 && <ul className="kitchen-issues">{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+    {plan.unresolved.map((order) => <p key={order.id}>Confirm payment for {pickupLabel(order.pickup_at)}.</p>)}
+    {plan.refundReview.map((order) => <RefundReview key={order.id + order.refund} order={order} save={save} busy={busy} />)}
+    {sync}
+  </>;
+  const refreshAction = (label?: string) => client && <Button tone="secondary" disabled={busy} onClick={() => {
+    if (result?.canSyncSquare) void save({ action: "sync_square_pickups" });
+    else void refresh();
+  }}>{label ?? (result?.canSyncSquare ? "Sync Square orders" : "Refresh orders")}</Button>;
+  const feedback = <>
     {failure && <p role="alert" className="notice error">{failure}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     {!result && !failure && <p role="status">Checking orders…</p>}
-    {result?.squareSync && <SquareSync status={result.squareSync} busy={busy} save={save} />}
-    {result?.sandboxPickups && <section className="panel stack">
+  </>;
+  if (!enabled) return <section className="stack"><h1>{title}</h1><p className="muted">Ordering tools are unavailable on this connection.</p></section>;
+  if (view === "today") return <div className="stack">
+    <header className="kitchen-title"><p className="muted">{dateLabel(today)}</p><h1>{title}</h1></header>
+    {feedback}
+    {result && plan && <KitchenOverview today={today} data={result.data} availability={result.availability} storefrontStatus={result.storefrontStatus}
+      plan={plan} sync={result.squareSync ?? undefined} demo={demo} busy={busy} review={review} tools={refreshAction()}
+      initialOrder={requestedOrder} activity={activity} shopping={shopping} revenue={revenue}
+      orderTools={(order) => <>
+        {client && readyActionEnabled && easternDate(new Date(order.pickup_at)) === today &&
+          <PickupKitchenActions client={client} workspace={workspace} orderId={order.id} />}
+        {order.items.filter((item) => remaining(order, item) > 0).map((item) =>
+          !demo && (!item.mapping || !completeCookieMapping(item)) ? <PickupRecipeForm key={item.id} library={library}
+            orderId={order.id} item={item} save={save} busy={busy} canReuse={Boolean(result.canReuseMappings && !order.manual_confirmed_at)} /> : null)}
+        {order.packing && <OrderPacking orderId={order.id} packing={order.packing} save={save} busy={busy} />}
+      </>}
+      showRecipe={showRecipe} startBake={startBake} openOrders={openOrders} openWebsite={openWebsite}
+      openShopping={openShopping} openProduction={openProduction}
+      markPickup={(id) => save({ action: "pickup", orderId: id })} />}
+  </div>;
+  if (view === "bake") {
+    const rows = plan ? bakeRows(plan).filter(({ batch }) => batch && batch.status !== "complete") : [];
+    if (!rows.length) return failure ? feedback : null;
+    const dates = [...new Set(rows.map(({ batch }) => batch!.scheduled_on))].sort();
+    return <section className="scheduled-bakes stack" aria-label={title}>
+      <h2>{title}</h2>
+      {dates.map((day) => <div key={day} className="bake-date-group">
+        <h3>{dateLabel(day)}</h3>
+        {rows.filter(({ batch }) => batch?.scheduled_on === day).map(({ bake, batch, count }) =>
+          <div key={batch!.id} className="scheduled-bake-row">
+            <span><strong>{bake.name}</strong><small>Pickup {dateLabel(bake.day, { weekday: "short", month: "short", day: "numeric" })}</small></span>
+            <span className="scheduled-quantity"><strong>{count}</strong> {bake.unit}</span>
+            <Button tone="secondary" onClick={() => openProduction ? openProduction(bake.day, batch!.id) :
+              startBake(bake.versionId, count, day, batch!.id)}>Open batch</Button>
+          </div>)}
+      </div>)}
+    </section>;
+  }
+  if (view === "website") return <section className="stack">
+    <div className="line"><h1>{title}</h1><a className="inline-link" href="https://madebybekah.com/" target="_blank" rel="noreferrer">View website</a></div>
+    {feedback}
+    {controls}
+    {demo && kitchenPreview && result && <BakeryControls preview windows={[]} availability={result.availability} catalog={designCatalog}
+      canManageOrdering={false} library={library} busy={false} save={save} />}
+    {client && <BakeryAlerts client={client} />}
+  </section>;
+  return <section className="stack bakery-today" aria-labelledby="bakery-today-title">
+    <div className="line"><h1 id="bakery-today-title">{title}</h1>
+      <div className="actions">{view === "pickups" && refreshAction()}
+        {view === "pickups" && openFinance && <Button tone="ghost" onClick={openFinance}>Sales and costs</Button>}</div>
+    </div>
+    {demo && <p className="muted">Practice orders only.</p>}
+    {feedback}
+    {view === "pickups" && sync}
+    {view === "pickups" && result?.sandboxPickups && <section className="panel stack">
       <div className="line"><h3>Square Sandbox pickups</h3>
         <Button tone="secondary" disabled={busy} onClick={() => void save({ action: "sync_sandbox_pickups" })}>Sync Sandbox pickups</Button>
       </div>
@@ -125,27 +247,22 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
         </li>)}</ul> : <p>No reconciled test orders yet.</p>}
     </section>}
     {result && plan && <>
-      <div className="cols">
-        <section className="panel stack">
-          <div className="line"><h3>What to bake</h3>
-            {trackingProduction && openProduction && <Button tone="secondary" onClick={openProduction}>Open production plan</Button>}</div>
-          {!plan.groups.length && <p>No open confirmed orders.</p>}
-          {plan.groups.length > 0 && <ul>{plan.groups.map((row) =>
-            <li key={JSON.stringify(row)}><strong>{row.quantity} × {row.label}</strong> · {dateLabel(row.day)}</li>)}</ul>}
-          {plan.bakes.map((row) => <div className="stack" key={row.day + row.versionId}>
-            <strong>{row.name} · {row.target} {row.unit} · {dateLabel(row.day)}</strong>
-            {trackingProduction && <small>{[
-              row.complete > 0 && `${row.complete} baked`,
-              row.active > 0 && `${row.active} in progress`,
-              row.planned > 0 && `${row.planned} planned`,
-              row.unplanned > 0 && `${row.unplanned} to plan`,
-              row.review && "Review batch changes",
-            ].filter(Boolean).join(" · ")}</small>}
-            <div className="actions"><Button tone="secondary" onClick={() => showRecipe(row.versionId)}>Recipe</Button>
-              {!trackingProduction && <Button disabled={row.target > 100000} onClick={() => startBake(row.versionId, row.target)}>Start baking</Button>}</div>
-          </div>)}
-          {plan.missing.length > 0 && <div><details><summary>Production checks ({plan.missing.length})</summary><ul>{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}</ul></details></div>}
-        </section>
+      {view === "pickups" && <div className="stack">
+        {kitchenPreview && demo && <div className="actions" role="group" aria-label="Order layout">
+          <Button tone={board ? "ghost" : "secondary"} aria-pressed={!board} onClick={() => setBoard(false)}>Schedule</Button>
+          <Button tone={board ? "secondary" : "ghost"} aria-pressed={board} onClick={() => setBoard(true)}>Board</Button>
+        </div>}
+        {board && <FulfillmentBoard orders={result.data.orders} choose={(id) => {
+          setBoardDetail(id);
+          document.getElementById(`order-${id}`)?.scrollIntoView({ block: "center" });
+        }} />}
+        {board && boardDetail && !plan.orders.some(({ id }) => id === boardDetail) && (() => {
+          const order = result.data.orders.find(({ id }) => id === boardDetail);
+          return order && <section className="panel stack" aria-label="Order details">
+            <strong>{order.buyer} · {pickupLabel(order.pickup_at)}</strong>
+            <ul>{order.items.map((item) => <li key={item.id}>{item.quantity} × {item.label}</li>)}</ul>
+          </section>;
+        })()}
         <section className="panel stack">
           <h3>Pickup schedule</h3>
           {!plan.orders.length && <p>No pickups waiting.</p>}
@@ -161,15 +278,16 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
               </li>)}</ul>
             {order.packing && <OrderPacking orderId={order.id} packing={order.packing} busy={busy} save={save} />}
             {order.status === "held"
-              ? <p>Payment due. {openOrders && <Button tone="secondary" onClick={openOrders}>Open Orders to record payment</Button>}</p>
+              ? <p>Payment due. {openOrders && <Button tone="secondary" onClick={() => openOrders(order.id)}>Open Orders to record payment</Button>}</p>
               : <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>}
           </article>)}
           {result.data.orders.some((order) => order.picked_up_at) &&
             <div><details><summary>Completed pickups</summary><ul>{result.data.orders.filter((order) => order.picked_up_at)
               .map((order) => <li key={order.id}>{pickupLabel(order.pickup_at)} · {order.buyer}</li>)}</ul></details></div>}
         </section>
-      </div>
-      <section className="panel stack"><h3>What to buy</h3>
+      </div>}
+      {view === "shopping" && <section className="stack" aria-label="What to buy">
+        {plan.missing.length > 0 && <p className="warning">Some orders still need recipes or packaging before shopping quantities can be calculated.</p>}
         {openInventory ? <div><Button tone="secondary" onClick={openInventory}>Inventory and groceries</Button></div> : <>
         {!plan.shortages.length && <p>Map recipes and packaging to see the shopping list.</p>}
         {plan.shortages.map((item) => <form className="line" key={item.key + item.revision} onSubmit={(event) => {
@@ -183,17 +301,52 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             <Button type="submit" tone="secondary" disabled={busy}>Save stock</Button></>}
         </form>)}
         </>}
-      </section>
-      {(plan.refundReview.length > 0 || plan.unresolved.length > 0) && <section className="panel stack">
+      </section>}
+      {view === "pickups" && (plan.refundReview.length > 0 || plan.unresolved.length > 0) && <section className="panel stack">
         <h3>Needs review</h3>
         {plan.unresolved.map((order) => <p key={order.id}>Payment not confirmed · order {order.id} · {pickupLabel(order.pickup_at)}</p>)}
         {plan.refundReview.map((order) => <RefundReview key={order.id + order.refund} order={order} save={save} busy={busy} />)}
       </section>}
-      {client && <BakeryAlerts client={client} />}
-      {!demo && <BakeryControls windows={result.data.windows} availability={result.availability} catalog={result.checkoutCatalog} catalogProduction={result.catalogProduction} canScheduleSms={result.canScheduleSms} scheduledEmail={result.scheduledEmail}
-        save={save} busy={busy} library={library} />}
+
     </>}
   </section>;
+}
+
+function PickupKitchenActions({ client, workspace, orderId }: {
+  client: SupabaseClient; workspace: string; orderId: string;
+}) {
+  const [state, setState] = useState<OrderHistoryDetail>();
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void bakeryRequest<{ order: OrderHistoryDetail }>(client, workspace, "orders?id=" + orderId, undefined, controller.signal)
+      .then(({ order }) => setState(order))
+      .catch(() => { if (!controller.signal.aborted) setFailure("Open the order to check readiness."); });
+    return () => controller.abort();
+  }, [client, workspace, orderId]);
+
+  async function advance(next: "preparing" | "ready") {
+    if (!state || busy) return;
+    setBusy(true);
+    setFailure("");
+    try {
+      await bakeryRequest<{ saved: boolean }>(client, workspace, "orders", {
+        id: orderId, revision: state.kitchen_revision, next,
+      });
+      const { order } = await bakeryRequest<{ order: OrderHistoryDetail }>(client, workspace, "orders?id=" + orderId);
+      setState(order);
+    } catch (error) { setFailure(message(error)); }
+    finally { setBusy(false); }
+  }
+
+  const status = state?.square_fulfillment_state === "PREPARED" ? "ready" : state?.kitchen_state;
+  return <div className="stack compact" aria-live="polite">
+    {status === "new" && <div><Button tone="secondary" disabled={busy} onClick={() => void advance("preparing")}>Start prep</Button></div>}
+    {status === "preparing" && <div><Button tone="secondary" disabled={busy} onClick={() => void advance("ready")}>Mark ready</Button></div>}
+    {status === "ready" && <Status>Ready</Status>}
+    {failure && <p className="warning">{failure}</p>}
+  </div>;
 }
 
 function SquareSync({ status, save, busy }: {
