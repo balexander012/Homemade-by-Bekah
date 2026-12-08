@@ -241,6 +241,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const [now, setNow] = useState(Date.now);
   const today = easternDate(new Date(now));
   const [day, setDay] = useState(today);
+  const [selectedProductionBatch, setSelectedProductionBatch] = useState<string>();
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const theme = localStorage.getItem("bekah-theme");
@@ -341,6 +342,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     window.history.pushState(null, "", pathFor(related, next));
   };
   const open = (next: Tab) => {
+    setSelectedProductionBatch(undefined);
     setTab(next);
     setDetail(undefined);
     if (window.location.pathname !== tabPaths[next] || window.location.search || window.location.hash)
@@ -368,10 +370,16 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target}
       initialFrostingTarget={detail.frostingTarget} initialCakePans={detail.cakePans} productionBatchId={detail.productionBatchId} store={store}
       close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
-    if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
+    if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")}
+      reviewProduction={productionEnabled && active.document.productionBatchId ? () => {
+        open("Calendar");
+        setDay(active.document.date);
+        setSelectedProductionBatch(active.document.productionBatchId);
+      } : undefined} />;
     switch (tab) {
       case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined}
         openInventory={inventoryEnabled ? () => open("Inventory") : undefined}
+        openProduction={productionEnabled ? () => { setDay(today); open("Calendar"); } : undefined}
         openFinance={financeEnabled ? () => open("Finance") : undefined} client={client} workspace={workspace} library={store.library}
         showRecipe={(id) => navigate({ screen: "recipe", id })}
         startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
@@ -388,6 +396,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       case "Bake": return <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />;
       case "Calendar": return <div className="stack"><Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />
         {productionEnabled && client && <BakeryProduction client={client} workspace={workspace} library={store.library} day={day}
+          selectedBatch={selectedProductionBatch}
           bake={(batch, versionId) => {
             const existing = allSessions.find(({ document }) => document.productionBatchId === batch.id);
             if (existing) resume(existing.id);

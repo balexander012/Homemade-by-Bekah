@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
+import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order, type ProductionBatchProgress } from "../lib/bakery-orders";
+import { forecastInventory, type InventorySnapshot } from "../lib/bakery-inventory";
 import * as bakeryServer from "../lib/bakery-server";
 import { productionSchedule, productionSupplies } from "../lib/bakery-production";
 import { beginSquareCheckout, linkedPickup, paymentSnapshot, reconcilePayments, squareOrderBinding, verifySquareEvent } from "../lib/bakery-square";
@@ -45,6 +46,39 @@ it("removes packing supplies already consumed from forecasts while keeping bakin
   expect(plan(recorded).datedDemand.map((item) => [item.kind, item.name])).toEqual([["ingredient", "Flour"]]);
   expect(plan(recorded).bakes[0].target).toBe(12);
   expect(plan({ ...recorded, state: "review" }).missing).toContainEqual(expect.stringContaining("Review packaging already used"));
+});
+
+it("forecasts scheduled batches and replacement yield once against available inventory", () => {
+  const batch = (id: string, target: number, status: ProductionBatchProgress["status"],
+    values: Partial<ProductionBatchProgress> = {}): ProductionBatchProgress =>
+    ({ id, target, status, scheduled_on: "2026-12-11", actual_yield: null, yield_waste: null, usage_recorded_at: null, ...values });
+  const requirement = { line_id: "cookie", version_id: version.id, needs_review: false, units_required: 12, batches: [
+    batch("baked", 8, "complete", { actual_yield: 8, yield_waste: 1, usage_recorded_at: "2026-12-10T20:00:00Z" }),
+    batch("scheduled", 3, "planned"),
+    batch("mixed", 1, "active", { usage_recorded_at: "2026-12-11T20:00:00Z" }),
+    batch("old", 2, "canceled"),
+  ] };
+  const input: Dashboard = { orders: [{ ...paid, refund: 0, production: [requirement] }], windows: [], stock: [],
+    batchCommitments: [{ batchId: "scheduled", itemId: "flour", day: "2026-12-11", quantity: 30 },
+      { batchId: "unrelated-needs-review", itemId: "flour", day: "2026-12-10", quantity: 15 }] };
+  const plan = productionPlan(input, library);
+  expect(plan.bakes).toMatchObject([{ target: 12, complete: 7, planned: 3, active: 1, unplanned: 1, review: false }]);
+  expect(plan.datedDemand.filter((row) => row.kind === "ingredient").map((row) => [row.day, row.quantity.toNumber()]))
+    .toEqual([["2026-12-12", 10], ["2026-12-11", 30]]);
+  expect(plan.otherCommitments.map((row) => row.quantity.toNumber())).toEqual([15]);
+  const inventory: InventorySnapshot = {
+    items: [{ id: "flour", name: "Flour", kind: "ingredient", base_unit: "g", quantity: 50, minimum_quantity: 0, revision: 0,
+      reserved: 45, preferred_brand: null, preferred_store: null, pack_base_quantity: null, pack_label: null,
+      last_counted_at: null, last_movement_at: null, legacy_key: null, last_purchase: null }],
+    conversions: [{ name: "flour", unit: "g", item_id: "flour", base_per_unit: 1 }], legacy: [],
+  };
+  const forecast = forecastInventory(plan.datedDemand, inventory, { otherCommitments: plan.otherCommitments });
+  expect(forecast.shopping.map((row) => [row.day, row.amount.toNumber()])).toEqual([["2026-12-12", 5]]);
+  requirement.needs_review = true;
+  const revised = productionPlan(input, library);
+  expect(revised.datedDemand.map((row) => row.kind)).toEqual(["packaging"]);
+  expect(revised.otherCommitments.map((row) => row.quantity.toNumber())).toEqual([30, 15]);
+  expect(revised.bakes[0].review).toBe(true);
 });
 
 it("includes only explicitly confirmed manual pickups in the unpaid bake plan", () => {

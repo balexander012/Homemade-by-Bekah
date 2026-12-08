@@ -69,6 +69,7 @@ export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
   status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
   refund_reviewed: number; items: PickupLine[]; cancelled_lines: Record<string, number>;
+  production?: OrderProduction[];
   packing?: {
     state: "ready" | "missing"; token: string;
     supplies: { id: string; name: string; unit: string; expected: number }[]; issues: string[];
@@ -88,7 +89,16 @@ export type OrderingWindow = {
   variants: Variant[]; slots: { pickup_at: string; capacity: number }[];
 };
 export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status" | "cancelled_at" | "picked_up_at">;
-export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
+export type ProductionBatchProgress = {
+  id: string; status: "planned" | "active" | "complete" | "canceled"; target: number; scheduled_on: string;
+  actual_yield: number | null; yield_waste: number | null; usage_recorded_at: string | null;
+};
+type OrderProduction = {
+  line_id: string; version_id: string; units_required: number; needs_review: boolean; batches: ProductionBatchProgress[];
+};
+type BatchCommitment = { batchId: string; itemId: string; day: string; quantity: number };
+export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[];
+  batchCommitments?: BatchCommitment[] };
 export type ScheduledWindowEmail = { window: string; kind: "orders_open" | "orders_closing"; sendAt: string; state: string };
 export type SquareSyncStatus = {
   checkedThrough: string | null;
@@ -148,6 +158,18 @@ export function testedProductionRecipe(recipe: Recipe) {
     (Boolean(recipe.doughYield) || recipe.yieldHigh === undefined || recipe.yieldHigh === recipe.yieldLow);
 }
 
+export function productionProgress(units: number, batches: readonly ProductionBatchProgress[]) {
+  let planned = 0;
+  let active = 0;
+  let complete = 0;
+  for (const batch of batches) {
+    if (batch.status === "planned") planned += batch.target;
+    if (batch.status === "active") active += batch.target;
+    if (batch.status === "complete") complete += (batch.actual_yield ?? 0) - (batch.yield_waste ?? 0);
+  }
+  return { planned, active, complete, unplanned: Math.max(0, units - planned - active - complete) };
+}
+
 export function productionPlan(data: Dashboard, library: Library) {
   const open = data.orders.filter((order) => !order.picked_up_at && !order.cancelled_at && !order.test);
   const orders = open.filter((order) => (order.status === "paid" || (order.status === "held" && order.manual_confirmed_at) ||
@@ -155,7 +177,9 @@ export function productionPlan(data: Dashboard, library: Library) {
     order.items.some((line) => remaining(order, line) > 0))
     .sort((a, b) => Date.parse(a.pickup_at) - Date.parse(b.pickup_at) || a.id.localeCompare(b.id));
   const groups = new Map<string, { day: string; label: string; quantity: number }>();
+  const bakeGroups = new Map<string, { day: string; versionId: string; target: number; planned: number; active: number; complete: number; unplanned: number; review: boolean }>();
   const prep = new Map<string, { day: string; versionId: string; target: number }>();
+  const forecastedBatches = new Set<string>();
   const supply = new Map<string, { name: string; unit: string; amount: Decimal }>();
   const datedDemand: DatedDemand[] = [];
   const missing = new Set<string>();
@@ -166,6 +190,11 @@ export function productionPlan(data: Dashboard, library: Library) {
     const key = stockKey(name, unit);
     const current = supply.get(key);
     supply.set(key, { name, unit, amount: (current?.amount ?? new Decimal(0)).add(amount) });
+  }
+  function planIngredients(day: string, versionId: string, target: number) {
+    if (target <= 0) return;
+    const key = JSON.stringify([day, versionId]);
+    prep.set(key, { day, versionId, target: (prep.get(key)?.target ?? 0) + target });
   }
   for (const order of orders) {
     const day = easternDate(new Date(order.pickup_at));
@@ -192,26 +221,51 @@ export function productionPlan(data: Dashboard, library: Library) {
       if (!packingRecorded) {
         for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label, "packaging");
       }
+      const unitsByVersion = new Map<string, number>();
       for (const part of line.mapping?.parts ?? []) {
-        const version = versions.get(part.versionId);
+        unitsByVersion.set(part.versionId, (unitsByVersion.get(part.versionId) ?? 0) + part.units * quantity);
+      }
+      for (const [versionId, units] of unitsByVersion) {
+        const version = versions.get(versionId);
         if (!version || !testedProductionRecipe(version.document) ||
           (!line.mapping?.productionApproved && library.approvals[version.recipe_id] !== version.id)) {
           missing.add(`${version?.document.name ?? "A mapped recipe"} needs an approved, tested recipe with an exact yield.`);
           continue;
         }
-        const prepKey = JSON.stringify([day, part.versionId]);
-        prep.set(prepKey, { day, versionId: part.versionId, target: (prep.get(prepKey)?.target ?? 0) + part.units * quantity });
+        const requirement = order.production?.find((row) => row.line_id === line.id && row.version_id === versionId);
+        const recorded = requirement?.batches ?? [];
+        const progress = productionProgress(units, recorded);
+        const review = Boolean(requirement && (requirement.needs_review || requirement.units_required !== units));
+        const groupKey = JSON.stringify([day, versionId]);
+        const group = bakeGroups.get(groupKey) ?? { day, versionId, target: 0, planned: 0, active: 0, complete: 0, unplanned: 0, review: false };
+        group.target += units;
+        group.planned += progress.planned;
+        group.active += progress.active;
+        group.complete += Math.min(progress.complete, units);
+        group.unplanned += progress.unplanned;
+        group.review ||= review;
+        bakeGroups.set(groupKey, group);
+        if (review) {
+          missing.add(`Review the revised ${version.document.name} batches for the ${pickupLabel(order.pickup_at)} pickup.`);
+          continue;
+        }
+        if (order.production && !requirement) missing.add(`Refresh production for ${line.label} before planning ${version.document.name}.`);
+        planIngredients(day, versionId, progress.unplanned);
+        for (const batch of recorded) {
+          if ((batch.status !== "planned" && batch.status !== "active") || batch.usage_recorded_at) continue;
+          planIngredients(batch.scheduled_on, versionId, batch.target);
+          forecastedBatches.add(batch.id);
+        }
       }
     }
   }
-  const bakes: { day: string; versionId: string; target: number; name: string; unit: string }[] = [];
+  const bakes = [...bakeGroups.values()].map((row) => {
+    const { name, yieldUnit: unit } = linkedRecipes.get(row.versionId)!;
+    return { ...row, name, unit };
+  });
   for (const row of prep.values()) {
     const recipe = versions.get(row.versionId)!.document;
-    if (row.target > 100000) {
-      missing.add(`${recipe.name} exceeds the maximum batch target. Split production into smaller runs.`);
-      continue;
-    }
-    bakes.push({ ...row, name: recipe.name, unit: recipe.yieldUnit });
+    if (row.target > 100000) missing.add(`${recipe.name} exceeds the maximum batch target. Split production into smaller runs.`);
     for (const { ingredient, measurement, recipe: source, daysBefore } of recipeInputs(recipe, { target: row.target }, linkedRecipes).ingredients) {
       if (measurement.warning) missing.add(`${source.name} · ${ingredient.name}. ${measurement.warning}`);
       if (!measurement.upper || !measurement.unit.trim()) {
@@ -231,7 +285,9 @@ export function productionPlan(data: Dashboard, library: Library) {
     return { key, ...item, onHand: stock?.quantity ?? null, revision: stock?.revision ?? -1,
       shortage: stock ? Decimal.max(0, item.amount.sub(stock.quantity)) : null };
   }).sort((a, b) => a.name.localeCompare(b.name));
-  return { orders, groups: [...groups.values()], bakes, shortages, datedDemand, missing: [...missing],
+  const otherCommitments = (data.batchCommitments ?? []).filter(({ batchId }) => !forecastedBatches.has(batchId))
+    .map(({ itemId, day, quantity }) => ({ itemId, day, quantity: new Decimal(quantity) }));
+  return { orders, groups: [...groups.values()], bakes, shortages, datedDemand, otherCommitments, missing: [...missing],
     refundReview: open.filter((order) => (order.status === "paid" || order.status === "refunded") && order.refund > 0 && order.refund_reviewed !== order.refund),
     unresolved: data.orders.filter((order) => order.status === "paying") };
 }

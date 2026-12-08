@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
+import type { Dashboard } from "./bakery-orders";
 
 const label = z.string().trim().min(1).max(100);
 const unit = z.string().trim().toLowerCase().min(1).max(30);
@@ -39,6 +40,7 @@ export type ShoppingItem = {
 };
 export type InventorySnapshot = {
   shopping?: ShoppingItem[] | null;
+  demand?: Dashboard;
   items: InventoryItem[];
   conversions: { item_id: string; name: string; unit: string; base_per_unit: number }[];
   legacy: { key: string; quantity: number; revision: number }[];

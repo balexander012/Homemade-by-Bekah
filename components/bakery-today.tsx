@@ -20,9 +20,10 @@ const sampleOrders: Dashboard = {
   ],
 };
 
-export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory, openFinance }: {
+export function BakeryToday({ client, workspace, library, showRecipe, startBake, openOrders, openInventory, openFinance, openProduction }: {
   client: SupabaseClient | null; workspace: string; library: Library; showRecipe: (id: string) => void;
   startBake: (version: string, target: number) => void; openOrders?: () => void; openInventory?: () => void; openFinance?: () => void;
+  openProduction?: () => void;
 }) {
   const demo = client === null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
   const enabled = demo || (client !== null && process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1");
@@ -33,6 +34,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
   const pendingRequest = useRef(false);
   const [requestedOrder, setRequestedOrder] = useState<string | null>(null);
   const plan = useMemo(() => result ? productionPlan(result.data, library) : null, [result, library]);
+  const trackingProduction = Boolean(result?.data.batchCommitments);
 
   const request = useCallback((update?: DashboardAction) =>
     bakeryRequest<DashboardResult>(client, workspace, "dashboard", update), [client, workspace]);
@@ -124,14 +126,22 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
     {result && plan && <>
       <div className="cols">
         <section className="panel stack">
-          <h3>What to bake</h3>
+          <div className="line"><h3>What to bake</h3>
+            {trackingProduction && openProduction && <Button tone="secondary" onClick={openProduction}>Open production plan</Button>}</div>
           {!plan.groups.length && <p>No open confirmed orders.</p>}
           {plan.groups.length > 0 && <ul>{plan.groups.map((row) =>
             <li key={JSON.stringify(row)}><strong>{row.quantity} × {row.label}</strong> · {dateLabel(row.day)}</li>)}</ul>}
           {plan.bakes.map((row) => <div className="stack" key={row.day + row.versionId}>
             <strong>{row.name} · {row.target} {row.unit} · {dateLabel(row.day)}</strong>
+            {trackingProduction && <small>{[
+              row.complete > 0 && `${row.complete} baked`,
+              row.active > 0 && `${row.active} in progress`,
+              row.planned > 0 && `${row.planned} planned`,
+              row.unplanned > 0 && `${row.unplanned} to plan`,
+              row.review && "Review batch changes",
+            ].filter(Boolean).join(" · ")}</small>}
             <div className="actions"><Button tone="secondary" onClick={() => showRecipe(row.versionId)}>Recipe</Button>
-              <Button onClick={() => startBake(row.versionId, row.target)}>Start baking</Button></div>
+              {!trackingProduction && <Button disabled={row.target > 100000} onClick={() => startBake(row.versionId, row.target)}>Start baking</Button>}</div>
           </div>)}
           {plan.missing.length > 0 && <div><details><summary>Production checks ({plan.missing.length})</summary><ul>{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}</ul></details></div>}
         </section>

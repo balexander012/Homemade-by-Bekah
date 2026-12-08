@@ -118,8 +118,9 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
   </div>;
 }
 
-export function FocusedBakingSession({ entry, store, now, photos, sound, audioReady, exit }: {
+export function FocusedBakingSession({ entry, store, now, photos, sound, audioReady, exit, reviewProduction }: {
   entry: Entry<"session">; store: WorkspaceStore; now: number; photos: () => void; sound: () => void; audioReady: boolean; exit: () => void;
+  reviewProduction?: () => void;
 }) {
   const session = entry.document;
   const versions = store.library.versions;
@@ -399,6 +400,7 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
       <div className="actions"><Button tone="secondary" onClick={photos}>Open photos</Button>
         {active && (allDone ? <Button onClick={() => setConfirmFinish(true)}>Complete baking session</Button> :
           <Button onClick={() => setView("steps")}>Return to unfinished steps</Button>)}
+        {!active && reviewProduction && <Button onClick={reviewProduction}>Review batch inventory and yield</Button>}
       </div>
       {confirmFinish && <div className="panel stack"><p>Mark this baking session complete? Active timers will be dismissed.</p>
         <div className="actions"><Button onClick={finish}>Yes, finish session</Button>

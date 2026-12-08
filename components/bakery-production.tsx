@@ -8,8 +8,9 @@ import { pickupLabel } from "@/lib/bakery-orders";
 import { addDays, dateLabel, type Library } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
-export function BakeryProduction({ client, workspace, library, day, bake }: {
+export function BakeryProduction({ client, workspace, library, day, bake, selectedBatch }: {
   client: SupabaseClient | null; workspace: string; library: Library; day: string;
+  selectedBatch?: string;
   bake: (batch: ProductionBatch, versionId: string) => void;
 }) {
   const [requirements, setRequirements] = useState<ProductionRequirement[]>();
@@ -17,9 +18,10 @@ export function BakeryProduction({ client, workspace, library, day, bake }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const planRequest = useRef<{ payload: string; id: string } | null>(null);
+  const focused = useRef(false);
   const schedule = useMemo(() => productionSchedule(requirements ?? [], library.versions), [requirements, library]);
   const visible = schedule.filter(({ requirement, pickupDay, prep }) => requirement.needs_review ||
-    prep.some((task) => task.day === day) || requirement.batches.some((batch) => batch.scheduled_on === day) ||
+    prep.some((task) => task.day === day) || requirement.batches.some((batch) => batch.scheduled_on === day || batch.id === selectedBatch) ||
     pickupDay >= day && pickupDay <= addDays(day, 7));
 
   const refresh = useCallback(async (signal?: AbortSignal) => {
@@ -36,13 +38,21 @@ export function BakeryProduction({ client, workspace, library, day, bake }: {
     void refresh(abort.signal);
     return () => abort.abort();
   }, [client, refresh]);
+  useEffect(() => {
+    if (!selectedBatch || !requirements || focused.current) return;
+    const panel = document.getElementById(`order-batch-${selectedBatch}`);
+    if (!panel) return;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "start" });
+    focused.current = true;
+  }, [requirements, selectedBatch]);
 
   async function save(action: ProductionAction, afterSave?: () => void) {
     setBusy(true); setError(""); setNotice("");
     try {
       const next = await bakeryRequest<{ requirements: ProductionRequirement[] }>(client, workspace, "production", action);
       setRequirements(next.requirements);
-      setNotice("Production batch saved.");
+      setNotice(action.action === "review" ? "Revised production plan confirmed." : "Production batch saved.");
       if (action.action === "plan") planRequest.current = null;
       afterSave?.();
     } catch (failure) { setError(message(failure)); }
@@ -59,7 +69,12 @@ export function BakeryProduction({ client, workspace, library, day, bake }: {
     {visible.map(({ requirement, pickupDay, prep, recipe, remaining, canPlan }) => <article key={requirement.id} className="stack">
       <h3>{recipe?.name ?? "Recipe version unavailable"}</h3>
       <p>{requirement.units_required} {recipe?.yieldUnit ?? "units"} · Pickup {pickupLabel(requirement.pickup_at)}</p>
-      {requirement.needs_review && <p className="notice warning">The pickup or requested quantity changed. Review the existing batches.</p>}
+      {requirement.needs_review && <div className="stack compact">
+        <p className="notice warning">Check the batches against the current pickup and quantity. Move or cancel planned work before confirming if needed.</p>
+        <div><Button tone="secondary" disabled={busy} onClick={() => void save({
+          action: "review", id: requirement.id, revision: requirement.revision,
+        })}>Confirm reviewed batches</Button></div>
+      </div>}
       {prep.length > 0 && <ul>{prep.map((task, index) => <li key={task.title + index}>{dateLabel(task.day)} · {task.title}</li>)}</ul>}
       {remaining > 0 && !canPlan && <p>A tested recipe with an exact yield is required before planning this batch.</p>}
       {remaining > 0 && canPlan && !requirement.needs_review && <form className="stack" onSubmit={(event) => {
@@ -78,7 +93,8 @@ export function BakeryProduction({ client, workspace, library, day, bake }: {
         </div>
         <div><Button disabled={busy} type="submit">Plan batch</Button></div>
       </form>}
-      {requirement.batches.filter((batch) => batch.status !== "canceled").map((batch) => <section className="panel stack" key={batch.id + batch.revision}>
+      {requirement.batches.filter((batch) => batch.status !== "canceled").map((batch) => <section className="panel stack"
+        key={batch.id + batch.revision} tabIndex={-1} id={`order-batch-${batch.id}`}>
         <h4>{batch.target} {recipe?.yieldUnit ?? "units"} · {dateLabel(batch.scheduled_on)}</h4>
         {batch.status === "planned" && <>
           <form className="line" onSubmit={(event) => {
@@ -117,7 +133,7 @@ export function BakeryProduction({ client, workspace, library, day, bake }: {
               actual: Number(fields.get("actual")), waste: Number(fields.get("waste")) });
           }}>
             <div className="cols">
-              <Field label="Actual yield"><input name="actual" type="number" min="0" max="100000" defaultValue={batch.target} required /></Field>
+              <Field label="Actual yield"><input name="actual" type="number" min="0" max="100000" required /></Field>
               <Field label="Units lost to waste"><input name="waste" type="number" min="0" max="100000" defaultValue={0} required /></Field>
             </div>
             <div><Button type="submit" disabled={busy || batch.allocations.length > 0 && !batch.usage_recorded_at}>Record batch yield</Button></div>

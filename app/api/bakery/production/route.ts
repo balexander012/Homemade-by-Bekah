@@ -41,6 +41,8 @@ export async function POST(request: Request) {
       await bakeryRpc("bakery_plan_batch", {
         p_actor: actor, p_id: id, p_data: { ...data, ...productionSupplies(recipe, data.target, inventory, linked) },
       });
+    } else if (input.action === "review") {
+      await bakeryRpc("bakery_review_production", { p_actor: actor, p_id: input.id, p_revision: input.revision });
     } else {
       const { id, revision, ...data } = input;
       await bakeryRpc("bakery_change_batch", { p_actor: actor, p_id: id, p_revision: revision, p_data: data });

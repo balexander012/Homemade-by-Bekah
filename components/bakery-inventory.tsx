@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forecastInventory, type InventoryItem, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
-import { pickupLabel, productionPlan, type Dashboard } from "@/lib/bakery-orders";
+import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
@@ -21,19 +21,18 @@ export function BakeryInventory({ client, workspace, library, back }: {
   client: SupabaseClient | null; workspace: string; library: Library; back: () => void;
 }) {
   const [ledger, setLedger] = useState<InventorySnapshot>();
-  const [orders, setOrders] = useState<Dashboard>();
   const [failure, setFailure] = useState("");
-  const [forecastFailure, setForecastFailure] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [through, setThrough] = useState("");
   const [legacyKey, setLegacyKey] = useState("");
   const lastRequest = useRef<{ payload: string; id: string } | null>(null);
-  const plan = useMemo(() => orders ? productionPlan(orders, library) : null, [orders, library]);
+  const plan = useMemo(() => ledger?.demand ? productionPlan(ledger.demand, library) : null, [ledger?.demand, library]);
   const forecast = useMemo(() => plan && ledger ? forecastInventory(
     plan.datedDemand.filter((row) => !through || row.day <= through), ledger, {
       incoming: (ledger.shopping ?? []).flatMap((row) => row.state === "purchased" && row.quantity && row.item_id && row.expected_on
         ? [{ itemId: row.item_id, day: row.expected_on, quantity: new Decimal(row.quantity) }] : []),
+      otherCommitments: plan.otherCommitments,
     },
   ) : null, [plan, ledger, through]);
 
@@ -42,15 +41,11 @@ export function BakeryInventory({ client, workspace, library, back }: {
 
   const load = useCallback(async () => {
     setBusy(true);
-    setFailure(""); setForecastFailure("");
+    setFailure("");
     try {
-      const [inventory, dashboard] = await Promise.allSettled([
-        get<InventorySnapshot>("inventory"), get<{ data: Dashboard }>("dashboard"),
-      ]);
-      if (inventory.status === "fulfilled") setLedger(inventory.value);
-      else setFailure(message(inventory.reason));
-      if (dashboard.status === "fulfilled") setOrders(dashboard.value.data);
-      else { setOrders(undefined); setForecastFailure("Saved order demand is unavailable."); }
+      setLedger(await get<InventorySnapshot>("inventory"));
+    } catch (error) {
+      setFailure(message(error));
     } finally { setBusy(false); }
   }, [get]);
 
@@ -95,7 +90,6 @@ export function BakeryInventory({ client, workspace, library, back }: {
     {ledger && <>
       <section className="panel stack">
         <h2>Grocery needs</h2>
-        {forecastFailure && <p className="notice warning">{forecastFailure}</p>}
         <div className="actions"><Field label="Needed through"><input type="date" value={through} onChange={(event) => setThrough(event.target.value)} /></Field></div>
         {plan && forecast && <>
           {(plan.missing.length > 0 || forecast.missingConversions.length > 0 || forecast.days.some((row) => row.missing === null)) &&

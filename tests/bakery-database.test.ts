@@ -71,6 +71,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070026_measured_mini_jar_production.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070028_recipe_component_versions.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070029_order_packaging.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070030_production_dashboard.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -91,6 +92,8 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("packing_dashboard", workspace)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("inventory_demand", workspace, true, true, false)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("review_production", workspace, actor, orderId, 0)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("record_order_packing", workspace, actor, orderId, "stale", {})).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select order_id from bakery.order_packing")).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select email from bakery.orders")).rejects.toMatchObject({ code: "42501" });
@@ -464,6 +467,13 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
   const usage = { action: "record_usage", usage: { [item]: 3800 } };
   await invoke("change_batch", workspace, actor, batch, 1, usage);
   await invoke("change_batch", workspace, actor, batch, 1, usage);
+  const projection = async () => invoke<InventorySnapshot>("inventory_demand", workspace, true, false, false);
+  const used = await projection();
+  expect(used.items).toEqual(expect.arrayContaining([expect.objectContaining({ id: item, quantity: 200, reserved: 0 })]));
+  expect(used.demand?.batchCommitments?.filter((commitment) => commitment.batchId === batch)).toEqual([]);
+  expect(used.demand?.orders.find(({ id }) => id === orderId)?.production).toMatchObject([
+    { id: demand.id, batches: [{ id: batch, status: "active", target: 8, usage_recorded_at: expect.any(String) }] },
+  ]);
   await invoke("change_batch", workspace, actor, batch, 2, { action: "complete", actual: 8, waste: 1 });
   const completed = (await requirements()).find((row) => row.id === demand.id);
   expect(completed?.batches).toMatchObject([{ id: batch, status: "complete", actual_yield: 8, yield_waste: 1 }]);
@@ -475,6 +485,51 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
   expect((await requirements()).find((row) => row.id === demand.id)?.batches).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: replacement, target: 1, status: "planned" }),
   ]));
+  await db.query("update bakery.orders set pickup_at=$1 where workspace=$2 and id=$3", ["2090-12-07T16:00:00Z", workspace, orderId]);
+  const changed = (await requirements()).find(({ id }) => id === demand.id)!;
+  await expect(invoke("review_production", workspace, actor, demand.id, demand.revision)).rejects.toMatchObject({ code: "40001" });
+  await expect(invoke("review_production", workspace, actor, demand.id, changed.revision)).rejects.toThrow("batch dates and quantities");
+  await invoke("change_batch", workspace, actor, replacement, 0, { action: "move", day: "2090-12-07" });
+  await invoke("review_production", workspace, actor, demand.id, changed.revision);
+  expect((await projection()).demand?.orders.find(({ id }) => id === orderId)?.production).toMatchObject([
+    { id: demand.id, needs_review: false, batches: expect.arrayContaining([
+      expect.objectContaining({ id: batch, status: "complete", actual_yield: 8, yield_waste: 1 }),
+      expect.objectContaining({ id: replacement, status: "planned", scheduled_on: "2090-12-07" }),
+    ]) },
+  ]);
+});
+
+it("pauses a planned batch when unexpected extra yield has covered part of its demand", async () => {
+  const kitchen = randomUUID();
+  const order = randomUUID();
+  const version = randomUUID();
+  const first = randomUUID();
+  const second = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, kitchen, testedRecipe]);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [kitchen, version]);
+  await invoke("register_order", kitchen, order, { buyer: "Yield Fixture", email: "yield@example.test", pickup,
+    amount: 1000, test: false, items: [{ id: "rolls", label: "Rolls", quantity: 1,
+      mapping: { parts: [{ versionId: version, units: 10 }], packaging: [] } }] });
+  await invoke("apply_payment", kitchen, order,
+    { id: "yield-fixture-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, null);
+  const requirement = async () => (await invoke<{ id: string; revision: number; needs_review: boolean }[]>("production_snapshot", kitchen))[0];
+  const before = await requirement();
+  const plan = (id: string, revision: number, target: number) =>
+    invoke("plan_batch", kitchen, actor, id, { requirement: before.id, revision, target, day: "2090-12-08", supplies: [] });
+  await plan(first, before.revision, 5);
+  await plan(second, before.revision, 5);
+  await invoke("change_batch", kitchen, actor, first, 0, { action: "start" });
+  await invoke("change_batch", kitchen, actor, first, 1, { action: "complete", actual: 7, waste: 0 });
+  const excess = await requirement();
+  expect(excess).toMatchObject({ needs_review: true, revision: before.revision + 1 });
+  await expect(invoke("change_batch", kitchen, actor, second, 0, { action: "start" })).rejects.toMatchObject({ code: "23514" });
+  await expect(invoke("review_production", kitchen, actor, before.id, excess.revision)).rejects.toThrow("batch dates and quantities");
+  await invoke("change_batch", kitchen, actor, second, 0, { action: "cancel" });
+  const updated = await requirement();
+  await plan(randomUUID(), updated.revision, 3);
+  expect(updated.needs_review).toBe(false);
 });
 
 it("preserves tested shared recipe links and charges actual raw ingredient use once", async () => {

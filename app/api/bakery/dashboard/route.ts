@@ -27,16 +27,19 @@ function syncEnvironment() {
 
 async function dashboard() {
   const environment = syncEnvironment();
+  const packing = packingEnabled();
+  const production = process.env.BAKERY_ENABLE_PRODUCTION_BATCHES === "1";
   const scheduleEmail = process.env.BAKERY_ENABLE_SCHEDULED_EMAILS === "1" && process.env.BAKERY_ENABLE_BROADCASTS === "1";
   const [data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail] = await Promise.all([
-    bakeryRpc<Dashboard>(packingEnabled() ? "bakery_packing_dashboard" : "bakery_snapshot"), liveAvailability(),
+    production ? bakeryRpc<Dashboard>("bakery_production_dashboard", { p_show_packing: packing })
+      : bakeryRpc<Dashboard>(packing ? "bakery_packing_dashboard" : "bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
     environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
     process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1" ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
     scheduleEmail ? bakeryRpc<ScheduledWindowEmail[]>("bakery_scheduled_window_email") : null,
   ]);
   return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail, canScheduleSms: smsSendEnabled(),
-    canRecordPacking: packingEnabled(),
+    canRecordPacking: packing,
     canReuseMappings: process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1",
     canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }

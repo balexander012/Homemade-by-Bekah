@@ -1,5 +1,6 @@
-import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { inventoryAction, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
+import type { Dashboard } from "@/lib/bakery-orders";
 import { IntegrationError } from "@/lib/integration";
 
 function enabled() {
@@ -7,11 +8,23 @@ function enabled() {
 }
 
 async function respond() {
-  const [inventory, shopping] = await Promise.all([
-    bakeryRpc<InventorySnapshot>("bakery_inventory_snapshot"),
-    process.env.BAKERY_ENABLE_SHOPPING_LIST === "1" ? bakeryRpc<ShoppingItem[]>("bakery_shopping_items") : null,
-  ]);
-  return Response.json({ ...inventory, shopping }, { headers: privateHeaders });
+  const production = process.env.BAKERY_ENABLE_PRODUCTION_BATCHES === "1";
+  const packing = packingEnabled();
+  const shopping = process.env.BAKERY_ENABLE_SHOPPING_LIST === "1";
+  if (!production && !packing) {
+    const [inventory, demand, shoppingList] = await Promise.all([
+      bakeryRpc<InventorySnapshot>("bakery_inventory_snapshot"),
+      bakeryRpc<Dashboard>("bakery_snapshot"),
+      shopping ? bakeryRpc<ShoppingItem[]>("bakery_shopping_items") : null,
+    ]);
+    return Response.json({ ...inventory, demand, shopping: shoppingList }, { headers: privateHeaders });
+  }
+  const inventory = await bakeryRpc<InventorySnapshot>("bakery_inventory_demand", {
+    p_show_production: production,
+    p_show_packing: packing,
+    p_show_shopping: shopping,
+  });
+  return Response.json(inventory, { headers: privateHeaders });
 }
 
 export async function GET(request: Request) {

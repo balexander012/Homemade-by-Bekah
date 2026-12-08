@@ -95,6 +95,14 @@ Apply migration 029 in Staging before enabling `BAKERY_ENABLE_ORDER_PACKING=1` w
 
 After packing, open **Pack order** and confirm the actual quantities used. Recording deducts physical stock once per order and removes its supplies from the shopping forecast. With approved values, the inventory ledger records packaging cost at the time of use. **Orders** keeps the quantities and cost snapshot. If refunded quantities change after packing, review the recorded supplies and resulting stock in Inventory before making any physical adjustment.
 
+## Follow remaining production and grocery demand
+
+Apply migration 030 before deploying the updated Planner and Inventory. Open **Today → Open production plan** and approve the amount for a planned batch. After guided baking, **Review batch inventory and yield** returns to the linked batch. Confirm what was used and enter the measured yield and units lost. Unused reservations release when usage is recorded.
+
+Today shows how much is baked, in progress, planned, and still to plan. Grocery demand uses the scheduled batch date, with preparation lead time. A finished batch counts only its usable yield, so losses still create demand. Stock counts and this demand are read together. A reservation already represented in the grocery demand is counted once.
+
+If pickup timing or quantity changes, review existing batches in Planner. Move or cancel planned work that no longer fits, then choose **Confirm reviewed batches**. If a finished batch produced more good units than expected, review any remaining planned work before it starts.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.
