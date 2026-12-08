@@ -1,28 +1,35 @@
 import { checkoutAction } from "@/lib/bakery-orders";
 import { authorizeServer, bakeryFailure, bakeryRpc, boundedBody, privateHeaders } from "@/lib/bakery-server";
-import { reconcilePayment } from "@/lib/bakery-square";
+import { beginSquareCheckout, reconcilePayment, structuredSquareEnvironment } from "@/lib/bakery-square";
 import { IntegrationError } from "@/lib/integration";
 
 export async function POST(request: Request) {
   try {
     authorizeServer(request, process.env.BAKERY_CHECKOUT_SERVER_TOKEN);
     const checkout = checkoutAction.parse(JSON.parse(await boundedBody(request)));
-    if ((checkout.action === "reserve" || checkout.action === "begin") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
+    if ((checkout.action === "reserve" || checkout.action === "begin" || checkout.action === "begin_square") && process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1")
       throw new IntegrationError("The live ordering controls are disabled.", 503);
     const structured = process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1";
-    if ((checkout.action === "catalog" || checkout.action === "reserve" && checkout.selections) &&
+    if ((checkout.action === "catalog" || checkout.action === "begin_square" || checkout.action === "reserve" && checkout.selections) &&
       (!structured || process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1"))
       throw new IntegrationError("Structured checkout is unavailable.", 503);
     let result: unknown;
     switch (checkout.action) {
       case "catalog":
+        structuredSquareEnvironment();
         result = await bakeryRpc("bakery_public_checkout_catalog");
         break;
       case "reserve": {
         const { action, id, windowId, ...order } = checkout;
-        result = await bakeryRpc(order.selections ? "bakery_reserve_structured" : "bakery_reserve", { p_id: id, p_window: windowId, p_data: order });
+        result = await bakeryRpc(order.selections ? "bakery_reserve_structured" : "bakery_reserve", { p_id: id, p_window: windowId, p_data: order.selections ? { ...order, test: structuredSquareEnvironment() === "sandbox" } : order });
         break;
       }
+      case "begin_square":
+        result = await beginSquareCheckout(checkout.id, checkout.squareOrderId);
+        break;
+      case "bound_status":
+        result = await bakeryRpc("bakery_square_checkout_status", { p_id: checkout.id }) ?? { state: "missing" };
+        break;
       case "begin":
         result = await bakeryRpc("bakery_begin_payment", { p_id: checkout.id });
         break;

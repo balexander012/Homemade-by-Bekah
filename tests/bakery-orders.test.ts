@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
 import * as bakeryServer from "../lib/bakery-server";
-import { linkedPickup, paymentSnapshot, reconcilePayments, verifySquareEvent } from "../lib/bakery-square";
+import { beginSquareCheckout, linkedPickup, paymentSnapshot, reconcilePayments, squareOrderBinding, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
 const recipe: Recipe = { name: "Chocolate cookie", category: "Cookies", description: "", source: "", tags: [],
@@ -127,6 +127,50 @@ it("links a legacy checkout by its Square order, tender, application and locatio
   const matched = linkedPickup({ ...payment, customer_id: "matching_customer" }, { ...order, customer_id: "matching_customer" },
     "bakery", "sandbox-checkout", false);
   expect(matched?.providerDetails.customerId).toBe("matching_customer");
+});
+
+it("binds the exact unpaid Square order and its selected lines from the configured environment", async () => {
+  const reference = "00000000-0000-4000-8000-000000000001";
+  const amount = { amount: 1000, currency: "USD" as const };
+  const line = { uid: "line-1", name: "Traditional Cookie Box (6)", quantity: "1", catalog_object_id: "variation-1",
+    base_price_money: amount, note: "3 × Chocolate Chip, 3 × M&M" };
+  const pickup = { type: "PICKUP", uid: "pickup-1", pickup_details: { pickup_at: "2026-12-12T15:00:00Z",
+    recipient: { display_name: "Sandbox Buyer" } } };
+  const order = { id: "order-1", reference_id: reference, location_id: "bakery", state: "OPEN", total_money: amount,
+    line_items: [line], fulfillments: [pickup] };
+  const fingerprint = { "line-1": ["variation-1", 1, 1000, line.note] };
+  const parse = (input: unknown) => squareOrderBinding(input, order.id, reference, "bakery");
+  expect(parse(order)).toMatchObject({ unpaid: true, fulfillment: "pickup-1", lines: fingerprint });
+  expect(parse({ ...order, id: "other" })).toBeNull();
+  expect(parse({ ...order, reference_id: "other" })).toBeNull();
+  expect(parse({ ...order, location_id: "other" })).toBeNull();
+  expect(parse({ ...order, line_items: [line, line] })).toBeNull();
+  expect(parse({ ...order, line_items: [{ ...line, modifiers: [{ uid: "modifier-1" }] }] })).toBeNull();
+  expect(parse({ ...order, fulfillments: [{ ...pickup, state: "CANCELED" }] })).toBeNull();
+  expect(parse({ ...order, tenders: [{ payment_id: "payment-1", amount_money: amount }] })?.unpaid).toBe(false);
+
+  const provider = vi.fn(async () => Response.json({ order }));
+  const rpc = vi.spyOn(bakeryServer, "bakeryRpc").mockResolvedValue({ status: "paying" });
+  vi.stubEnv("BAKERY_SQUARE_ACCESS_TOKEN", "fixture");
+  vi.stubEnv("BAKERY_SQUARE_LOCATION_ID", "bakery");
+  vi.stubEnv("BAKERY_SQUARE_CHECKOUT_APP_ID", "fixture-app");
+  vi.stubEnv("BAKERY_SQUARE_MODE", "sandbox");
+  vi.stubEnv("VERCEL_ENV", "preview");
+  vi.stubGlobal("fetch", provider);
+  try {
+    await expect(beginSquareCheckout(reference, order.id)).resolves.toEqual({ status: "paying" });
+    expect(provider).toHaveBeenCalledWith("https://connect.squareupsandbox.com/v2/orders/order-1",
+      expect.objectContaining({ cache: "no-store" }));
+    expect(rpc).toHaveBeenCalledWith("bakery_bind_square_checkout", { p_id: reference,
+      p_data: expect.objectContaining({ id: order.id, application: "fixture-app", environment: "sandbox", lines: fingerprint }) });
+    vi.stubEnv("VERCEL_ENV", "production");
+    await expect(beginSquareCheckout(reference, order.id)).rejects.toThrow("cannot use Square Sandbox in Production");
+    expect(provider).toHaveBeenCalledTimes(1);
+  } finally {
+    rpc.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
 });
 
 it("normalizes mixed-box flavor order and rejects ambiguous text or incomplete allocations", async () => {

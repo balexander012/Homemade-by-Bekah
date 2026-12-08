@@ -49,7 +49,8 @@ export const checkoutAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("catalog") }),
   z.object({ action: z.literal("reserve"), id: z.uuid(), windowId: z.uuid(), ...buyer, items: nonemptyItems,
     selections: z.array(checkoutSelection).min(1).max(50).optional() }),
-  z.object({ action: z.enum(["begin", "cancel_fulfillment"]), id: z.uuid() }),
+  z.object({ action: z.enum(["begin", "cancel_fulfillment", "bound_status"]), id: z.uuid() }),
+  z.object({ action: z.literal("begin_square"), id: z.uuid(), squareOrderId: pickupLineId }),
   z.object({ action: z.literal("register"), id: z.uuid(), ...buyer, amount: z.number().int().min(1).max(100000000), test: z.boolean(),
     items: z.array(orderLine).min(1).max(50).refine((items) => new Set(items.map((item) => item.id)).size === items.length) }),
   z.object({ action: z.literal("reconcile"), id: z.uuid(), paymentId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/) }),
@@ -71,7 +72,7 @@ export type OrderingWindow = {
   email: "none" | "pending" | "sending" | "sent" | "failed" | "review" | "skipped";
   variants: Variant[]; slots: { pickup_at: string; capacity: number }[];
 };
-export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status">;
+export type SandboxPickup = Pick<Order, "id" | "pickup_at" | "items" | "status" | "cancelled_at" | "picked_up_at">;
 export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[] };
 export type ScheduledWindowEmail = { window: string; kind: "orders_open" | "orders_closing"; sendAt: string; state: string };
 export type SquareSyncStatus = {

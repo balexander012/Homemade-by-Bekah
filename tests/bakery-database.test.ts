@@ -61,6 +61,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070021_manual_orders.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070022_customer_directory.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070023_shared_pickup_capacity.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070024_square_checkout_binding.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -76,7 +77,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 46, total: 46 });
+  expect(protection.rows[0]).toEqual({ protected: 47, total: 47 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -889,4 +890,93 @@ it("flags a Square move into a full shared slot until the conflict is resolved",
   await invoke("change_manual_order", kitchen, actor, manual, 0, "cancel", { reason: "Fixture pickup canceled" });
   await expect(update()).resolves.toBe("applied");
   await expect(invoke("order_details", kitchen, moved)).resolves.toMatchObject({ pickup_at: pickup2.replace(".000Z", "+00:00") });
+});
+
+it("requires an exact Square order binding and retains capacity until a verified terminal change", async () => {
+  const kitchen = randomUUID();
+  const window = randomUUID();
+  const checkout = randomUUID();
+  const newCheckout = randomUUID();
+  const pending = randomUUID();
+  const variant = "cookie-six";
+  const oldTime = "2090-12-11T15:00:00.000Z";
+  const newTime = "2090-12-11T16:00:00.000Z";
+  const thirdTime = "2090-12-11T17:00:00.000Z";
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'App checkout',now()-interval '1 day','2090-12-11','open')", [window, kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,$2,'Cookie box',1200,5)", [window, variant]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,1),($1,$3,1),($1,$4,1)", [window, oldTime, newTime, thirdTime]);
+  await invoke("edit_checkout_variant", kitchen, actor, {
+    id: variant, label: "Cookie box", variationId: "fixture-square-cookies", size: 6,
+    flavors: { chocolate: "Chocolate Chip", mm: "M&M" }, active: true, revision: -1,
+  });
+  const reserve = (id: string, time: string) => invoke<{ quotedItems: { id: string; providerNote: string }[] }>("reserve_structured", kitchen, id, window, {
+    buyer: "Sandbox Buyer", email: "sandbox-buyer@example.test", pickup: time, test: true, items: { [variant]: 1 },
+    selections: [{ variantId: variant, catalogRevision: 0, quantity: 1, flavors: { chocolate: 3, mm: 3 } }],
+  });
+  const lines = (quote: Awaited<ReturnType<typeof reserve>>) =>
+    Object.fromEntries(quote.quotedItems.map((item) => [item.id, ["fixture-square-cookies", 1, 1200, item.providerNote]]));
+  const quote = await reserve(checkout, oldTime);
+  expect(quote.quotedItems[0].providerNote).toBe("3 × Chocolate Chip, 3 × M&M");
+  const squareOrder = "square-bound-checkout";
+  const binding = { id: squareOrder, reference: checkout, environment: "sandbox", location: "bakery-location",
+    application: "bakery-checkout", fulfillment: "fixture-fulfillment", pickup: oldTime, amount: 1200,
+    unpaid: true, lines: lines(quote) };
+  const begin = (data = binding) => invoke("bind_square_checkout", kitchen, checkout, data);
+  await expect(invoke("begin_payment", kitchen, checkout)).rejects.toThrow("Verify the Square order before payment");
+  await expect(begin({ ...binding, reference: randomUUID() })).rejects.toThrow("does not match");
+  await expect(begin({ ...binding, lines: { [quote.quotedItems[0].id]: ["fixture-square-cookies", 1, 1200, "6 × M&M"] } })).rejects.toThrow("does not match");
+  await expect(begin({ ...binding, unpaid: false })).rejects.toThrow("verified before payment");
+  await expect(begin({ ...binding, pickup: newTime })).rejects.toThrow("does not match");
+  await expect(begin()).resolves.toMatchObject({ status: "paying", squareOrderId: squareOrder, idempotencyKey: checkout });
+  await expect(begin()).resolves.toMatchObject({ status: "paying" });
+  await expect(begin({ ...binding, id: "unrelated-square-order" })).rejects.toThrow("conflicts");
+  await expect(invoke("square_checkout_status", kitchen, checkout)).resolves.toMatchObject({ state: "paying", orderId: squareOrder });
+  await expect(invoke("cancel_fulfillment", kitchen, checkout)).rejects.toThrow("cannot be cancelled");
+
+  const payment = { id: "fixture-bound-payment", status: "paid", amount: 1200, refund: 0, updatedAt: oldTime,
+    squareOrder, reference: checkout, location: binding.location, environment: binding.environment, application: binding.application };
+  const fulfillment = { updatedAt: oldTime, pickup: oldTime, version: 1, state: "RESERVED",
+    uid: binding.fulfillment, checkoutLines: binding.lines };
+  const provider = { locationId: binding.location, lines: [] };
+  const sync = (observed = payment, projection = fulfillment, event: string | null = null) =>
+    invoke("sync_bound_checkout", kitchen, checkout, observed, event, projection, provider);
+  await expect(invoke("apply_payment", kitchen, checkout, { ...payment, squareOrder: undefined }, null)).resolves.toBe("unlinked");
+  await expect(sync({ ...payment, application: "other-app" })).resolves.toBe("order_conflict");
+  await expect(sync(payment, { ...fulfillment, uid: "other-fulfillment" })).resolves.toBe("order_conflict");
+  await expect(reserve(newCheckout, oldTime)).rejects.toThrow("Pickup time");
+  await expect(sync(payment, fulfillment, "first-bound-payment")).resolves.toBe("applied");
+  await expect(sync(payment, fulfillment, "first-bound-payment")).resolves.toBe("replayed");
+  await expect(invoke("square_checkout_status", kitchen, checkout)).resolves.toMatchObject({
+    state: "confirmed", orderId: squareOrder, paymentId: payment.id,
+  });
+  await expect(invoke("snapshot", kitchen)).resolves.toMatchObject({ orders: [] });
+  await expect(invoke("sandbox_pickups", kitchen)).resolves.toMatchObject([{ id: checkout, status: "paid" }]);
+  await db.query("update bakery.orders set square_fulfillment_checked_at=now()-interval '6 minutes' where id=$1", [checkout]);
+  await expect(invoke("square_pickup_recheck", kitchen, true)).resolves.toContain(squareOrder);
+
+  const moved = { ...fulfillment, pickup: newTime, version: 2, updatedAt: newTime };
+  await expect(sync({ ...payment, updatedAt: newTime }, moved)).resolves.toBe("applied");
+  await expect(invoke("square_checkout_status", kitchen, checkout)).resolves.toMatchObject({ pickup: newTime.replace(".000Z", "+00:00") });
+  const fullyRefunded = { ...payment, refund: 1200, updatedAt: thirdTime };
+  await expect(sync(fullyRefunded, moved)).resolves.toBe("applied");
+  await expect(reserve(newCheckout, newTime)).rejects.toThrow("Pickup time");
+  const canceled = { ...moved, state: "CANCELED", version: 3, updatedAt: thirdTime };
+  await expect(sync(fullyRefunded, canceled)).resolves.toBe("applied");
+  await expect(invoke("square_checkout_status", kitchen, checkout)).resolves.toMatchObject({ state: "released", reason: "fulfillment_canceled" });
+  await reserve(newCheckout, newTime);
+  await expect(sync(fullyRefunded, canceled)).resolves.toBe("applied");
+  await expect(reserve(randomUUID(), newTime)).rejects.toThrow("Pickup time");
+
+  const pendingQuote = await reserve(pending, thirdTime);
+  const otherSquare = "square-bound-decline";
+  await expect(invoke("bind_square_checkout", kitchen, pending, {
+    ...binding, id: otherSquare, reference: pending, pickup: thirdTime, lines: lines(pendingQuote),
+  })).resolves.toMatchObject({ status: "paying" });
+  const decline = { ...payment, id: "fixture-declined-payment", squareOrder: otherSquare, reference: pending,
+    status: "failed", updatedAt: thirdTime };
+  await expect(invoke("sync_bound_checkout", kitchen, pending, decline, null, null, {})).resolves.toBe("applied");
+  await expect(invoke("square_checkout_status", kitchen, pending)).resolves.toMatchObject({ state: "released", reason: "card_declined" });
+  await reserve(randomUUID(), thirdTime);
 });
