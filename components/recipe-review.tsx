@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type Recipe, type Version } from "@/lib/domain";
+import { formatAmount, recipeIngredientGroups, scale, type Recipe, type Version } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { Button, Status, message } from "./ui";
 
@@ -21,14 +21,17 @@ function RecipeFormula({ recipe }: { recipe: Recipe }) {
   return <div className="stack compact">
     <p>Yield · {recipe.yieldLow ? `${recipe.yieldLow}${recipe.yieldHigh ? `–${recipe.yieldHigh}` : ""} ${recipe.yieldUnit}` : "Needs confirmation"}</p>
     <h4>Ingredients</h4>
-    <ul className="list-disc pl-5">
-      {recipe.ingredients.map((ingredient) => <li key={ingredient.id}>
+    {recipeIngredientGroups(recipe).map(({ name, ingredients }) => <div className="stack compact" key={name}>
+      {name && <h5>{name}</h5>}
+      <ul className="list-disc pl-5">{ingredients.map((ingredient) => <li key={ingredient.id}>
         {ingredient.quantity ?? "Amount to confirm"} {ingredient.unit} {ingredient.name}{ingredient.preparation && ` · ${ingredient.preparation}`}
-      </li>)}
-    </ul>
+      </li>)}</ul>
+    </div>)}
     <h4>Instructions</h4>
     <ol className="list-decimal pl-5">{recipe.steps.map((step) => <li key={step.id} className="whitespace-pre-wrap">
       {step.instruction}{step.temperature && ` · ${step.temperature} °F`}{step.minutes && ` · ${step.minutes} min`}
+      {recipe.ingredients.filter((ingredient) => step.ingredients.includes(ingredient.id)).map((ingredient) =>
+        <p className="muted" key={ingredient.id}>{formatAmount(scale(ingredient, recipe, null))} {ingredient.name}</p>)}
     </li>)}</ol>
     {recipe.storage && <p>Storage · {recipe.storage}</p>}
     {recipe.freezer && <p>Freezer · {recipe.freezer}</p>}
@@ -50,9 +53,9 @@ function changes(before: Recipe, after: Recipe) {
   return items;
 }
 
-function ReviewCard({ entry, previous, stale, busy, decide, show }: {
+function ReviewCard({ entry, previous, stale, busy, decide, keepDraft, show }: {
   entry: Receipt; previous?: Version; stale: boolean; busy: boolean;
-  decide: (decision: "approve" | "reject") => Promise<void>; show: (id: string) => void;
+  decide: (decision: "approve" | "reject") => Promise<void>; keepDraft: () => Promise<void>; show: (id: string) => void;
 }) {
   const [confirm, setConfirm] = useState<"approve" | "reject">();
   const [tested, setTested] = useState(false);
@@ -80,6 +83,8 @@ function ReviewCard({ entry, previous, stale, busy, decide, show }: {
     </details>}
     {pending && <div className="actions">
       {entry.version_id && <Button tone="ghost" onClick={() => show(entry.version_id!)}>Open draft</Button>}
+      {process.env.NEXT_PUBLIC_BAKERY_REVIEW_DRAFTS === "1" && entry.status === "incomplete" && !entry.version_id &&
+        <Button tone="secondary" disabled={busy} onClick={() => void keepDraft()}>Keep as editable draft</Button>}
       {entry.status === "ready_for_review" && !stale && <Button tone="secondary" disabled={busy} onClick={() => setConfirm("approve")}>Approve draft</Button>}
       <Button tone="ghost" disabled={busy} onClick={() => setConfirm("reject")}>Reject draft</Button>
     </div>}
@@ -100,7 +105,7 @@ export function RecipeReview({ store, show, onRejected, onPending }: {
   store: WorkspaceStore; show: (id: string) => void; onRejected: (ids: string[]) => void;
   onPending?: (entries: Receipt[]) => void;
 }) {
-  const { loadRecipeImports, reviewRecipeImport } = store;
+  const { loadRecipeImports, reviewRecipeImport, keepRecipeImportDraft } = store;
   const [entries, setEntries] = useState<Receipt[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
@@ -137,6 +142,17 @@ export function RecipeReview({ store, show, onRejected, onPending }: {
     } finally { setBusy(undefined); }
   }
 
+  async function keepDraft(entry: Receipt) {
+    setBusy(entry.id);
+    setError("");
+    try {
+      const id = await keepRecipeImportDraft(entry.id);
+      await store.sync();
+      show(id);
+    } catch (cause) { setError(message(cause)); }
+    finally { setBusy(undefined); }
+  }
+
   if (!entries.length && !error) return null;
   return <section className="recipe-review-shell" aria-label="Recipes to review">
     <details className="recipe-review-disclosure" open={error ? true : undefined}>
@@ -149,10 +165,14 @@ export function RecipeReview({ store, show, onRejected, onPending }: {
         {entries.length > queue.length && <Button tone="ghost" onClick={() => setExpanded(!expanded)}>{expanded ? "Show pending only" : "Show import history"}</Button>}
         {error && <p className="notice error" role="alert">{error}</p>}
         {!visible.length && <p className="muted">No recipe corrections are waiting.</p>}
-        {visible.map((entry) => <ReviewCard key={entry.id} entry={entry} busy={Boolean(busy)} show={show}
-          previous={store.library.versions.find((version) => version.id === entry.previous_version_id)}
-          stale={(entry.recipe_id ? store.library.approvals[entry.recipe_id] ?? null : null) !== entry.baseline_approval_id}
-          decide={(decision) => decide(entry, decision)} />)}
+        {visible.map((entry) => {
+          const preferred = entry.recipe_id ? store.library.approvals[entry.recipe_id] ?? null : null;
+          const baseline = entry.previous_version_id ?? preferred;
+          return <ReviewCard key={entry.id} entry={entry} busy={Boolean(busy)} show={show}
+            previous={store.library.versions.find((version) => version.id === baseline)}
+            stale={Boolean(entry.version_id) && preferred !== entry.baseline_approval_id}
+            keepDraft={() => keepDraft(entry)} decide={(decision) => decide(entry, decision)} />;
+        })}
       </div>
     </details>
   </section>;

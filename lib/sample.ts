@@ -15,6 +15,8 @@ export const defaultPolicies = [
   ["Verify chocolate is organic and free of seed oils", "chocolate"],
   ["Prefer real brewed espresso", "instant espresso,espresso powder"],
   ["Review artificial flavors and colors", "artificial,imitation,food coloring"],
+  ["Review conventional candy and commercial spreads", "m&m,biscoff,nutella,cookie butter,hazelnut spread"],
+  ["Verify pure vanilla extract", "vanilla extract"],
   ["Review iodized salt", "iodized salt"],
   ["Consider an unrefined sweetener", "white sugar,granulated sugar"],
   ["Verify organic sourcing where applicable", "flour,sugar,chocolate,milk,butter,egg,vanilla"],

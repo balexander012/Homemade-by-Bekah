@@ -103,6 +103,33 @@ test("keeps an approved recipe while a new draft is being developed", async ({ p
   await expect(page.getByRole("heading", { name: "Test espresso cookies revision", exact: true })).toHaveCount(0);
 });
 
+test("duplicates and scales an independent recipe, then archives the copy", async ({ page }) => {
+  await page.goto("/");
+  await createRecipe(page, "Original cookie recipe", "Tested");
+  const original = page.url();
+  await page.getByRole("button", { name: "Make preferred version" }).click();
+  await page.getByRole("button", { name: "Make preferred", exact: true }).click();
+  await page.getByRole("button", { name: "Duplicate recipe" }).click();
+  await page.reload();
+  await expect(page.getByLabel("Recipe name")).toHaveValue("Original cookie recipe (copy)");
+  await expect(page.getByRole("combobox", { name: "Status", exact: true })).toHaveValue("Draft");
+  await page.getByLabel("Recipe component").fill("Dough");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("heading", { name: "Original cookie recipe (copy)", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dough", exact: true })).toBeVisible();
+  await page.getByLabel("Target pieces").fill("12");
+  await expect(page.getByText("120 g · Unsalted butter", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "New revision" }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("Archived");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.getByRole("button", { name: "All recipes" }).click();
+  await expect(page.getByRole("heading", { name: "Original cookie recipe", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Original cookie recipe (copy)", exact: true })).toHaveCount(0);
+  await page.goto(original);
+  await expect(page.getByText("Preferred", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("240 g · Unsalted butter", { exact: true })).toBeVisible();
+});
+
 test("reviews recipe text extracted from Word, PDF and a screenshot", async ({ page }) => {
   test.setTimeout(90000);
   await page.goto("/");

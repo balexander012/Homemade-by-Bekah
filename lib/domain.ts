@@ -23,7 +23,7 @@ export const modes = ["Sequential", "Smart Baking", "Side-by-Side"] as const;
 
 export const ingredientSchema = z.object({
   id: uuid, name: short, quantity: amount.nullable(), unit: z.string().max(60),
-  preparation: z.string().max(200), gramsPerUnit: amount.optional(),
+  preparation: z.string().max(200), gramsPerUnit: amount.optional(), component: z.string().trim().max(200).optional(),
 });
 export const stepSchema = z.object({
   id: uuid, instruction: short.or(z.string().trim().min(1).max(3000)), ingredients: z.array(uuid).max(100),
@@ -111,6 +111,26 @@ export type Library = { versions: Version[]; favorites: string[]; approvals: Rec
 export type Selection = z.infer<typeof selectionSchema>;
 export type Session = Doc<"session">;
 
+export function recipeIngredientsWithComponents(recipe: Pick<Recipe, "ingredients" | "tags">): Ingredient[] {
+  if (!recipe.tags.includes("December 7 library expansion")) return recipe.ingredients;
+  return recipe.ingredients.map((ingredient) => {
+    if (ingredient.component !== undefined || !ingredient.preparation) return ingredient;
+    const [component, ...notes] = ingredient.preparation.split(" · ");
+    return { ...ingredient, component, preparation: notes.join(" · ") };
+  });
+}
+
+export function recipeIngredientGroups(recipe: Pick<Recipe, "ingredients" | "tags">) {
+  const groups = new Map<string, Ingredient[]>();
+  for (const ingredient of recipeIngredientsWithComponents(recipe)) {
+    const name = ingredient.component ?? "";
+    const current = groups.get(name);
+    if (current) current.push(ingredient);
+    else groups.set(name, [ingredient]);
+  }
+  return [...groups].map(([name, ingredients]) => ({ name, ingredients }));
+}
+
 export function easternDate(value = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" })
     .formatToParts(value);
@@ -155,10 +175,10 @@ export function measuredDoughTarget(doughYield: Recipe["doughYield"], target: nu
 
 export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | "yieldHigh" | "doughYield">, target: number | null) {
   const { quantity, unit, gramsPerUnit } = ingredient;
-  if (quantity === null || !recipe.yieldLow) return { amount: null, upper: null, unit, warning: "Check the original measurement." };
+  if (quantity === null || (target !== null && !recipe.yieldLow)) return { amount: null, upper: null, unit, warning: "Check the original measurement." };
   const doughTarget = target === null ? null : measuredDoughTarget(recipe.doughYield, target);
-  const minBatch = doughTarget && recipe.doughYield ? recipe.doughYield.batchGrams : recipe.yieldLow;
-  const maxBatch = doughTarget ? minBatch : recipe.yieldHigh ?? recipe.yieldLow;
+  const minBatch = doughTarget && recipe.doughYield ? recipe.doughYield.batchGrams : recipe.yieldLow ?? 1;
+  const maxBatch = doughTarget ? minBatch : recipe.yieldHigh ?? minBatch;
   const requested = doughTarget ?? new Decimal(target ?? 1);
   const numerator = requested.mul(quantity);
   const raw = numerator.div(target === null ? 1 : minBatch);

@@ -192,7 +192,16 @@ export function useWorkspace(client: SupabaseClient | null, workspace: string, i
     return data;
   }
 
-  return { ...data, error, loading, online, put, addRecipe, approve, favorite, resolve, sync, importWebsite, loadRecipeImports, reviewRecipeImport };
+  async function keepRecipeImportDraft(importId: string): Promise<string> {
+    if (!client) throw new Error("Sign in to save recipe drafts.");
+    const { data, error } = await client.rpc("keep_baking_recipe_import_draft", { import_id: importId });
+    if (error) throw new Error(error.message);
+    if (typeof data !== "string") throw new Error("The recipe draft is unavailable.");
+    return data;
+  }
+
+  return { ...data, error, loading, online, put, addRecipe, approve, favorite, resolve, sync, importWebsite,
+    loadRecipeImports, reviewRecipeImport, keepRecipeImportDraft };
 }
 
 export type WorkspaceStore = ReturnType<typeof useWorkspace>;

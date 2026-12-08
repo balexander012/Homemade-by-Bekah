@@ -34,7 +34,7 @@ beforeAll(async () => {
     grant usage on schema auth, storage to anon, authenticated;
     grant select, insert on storage.objects to anon, authenticated;
   `);
-  for (const file of ["202611220001_workspace.sql", "202611220002_integration.sql", "202611220003_photo_references.sql", "202611220004_chatgpt_recipe_sync.sql", "202611220005_direct_recipe_publish.sql"]) {
+  for (const file of ["202611220001_workspace.sql", "202611220002_integration.sql", "202611220003_photo_references.sql", "202611220004_chatgpt_recipe_sync.sql", "202611220005_direct_recipe_publish.sql", "202612070027_keep_recipe_review_drafts.sql"]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), "utf8"));
   }
   await db.exec(`
@@ -172,6 +172,42 @@ describe("the GitHub recipe inbox", () => {
     await as("authenticated", { sub: baker });
     expect((await db.query("select document->>'date' as date, document ? 'start' as has_start from public.planner_records where id=$1", [recordId])).rows)
       .toEqual([{ date: "2026-11-28", has_start: false }]);
+  });
+
+  it("retains an incomplete recovery as an editable private draft under the original recipe", async () => {
+    const fixture = JSON.parse(await readFile(new URL("../recipe-imports/examples/recipe.json", import.meta.url), "utf8"));
+    const original = { ...fixture, importId: crypto.randomUUID(), recipeKey: "private-recovery-test",
+      sourceKey: undefined, aliases: [], recipe: { ...fixture.recipe, name: "Recovery fixture" } };
+    await as("baking_recipe_runner");
+    const received = await submit(original);
+    await as("authenticated", { sub: baker });
+    const preferred = (await db.query<{ id: string }>("select public.review_baking_recipe_import($1,'approve') as id", [original.importId])).rows[0].id;
+    const recovery = { ...original, importId: crypto.randomUUID(), verification: "Needs review",
+      recipe: { ...original.recipe, yieldLow: null }, issues: ["Original batch yield requires review."] };
+    const keep = async (id: string) => (await db.query<{ id: string }>("select public.keep_baking_recipe_import_draft($1) as id", [id])).rows[0].id;
+    await as("baking_recipe_runner");
+    await expect(submit(recovery)).resolves.toMatchObject({ status: "incomplete", recipeId: received.recipeId, versionId: null });
+    const sameFormula = { ...recovery, importId: crypto.randomUUID(), recipe: original.recipe };
+    await submit(sameFormula);
+    await as("authenticated", { sub: other });
+    await expect(keep(recovery.importId)).rejects.toMatchObject({ code: "42501" });
+    await as("authenticated", { sub: baker, client_id: client, aud: audience });
+    await expect(keep(recovery.importId)).rejects.toMatchObject({ code: "42501" });
+    await as("authenticated", { sub: baker });
+    const draft = await keep(recovery.importId);
+    expect(await keep(recovery.importId)).toBe(draft);
+    expect(draft).not.toBe(preferred);
+    expect(await keep(sameFormula.importId)).toBe(preferred);
+    expect((await db.query("select version_id from public.recipe_imports where id=$1", [sameFormula.importId])).rows)
+      .toEqual([{ version_id: null }]);
+    expect((await db.query("select recipe_id,previous_version_id,status,issues from public.recipe_imports where id=$1", [recovery.importId])).rows)
+      .toMatchObject([{ recipe_id: received.recipeId, previous_version_id: preferred, status: "incomplete", issues: expect.arrayContaining(recovery.issues) }]);
+    expect((await db.query("select document from public.recipe_versions where id=$1", [draft])).rows)
+      .toMatchObject([{ document: { status: "Draft", yieldLow: null } }]);
+    expect((await db.query("select version_id from public.recipe_approvals where recipe_id=$1", [received.recipeId])).rows)
+      .toEqual([{ version_id: preferred }]);
+    await expect(db.query("select public.review_baking_recipe_import($1,'approve')", [recovery.importId]))
+      .rejects.toMatchObject({ code: "22023" });
   });
 });
 

@@ -36,7 +36,7 @@ const nav = [
 type Tab = typeof nav[number]["label"] | "More" | "Ideas" | "Inventory" | "Finance";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
-  | { screen: "recipe" | "recipe-form"; id?: string; name?: string }
+  | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
   | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; productionBatchId?: string }
   | { screen: "session"; id: string };
 
@@ -49,6 +49,7 @@ function pathFor(tab: Tab, detail?: Detail) {
   if (detail.screen === "recipe") return "/recipes/" + encodeURIComponent(detail.id ?? "");
   if (detail.screen === "recipe-form") {
     if (detail.name) p.set("name", detail.name);
+    if (detail.copy) p.set("copy", "1");
     return (detail.id ? "/recipes/" + encodeURIComponent(detail.id) + "/edit" : "/recipes/new") +
       (p.size ? "?" + p : "");
   }
@@ -77,7 +78,7 @@ function locationState(): { tab: Tab; detail?: Detail } {
   });
   if (pathname === "/recipes/new") return { tab: "Recipes", detail: { screen: "recipe-form", name: params.get("name") ?? undefined } };
   if (sections[0] === "recipes" && sections[1]) return { tab: "Recipes", detail:
-    sections[2] === "edit" ? { screen: "recipe-form", id: sections[1] } : { screen: "recipe", id: sections[1] } };
+    sections[2] === "edit" ? { screen: "recipe-form", id: sections[1], copy: params.get("copy") === "1" } : { screen: "recipe", id: sections[1] } };
   if (pathname === "/bake/new") return { tab: "Bake", detail: { screen: "start",
     date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
     productionBatchId: /^[0-9a-f-]{36}$/i.test(params.get("productionBatch") ?? "") ? params.get("productionBatch")! : undefined,
@@ -343,10 +344,11 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
 
   function render() {
     if (store.loading) return <p role="status">Loading your baking workspace…</p>;
-    if (detail?.screen === "recipe-form") return <RecipeEditor key={detail.id ?? detail.name ?? "new"} store={store} version={version} initialName={detail.name}
+    if (detail?.screen === "recipe-form") return <RecipeEditor key={(detail.id ?? detail.name ?? "new") + (detail.copy ? "-copy" : "")} store={store} version={version} initialName={detail.name} copy={detail.copy}
       complete={(id) => { setTab("Recipes"); navigate({ screen: "recipe", id }); }} cancel={() => { if (version) navigate({ screen: "recipe", id: version.id }); else open("Recipes"); }} />;
     if (detail?.screen === "recipe" && version) return <RecipeDetail key={version.id} store={store} version={version}
       show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form", id: version.id })}
+      duplicate={() => navigate({ screen: "recipe-form", id: version.id, copy: true })}
       back={() => open("Recipes")} bake={() => navigate({ screen: "start", date: today, versionId: version.id })} />;
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
