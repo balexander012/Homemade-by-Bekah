@@ -105,6 +105,11 @@ type OrderProduction = {
 type BatchCommitment = { batchId: string; itemId: string; day: string; quantity: number };
 export type Dashboard = { orders: Order[]; windows: OrderingWindow[]; stock: { key: string; quantity: number; revision: number }[];
   batchCommitments?: BatchCommitment[] };
+export function openOrderCount(orders: Dashboard["orders"]) {
+  return orders.filter((order) => !order.test && !order.picked_up_at && !order.cancelled_at &&
+    (order.status === "paid" || (order.status === "refunded" && order.refund < order.total) ||
+      (order.status === "held" && order.manual_confirmed_at))).length;
+}
 export type ScheduledWindowEmail = { window: string; kind: "orders_open" | "orders_closing"; sendAt: string; state: string };
 export type SquareSyncStatus = {
   checkedThrough: string | null;

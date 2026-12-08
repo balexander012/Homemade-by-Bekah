@@ -3,7 +3,8 @@
 import Decimal from "decimal.js";
 import { dateLabel } from "@/lib/domain";
 import type { CostReport, NotebookMoney } from "@/lib/notebook-costs";
-import { AreaChart, BarList, Donut, ProfitHero, StatTile, usd } from "./charts";
+import { AreaChart, BarList, Donut, ProfitHero, StatTile, usd, usdWhole } from "./charts";
+import { useCompact } from "./compact";
 import { StatusDot } from "./primitives";
 
 export type MoneyData = CostReport & { summary: NotebookMoney; change: number | null };
@@ -12,6 +13,7 @@ function percent(value: number) { return new Decimal(value).mul(100).toDecimalPl
 
 export function Money({ data }: { data: MoneyData }) {
   const { summary, products, ingredients, purchases, change } = data;
+  const compact = useCompact();
   const estimate = summary.materialsIncomplete || summary.feeEstimated || summary.paymentIncomplete || products.some((product) => product.missing_ingredients.length > 0);
   const shareOfSales = (amount: number) => summary.sales > 0 ? percent(new Decimal(amount).div(summary.sales).toNumber()) + " of sales" : undefined;
   const byId = new Map(ingredients.map((item) => [item.id,item]));
@@ -20,10 +22,10 @@ export function Money({ data }: { data: MoneyData }) {
     <div className="nb-money-top">
       <ProfitHero profit={summary.profit} kept={summary.kept} estimate={estimate} values={summary.days.map(({ sales, costs }) => new Decimal(sales).minus(costs).toNumber())}
         trend={change !== null ? `${change > 0 ? "+" : ""}${percent(change)} vs previous period` : undefined} />
-      <StatTile label="Sales" value={usd(summary.sales)} color="sale" detail={summary.orderCount ?
-        `${summary.orderCount} orders · avg ${usd(new Decimal(summary.sales).div(summary.orderCount).toNumber())}` : "No paid orders"} />
-      <StatTile label="Cost of goods" value={(summary.materialsIncomplete ? "≈" : "") + usd(summary.cogs)} color="cost" detail={shareOfSales(summary.cogs)} />
-      <StatTile label="Card fees" value={(summary.feeEstimated ? "≈" : "") + usd(summary.fees)} color="fee" detail={shareOfSales(summary.fees)} />
+      <StatTile label="Sales" value={usdWhole(summary.sales)} color="sale" detail={summary.orderCount ?
+        `${summary.orderCount} orders · avg ${usdWhole(new Decimal(summary.sales).div(summary.orderCount).toNumber())}` : "No paid orders"} />
+      <StatTile label={compact ? "Goods cost" : "Cost of goods"} value={(summary.materialsIncomplete ? "≈" : "") + usdWhole(summary.cogs)} color="cost" detail={shareOfSales(summary.cogs)} />
+      <StatTile label="Card fees" value={(summary.feeEstimated ? "≈" : "") + usdWhole(summary.fees)} color="fee" detail={shareOfSales(summary.fees)} />
     </div>
     {estimate && <p className="nb-money-note">{[
       summary.materialsIncomplete && "Some orders are missing ingredient or packaging costs.",

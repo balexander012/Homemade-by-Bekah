@@ -37,15 +37,27 @@ Production already records actual material usage and its cost when a batch is co
 - Pickup reminders run while the kitchen is open and use device notification permission. New-order alerts use the existing Web Push service. Neither setting promises a deliverable notification on an unsupported device.
 - The handoff includes iPhone and landscape iPad references for most pages, a Mac order-detail reference and a Kitchen Dark session reference. The portrait iPad and other Mac pages follow the shared sizing specifications.
 
+## PR #22 review fixes
+
+| Review item | Implementation and visual comparison |
+| --- | --- |
+| 1. Sales trend | Today and Money share the net sales calculation for the immediately preceding equal-length period. Both hide the trend when previous net sales are zero. The browser fixture now provides transactions to the same calculation. Today and Money captures show the resulting percentages, and the unit test covers boundaries, refunds and zero baselines. |
+| 2. iPhone scroll clearance | With an active session, the workspace reserves the tab bar, Resume bar, safe area and 16px. Compared the iPhone Today capture with its reference and checked the last content edge at maximum scroll against the live controls. |
+| 3. Pickup times | Today and Orders share the Eastern-time display. Today has a 58px time column, or 50px on the phone. The day sits below, while the 11px Source Sans 3 AM/PM stays on the Fraunces time line. Compared the phone and iPad Today and Orders captures. |
+| 4. Orders header | The eyebrow shows the count of open orders with correct grammar. Pickups, New and All share one control. iPad and Mac have a header search field, and the shortcut hint appears on keyboard-and-pointer layouts. The options menu retains fulfillment board, filters, and prep and packing workflows. Compared the phone, iPad and Mac Orders headers. |
+| 5. Mac Orders | The first visible order loads by default in the adjacent 380px panel. Explicit selection and Back still use browser history. Compared the default Orders capture with `mac-orders-with-detail-panel.png`. The app retains its order summary rows and displays actions according to fulfillment state. |
+| 6. Dark wordmark | The approved reverse SVG included an olive rectangle. The app copy removes that rectangle and retains the supplied wordmark paths. Checked the wordmark against the dark app background in the new Orders capture. |
+| 7. Typography and layout | The phone Money tile uses “Goods cost” on one line. Today groups the quantity with a 50px unit column. Today and Money use whole dollars for summary figures, with cents in the cost and transaction details. Mac’s Kitchen planner is now in Planner, accessible from Today’s task summary. Compared the iPhone Money and Today captures and inspected Mac Today and Planner. |
+
 ## Verification
 
 | Check | Evidence |
 | --- | --- |
 | Dependency installation | `npm ci` completed with the existing lockfile. |
-| TypeScript and Vitest | `npm run typecheck` and `npm test` passed on the implementation. Vitest ran 142 tests across 23 files. |
+| TypeScript and Vitest | `npm run typecheck` and `npm test` passed on the implementation. Vitest ran 143 tests across 23 files. |
 | Database migration | The local PostgreSQL harness executed the new migration in sequence. Checks covered workspace scoping, repeat confirmation, purchase audit, counts preserving the average and a later receipt leaving a picked-up order snapshot unchanged. |
 | Lighthouse | Accessibility on the local Today page increased from 96 to 100 with Lighthouse 12.8.2. Its PWA category is deprecated. Playwright verifies the standalone manifest, app icon and an offline baking session reload. [Chrome Lighthouse documentation](https://developer.chrome.com/docs/lighthouse/pwa/installable-manifest) |
 | Production build | `npm run build` finished successfully. |
-| Playwright | 69 passed and one duplicate desktop geometry check was skipped. Coverage includes all routes and More, no horizontal overflow, purchase preview and confirmation, changing Money periods, order detail navigation, and waiting for or undoing pickup confirmation. The four viewports were 390×844, 1180×820, 820×1180 and 1440×900. |
-| Screenshot review | The shared `Implementation Screenshots` folder contains 106 PNGs for the phone, both iPad orientations and Mac in Bakery Light and Kitchen Dark, with a `Side-by-side` folder comparing all 25 supplied references. Scenario records are fictional. |
+| Playwright | 77 passed and one duplicate desktop geometry check was skipped. Coverage includes all routes and More, no horizontal overflow, purchase preview and confirmation, changing Money periods, order detail navigation, and waiting for or undoing pickup confirmation. The four viewports were 390×844, 1180×820, 820×1180 and 1440×900. |
+| Screenshot review | The shared `Implementation Screenshots` folder contains 106 PNGs for the phone, both iPad orientations and Mac in Bakery Light and Kitchen Dark, with a `Side-by-side` folder comparing all 25 supplied references. `Evidence/iphone-today-bottom.png` shows the end of Today above the Resume bar. Scenario records are fictional. |
 | Hosted integrations | The staging migration and signed-in checks with real Square, Supabase Storage and ChatGPT OAuth await the staging rollout. Local acceptance used isolated PostgreSQL records and a browser fixture workspace. |

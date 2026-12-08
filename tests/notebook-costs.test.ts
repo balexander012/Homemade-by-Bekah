@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { describe, expect, it } from "vitest";
 import { blankRecipe, type Library } from "../lib/domain";
-import { calculateProductCosts, convertCostQuantity, matchCostItem, moneyTotals, notebookMoneyCsv, weightedAverage, type CostInputs, type PaidCostOrder } from "../lib/notebook-costs";
+import { calculateProductCosts, compareMoneyPeriods, convertCostQuantity, matchCostItem, moneyTotals, notebookMoneyCsv, weightedAverage, type CostInputs, type PaidCostOrder } from "../lib/notebook-costs";
 
 const butter = { id: "butter", name: "Unsalted butter", unit: "g", quantity: "2000", revision: 0, average: ".01", latest: ".01", kind: "ingredient", aliases: ["Butter"], density: null, latestDate: null } as const;
 const recipe = { ...blankRecipe(), name: "Rolls", status: "Tested" as const, yieldLow: 10,
@@ -65,4 +65,21 @@ it("uses paid-date fixtures, known card fees and immutable cost snapshots, and e
   expect(moneyTotals([order],"2026-12-02","2026-12-08",calculateProductCosts(input,library)).profit).toBe(result.profit);
   expect(notebookMoneyCsv(result)).toContain('"Example B."');
   expect(notebookMoneyCsv(result)).not.toContain("Example Buyer");
+});
+
+it("compares net sales with the immediately preceding equal-length period", () => {
+  const paid = (day: string, total: number, refund = 0): PaidCostOrder => ({
+    id: day, day, buyer: "Test buyer", total, collected: total, refund, paymentVerified: true,
+    paymentMethod: null, feeCents: 0, providerLines: null, manualLines: null, lines: [], materials: null,
+  });
+  const orders = [
+    paid("2026-11-24", 9900), paid("2026-11-25", 8000), paid("2026-12-01", 2000),
+    paid("2026-12-02", 8200, 200), paid("2026-12-08", 4500), paid("2026-12-09", 9900),
+  ];
+  const week = compareMoneyPeriods(orders, "2026-12-02", "2026-12-08", []);
+  expect(week.summary.sales).toBe(125);
+  expect(week.change).toBe(.25);
+  expect(compareMoneyPeriods(orders, "2026-11-25", "2026-12-01", []).change).toBeCloseTo(1 / 99);
+  expect(compareMoneyPeriods([], "2026-12-02", "2026-12-08", []).change).toBeNull();
+  expect(compareMoneyPeriods([orders[3]], "2026-12-02", "2026-12-08", []).change).toBeNull();
 });

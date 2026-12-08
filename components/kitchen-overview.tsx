@@ -5,13 +5,13 @@ import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Package, 
 import { addDays, dateLabel, easternDate, zone } from "@/lib/domain";
 import { pickupLabel, remaining, type Dashboard, type Order, type productionPlan, type PublicAvailability, type SquareSyncStatus } from "@/lib/bakery-orders";
 import type { OrderingDisplay } from "@/lib/ordering-display";
-import { useCompact } from "./notebook/compact";
+import { PickupTime } from "./notebook/pickup-time";
+import { usdWhole } from "./notebook/charts";
 import { StatStrip, StatusBanner, StatusDot } from "./notebook/primitives";
 import { Button, Status } from "./ui";
 
 type Plan = ReturnType<typeof productionPlan>;
 const shortDay = { weekday: "short", month: "short", day: "numeric" } as const;
-const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
 const until = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit" });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
@@ -54,10 +54,11 @@ function readiness(order: Order) {
 function PickupRow({ order, featured, selected, choose }: {
   order: Order; featured?: boolean; selected: boolean; choose: () => void;
 }) {
+  const pickupDay = easternDate(new Date(order.pickup_at));
   return <li className={featured ? "pickup-row pickup-featured" : "pickup-row"}>
     <button type="button" className="overview-row" onClick={choose} aria-expanded={selected} aria-controls="kitchen-detail">
-      <span className="pickup-clock"><strong>{time.format(new Date(order.pickup_at))}</strong>
-        <small>{dateLabel(easternDate(new Date(order.pickup_at)), shortDay)}</small></span>
+      <span className="pickup-clock"><PickupTime dateTime={order.pickup_at} />
+        <small title={dateLabel(pickupDay, shortDay)}>{dateLabel(pickupDay, { weekday: "short" })}</small></span>
       <span className="overview-copy">
         <strong>{order.buyer}</strong>
         <small>{itemText(order).map(({ label, quantity }) => quantity + " × " + label).join(", ")}</small>
@@ -78,10 +79,6 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   openProduction?: (day: string, batch?: string) => void;
   markPickup: (id: string) => Promise<boolean>; orderTools: (order: Order) => ReactNode;
 }) {
-  const compact = useCompact();
-  const displayRevenue = revenue && new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
-    maximumFractionDigits: revenue.cents % 100 === 0 ? 0 : 2, notation: compact && revenue.cents >= 100_000 ? "compact" : "standard",
-  }).format(revenue.cents / 100);
   const [selection, setSelection] = useState<Selected | null>();
   const detail = useRef<HTMLElement>(null);
   const [allBakes, exposeBakes] = useState(false);
@@ -135,7 +132,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     </div>
     <StatStrip items={[
       { label: "Orders", value: confirmed.length },
-      { label: "Sales", value: revenue ? <span title={usd.format(revenue.cents / 100)}>{revenue.partial ? "≈" : ""}{displayRevenue}</span> : "—" },
+      { label: "Sales", value: revenue ? <span title={usd.format(revenue.cents / 100)}>{revenue.partial ? "≈" : ""}{usdWhole(revenue.cents / 100)}</span> : "—" },
       { label: "To bake", value: toBake },
       { label: "Pickups", value: weekPickups.length },
     ]} />

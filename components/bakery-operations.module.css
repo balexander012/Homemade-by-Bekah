@@ -8,47 +8,6 @@
   margin-block-end: 0;
 }
 
-.orderPage {
-  container-type: inline-size;
-  container-name: orders;
-}
-
-.orderColumns {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-5);
-}
-
-.orderColumns[data-selected="true"] .orderIndex {
-  display: none;
-}
-
-@container orders (min-width: 46rem) {
-  .orderColumns[data-selected="true"] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .orderColumns[data-selected="true"] .orderIndex {
-    display: grid;
-  }
-}
-
-.orderIndex {
-  min-width: 0;
-}
-
-.orderFilters {
-  display: grid;
-  gap: var(--space-3);
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-@container orders (max-width: 30rem) {
-  .orderFilters {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .disclosure {
   border-top: 1px solid var(--border);
 }

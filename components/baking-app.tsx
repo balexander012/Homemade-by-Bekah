@@ -27,10 +27,11 @@ import { Photos } from "./photos";
 import { More, type Theme } from "./more";
 import { clearPhotoQueueForUser } from "@/lib/product-photo-browser";
 import { kitchenPreview } from "@/lib/design-preview";
+import { useMacWidth } from "./notebook/compact";
 import { NotebookShell, NotebookMenu, type NotebookPage, type NavBadge, type NavSummary } from "./notebook/shell";
 import { PageSkeleton } from "./notebook/primitives";
 import { bakeryRequest } from "@/lib/bakery-client";
-import { productionPlan, type Dashboard, type PublicAvailability } from "@/lib/bakery-orders";
+import { openOrderCount, productionPlan, type Dashboard, type PublicAvailability } from "@/lib/bakery-orders";
 import type { InventorySnapshot } from "@/lib/bakery-inventory";
 
 const Styleguide = dynamic(() => import("./styleguide").then((module) => module.Styleguide));
@@ -241,6 +242,7 @@ export function BakingApp() {
 
 function Workspace({ client, workspace, identity, signOut }: { client: SupabaseClient | null; workspace: string; identity: string; signOut: () => void }) {
   const demo = !client;
+  const mac = useMacWidth();
   const store = useWorkspace(client, workspace, identity, demo);
   const photoStore = usePhotoStore(client, workspace);
   const [tab, setTab] = useState<Tab>("Today");
@@ -259,8 +261,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       .then(({ data, availability }) => {
         if (controller.signal.aborted) return;
         setSchedule({ data, availability });
-        setBadges((prior) => ({ ...prior, Orders: data.orders.filter((order) =>
-          !order.test && !order.picked_up_at && !order.cancelled_at && (order.status === "paid" || Boolean(order.manual_confirmed_at))).length }));
+        setBadges((prior) => ({ ...prior, Orders: openOrderCount(data.orders) }));
         setSummaries((prior) => ({ ...prior, Website: availability.open ? "Ordering open" : "Ordering closed" }));
       }).catch(() => {});
     if (inventoryEnabled) void bakeryRequest<InventorySnapshot>(client, workspace, "inventory", undefined, controller.signal)
@@ -476,7 +477,12 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const ordersPanel = (view: "today" | "pickups" | "website" | "shopping" | "bake") =>
     <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled}
       tasks={openTasks.length ? { count: openTasks.length, title: openTasks[0].document.title,
-        open: () => document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" }) } : undefined}
+        open: () => {
+          if (mac) {
+            planDay(today);
+            requestAnimationFrame(() => document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" }));
+          } else document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" });
+        } } : undefined}
       activity={resumeEntry ? { title: resumeEntry.document.title,
         recipe: store.library.versions.find(({ id }) => id === upcomingTimer?.timer.versionId)?.document.name,
         timer: upcomingTimer ? { label: upcomingTimer.timer.label, clock: timerTime(upcomingTimer.timer.deadline - now) } : undefined,
@@ -511,8 +517,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     switch (tab) {
       case "Today": return <div className="stack">
         {dashboardEnabled && ordersPanel("today")}
-        <Today embedded={dashboardEnabled} leadingSession={dashboardEnabled && (client || kitchenPreview) ? resumeEntry?.id : undefined} today={today} now={now} store={store} edit={edit} start={start} resume={resume}
-          showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />
+        {(!mac || !dashboardEnabled) && kitchenPlanner}
       </div>;
       case "Styleguide": return client ? <Styleguide /> : <section className="stack"><h1>Styleguide</h1><p>Sign in to view the styleguide.</p></section>;
       case "Menu": {
@@ -566,6 +571,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
             if (existing) resume(existing.id);
             else navigate({ screen: "start", date: batch.scheduled_on, versionId, target: batch.target, productionBatchId: batch.id });
           }} />}
+        {mac && dashboardEnabled && kitchenPlanner}
       </div>;
       }
       case "Recipes": return <Recipes store={store} show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form" })} ideas={() => open("Ideas")} />;
@@ -589,6 +595,10 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const endedTimer = !upcomingTimer && resumeEntry?.document.timers.find(({ cancelled, deadline }) => !cancelled && deadline <= now);
   const baking = resumeEntry ? { open: () => resume(resumeEntry.id), label: upcomingTimer?.timer.label,
     clock: upcomingTimer ? timerTime(upcomingTimer.timer.deadline - now) : endedTimer ? "Timer done" : undefined, done: Boolean(endedTimer) } : undefined;
+  const kitchenPlanner = <Today embedded={dashboardEnabled} leadingSession={dashboardEnabled && (client || kitchenPreview) ? resumeEntry?.id : undefined}
+    today={today} now={now} store={store} edit={edit} start={start} resume={resume}
+    showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />;
+
   return <PhotoContext.Provider value={photoStore}><NotebookShell page={tab} pageKey={tab + (detail ? ":" + detail.screen + ":" + detailId : "")}
     open={open} badges={badges} baking={baking} session={detail?.screen === "session" && Boolean(active)}>
       <div className="statusbar">

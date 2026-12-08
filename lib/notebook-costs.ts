@@ -200,6 +200,19 @@ export function moneyTotals(orders: PaidCostOrder[], from: string, through: stri
         color: product?.color ?? colorFor(row.name) };
     }), rows };
 }
+export function previousMoneyPeriodStart(from: string, through: string) {
+  const days = (Date.parse(through) - Date.parse(from)) / 86_400_000 + 1;
+  return addDays(from, -days);
+}
+
+export function compareMoneyPeriods(orders: PaidCostOrder[], from: string, through: string, products: ProductCost[]) {
+  const summary = moneyTotals(orders, from, through, products);
+  const previous = moneyTotals(orders, previousMoneyPeriodStart(from, through), addDays(from, -1), []);
+  const change = previous.sales === 0 ? null :
+    new Decimal(summary.sales).minus(previous.sales).div(previous.sales).toNumber();
+  return { summary, change };
+}
+
 export type NotebookMoney = ReturnType<typeof moneyTotals>;
 
 export function notebookMoneyCsv({ rows }: NotebookMoney) {

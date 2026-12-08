@@ -2,10 +2,10 @@ import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Decimal from "decimal.js";
 import { bakeryRpc, bakeryWorkspace, canViewBakeryFinance } from "./bakery-server";
-import { addDays, easternDate } from "./domain";
+import { easternDate } from "./domain";
 import { IntegrationError } from "./integration";
 import { loadWorkspace } from "./store";
-import { calculateProductCosts, matchCostItem, moneyTotals, purchaseInput, purchaseQuantity, weightedAverage,
+import { calculateProductCosts, compareMoneyPeriods, matchCostItem, previousMoneyPeriodStart, purchaseInput, purchaseQuantity, weightedAverage,
   type CostInputs, type CostReport, type PaidCostOrder, type PurchaseResult } from "./notebook-costs";
 
 type Actor = { client: SupabaseClient; workspace: string; actor: string };
@@ -29,15 +29,12 @@ export async function getNotebookCosts(context: Actor): Promise<CostReport> {
 }
 export async function getNotebookMoney(context: Actor, from: string, through: string) {
   authorizeCosts(context);
-  const length = Math.round((Date.parse(through) - Date.parse(from)) / 86400000) + 1;
-  const previousFrom = addDays(from, -length);
+  const previousFrom = previousMoneyPeriodStart(from, through);
   const [costs, orders] = await Promise.all([
     getNotebookCosts(context),
     bakeryRpc<PaidCostOrder[]>("bakery_notebook_paid_orders", { p_actor: context.actor, p_from: previousFrom, p_until: through }),
   ]);
-  const summary = moneyTotals(orders, from, through, costs.products);
-  const previous = moneyTotals(orders, previousFrom, addDays(from,-1), costs.products);
-  return { ...costs, summary, change: previous.sales ? new Decimal(summary.sales).minus(previous.sales).div(previous.sales).toNumber() : null };
+  return { ...costs, ...compareMoneyPeriods(orders, from, through, costs.products) };
 }
 
 type SignedPurchase = {

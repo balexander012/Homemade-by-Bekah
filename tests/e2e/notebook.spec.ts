@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { addDays, blankRecipe, easternDate } from "../../lib/domain";
-import { moneyTotals, type PaidCostOrder } from "../../lib/notebook-costs";
+import { compareMoneyPeriods, type PaidCostOrder } from "../../lib/notebook-costs";
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const workspace = id(1);
@@ -38,8 +38,8 @@ const orderRow = { id: order, buyer, pickup_at: pickup, placed_at: new Date().to
 const materials = { ingredientsCents: 300, knownIngredientCents: 300, packagingCents: 50, knownPackagingCents: 50,
   materialsCents: 350, issues: [], lines: [{ id: "loaf", label: "Classic sandwich loaf", units: 2, ingredientsCents: 300 }] };
 const sold = [0, 2, 8, 14, 22].map((offset,index): PaidCostOrder => ({
-  id: id(100 + index), day: addDays(today,-offset), buyer, collected: (index + 1) * 3600, total: (index + 1) * 3600, refund: 0,
-  paymentMethod: null, feeCents: 120, paymentVerified: true, providerLines: [{ id: "loaf", grossCents: (index + 1) * 3600 }],
+  id: id(100 + index), day: addDays(today,-offset), buyer, collected: [3600,7200,9000,14400,18000][index], total: [3600,7200,9000,14400,18000][index], refund: 0,
+  paymentMethod: null, feeCents: 120, paymentVerified: true, providerLines: [{ id: "loaf", grossCents: [3600,7200,9000,14400,18000][index] }],
   manualLines: null, lines: orderRow.items, materials,
 }));
 const products = [{ id: "loaf", name: "Classic sandwich loaf", price: 1800, cost_now: "2.5", cost_next: "2.7", margin: ".861", missing_ingredients: [], color: 1 }];
@@ -89,7 +89,7 @@ async function fixture(page: Page, theme: "light" | "dark" = "light") {
       const row = { ...orderRow, picked_up_at: picked ? pickup : null };
       await route.fulfill({ json: url.searchParams.has("id") ? { order: { ...row, email: "order@example.test",
         payment_updated_at: today + "T13:00:00Z", audit: [{ action: "paid", at: today + "T13:00:00Z" }] } } :
-        { orders: [row], more: false, manualEnabled: false } });
+        { orders: url.searchParams.get("view") === "new" ? [] : [row], more: false, manualEnabled: false } });
     } else if (endpoint === "costs") {
       if (req.method() === "POST") {
         const input = req.postDataJSON();
@@ -104,7 +104,7 @@ async function fixture(page: Page, theme: "light" | "dark" = "light") {
       await route.fulfill({ json: { products, ingredients: [{ id: butter, name: "Unsalted butter" }],
         purchases: [{ id: id(25), item_id: butter, purchased_on: today, pack_quantity: 4, pack_unit: "lb",
           total_cents: 2196, base_quantity: 1814.36948, store: "Grocery store" }],
-        summary: moneyTotals(sold,from,through,products), change: .18 } });
+        ...compareMoneyPeriods(sold,from,through,products) } });
     } else if (endpoint === "finance") {
       await route.fulfill({ json: { square: { payments: 5, collected: 54000, tax: 0, tips: 0, discounts: 0, fees: 600, feeMissing: 0, taxMissing: 0 },
         refunds: { count: 0, refunded: 0 }, inventoryPurchases: { unpriced: 0, total: 2196 }, productSales: [], entries: [], manual: {} } });
@@ -168,9 +168,18 @@ test("Money uses the selected period and all three charts fit", async ({ page })
   const profit = page.locator(".nb-profit strong");
   await page.getByRole("button",{ name: "7 days", exact: true }).click();
   await expect(profit).not.toBeEmpty();
+  await expect(figures.getByText("+20% vs previous period")).toBeVisible();
+  await expect(profit).not.toContainText(".");
   const weekly = await profit.textContent();
   await page.getByRole("button",{ name: "30 days", exact: true }).click();
   await expect(profit).not.toHaveText(weekly!);
+  await expect(figures.getByText(/vs previous period/)).toHaveCount(0);
+  if (page.viewportSize()!.width < 700) {
+    await expect(figures.getByText("Goods cost", { exact: true })).toBeVisible();
+    const labels = await figures.locator(".nb-stat-tile p").evaluateAll((nodes) =>
+      nodes.map((node) => getComputedStyle(node).whiteSpace));
+    expect(labels).toEqual(["nowrap", "nowrap", "nowrap"]);
+  }
   const download = page.waitForEvent("download");
   await page.getByRole("button",{ name: "Download CSV" }).click();
   expect((await download).suggestedFilename()).toContain("bekah-orders");
@@ -191,7 +200,86 @@ test("pickup undo prevents the write and completion commits after five seconds",
   await page.getByRole("button",{ name: "View order for " + buyer }).click();
   await expect(page.getByRole("heading",{ name: buyer })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading",{ name: buyer })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/orders$/);
+  if (page.viewportSize()!.width >= 1280) await expect(page.getByRole("heading",{ name: buyer })).toBeVisible();
+  else await expect(page.getByRole("heading",{ name: buyer })).toHaveCount(0);
+});
+
+test("Today uses live sales comparison and keeps pickup times and phone scroll clearance consistent", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/");
+  const weekly = page.getByRole("button", { name: "Sales this week, open Money" });
+  await expect(weekly.getByText("20% vs last week")).toBeVisible();
+  await expect(weekly.getByText("$108", { exact: true })).toBeVisible();
+  const clock = page.locator(".nb-today .pickup-clock").first();
+  await expect(clock.locator("time small")).toBeVisible();
+  const phone = page.viewportSize()!.width < 700;
+  expect(await clock.evaluate((node) => ({
+    width: node.getBoundingClientRect().width,
+    timeSize: getComputedStyle(node.querySelector("time")!).fontSize,
+    timeWeight: getComputedStyle(node.querySelector("time")!).fontWeight,
+    unitSize: getComputedStyle(node.querySelector("time small")!).fontSize,
+    unitWeight: getComputedStyle(node.querySelector("time small")!).fontWeight,
+    displayFont: getComputedStyle(node.querySelector("time")!).fontFamily.includes("Fraunces"),
+  }))).toEqual({ width: phone ? 50 : 58, timeSize: phone ? "15px" : "16px", timeWeight: "400", unitSize: "11px", unitWeight: "700", displayFont: true });
+  const unit = page.locator(".nb-today .today-bake-row .bake-amount small").first();
+  expect(await unit.evaluate((node) => node.getBoundingClientRect().width)).toBe(50);
+  if (phone) {
+    const sizes = await page.evaluate(async () => {
+      const main = document.querySelector<HTMLElement>(".nb-workspace")!;
+      const content = document.querySelector<HTMLElement>(".nb-page-content")!;
+      const controls = document.querySelector<HTMLElement>(".nb-phone-chrome .nb-resume")!;
+      const tabs = document.querySelector<HTMLElement>(".nb-tabbar")!;
+      main.scrollTo({ top: main.scrollHeight, behavior: "instant" });
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      return {
+        padding: parseFloat(getComputedStyle(content).paddingBottom),
+        requirement: tabs.offsetHeight + controls.offsetHeight + 16,
+        clearance: controls.getBoundingClientRect().top - content.lastElementChild!.getBoundingClientRect().bottom,
+      };
+    });
+    expect(sizes.padding).toBe(sizes.requirement);
+    expect(sizes.clearance).toBeGreaterThanOrEqual(7);
+    if (process.env.BEKAH_SCREENSHOT_DIR) {
+      const evidence = join(process.env.BEKAH_SCREENSHOT_DIR, "Evidence");
+      await mkdir(evidence, { recursive: true });
+      await page.screenshot({ path: join(evidence, "iphone-today-bottom.png"), animations: "disabled", scale: "css" });
+    }
+  } else if (page.viewportSize()!.width >= 1280) {
+    await expect(page.getByRole("heading", { name: "Kitchen planner" })).toHaveCount(0);
+    await page.getByRole("button", { name: /To do Check flour stock/ }).click();
+    await expect(page.getByRole("heading", { name: "Kitchen planner" })).toBeVisible();
+  }
+});
+
+test("Orders keeps a single filter, puts search in the wide header and selects a Mac order automatically", async ({ page }) => {
+  await fixture(page, "dark");
+  await page.goto("/orders");
+  await expect(page.getByText("1 open order", { exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Orders", exact: true }).getByRole("button")).toHaveText(["Pickups", "New", "All"]);
+  await expect(page.getByRole("group", { name: "Order layout" })).toHaveCount(0);
+  const width = page.viewportSize()!.width;
+  const search = page.getByRole("searchbox", { name: "Search orders" });
+  if (width < 700) await expect(search).toBeHidden();
+  else {
+    await expect(search).toBeVisible();
+    await expect(page.locator(".nb-brand .brand-dark")).toBeVisible();
+    const logo = await page.request.get("/brand/hb-horizontal-reverse.svg");
+    expect(await logo.text()).not.toContain("<rect");
+    if (width < 1280) await expect(page.locator(".nb-order-header-search kbd")).toBeHidden();
+  }
+  const detail = page.getByRole("article", { name: "Order for " + buyer });
+  if (width >= 1280) {
+    await expect(detail).toBeVisible();
+    const widthAndGap = await detail.evaluate((panel) => ({
+      width: panel.getBoundingClientRect().width,
+      gap: panel.getBoundingClientRect().left - document.querySelector(".nb-order-main")!.getBoundingClientRect().right,
+    }));
+    expect(widthAndGap).toEqual({ width: 380, gap: 0 });
+  } else await expect(detail).toHaveCount(0);
+  await page.getByRole("button", { name: "New", exact: true }).click();
+  await expect(page.getByText("No orders match these filters.")).toBeVisible();
+  await expect(page.getByText("1 open order", { exact: true })).toBeVisible();
 });
 
 test("purchase UI previews before asking for confirmation", async ({ page }) => {
@@ -235,6 +323,9 @@ for (const theme of ["light","dark"] as const) test(`captures every notebook pag
     await page.goto(path);
     await expect(page.getByRole("heading",{ name: heading, exact: typeof heading === "string" })).toBeVisible();
     if (label in ready) await expect(ready[label as keyof typeof ready]()).toBeVisible();
+    if (label === "Orders" && page.viewportSize()!.width >= 1280) {
+      await expect(page.getByRole("heading", { name: buyer, exact: true })).toBeVisible();
+    }
     await noOverflow(page);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
