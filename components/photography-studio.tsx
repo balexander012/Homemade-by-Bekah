@@ -7,6 +7,7 @@ import { bakeryRequest } from "@/lib/bakery-client";
 import { decode, defaultCrop, drawCard, photoAccept, rotated, usePhotos, type Crop, type RecipePhoto } from "@/lib/recipe-photos";
 import { maxGalleryPhotos, moveGalleryPhoto, photoFrames, photoStatus, readPhotoQueue, studioOriginal, studioPhotoEndpoint, updatePhotoQueue,
   uploadStudioPhoto, validateStudioPhoto, type GalleryEntry, type PendingPhoto, type StudioAction, type StudioPhoto, type StudioProduct, type StudioRecords } from "@/lib/product-photo-browser";
+import { storefrontProductImage } from "@/lib/storefront-product-images";
 import { Button, Field, message } from "./ui";
 import { PhotoImg } from "./recipe-photos";
 import style from "./photography-studio.module.css";
@@ -178,6 +179,7 @@ export function PhotographyStudio({ client, workspace, online }: {
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const [productId, setProductId] = useState("");
+  const [productQuery, setProductQuery] = useState("");
   const [drafts, setDrafts] = useState<Record<string, GalleryDraft>>({});
   const [editing, setEditing] = useState<string>();
   const [opened, setOpened] = useState<StudioPhoto | RecipePhoto>();
@@ -226,6 +228,9 @@ export function PhotographyStudio({ client, workspace, online }: {
   const originalRecipes = recipeStore?.photos.filter((photo) => !recipeIds.has(photo.id)) ?? [];
   const library = [...photos.values(), ...originalRecipes];
   const uploadReady = canUpload && online && !busy && !progress;
+  const matchingProducts = records?.products.filter(({ label, description }) =>
+    [label, description].some((text) => text?.toLowerCase().includes(productQuery.trim().toLowerCase()))) ?? [];
+  const selectProduct = (id: string) => { setProductId(id); setEditing(undefined); setChoosing(false); setSelected([]); };
   const selectedEntry = entries.find((entry) => entry.photoId === editing);
   const editingPhoto = selectedEntry && photos.get(selectedEntry.photoId);
 
@@ -382,14 +387,34 @@ export function PhotographyStudio({ client, workspace, online }: {
     {!canUpload && records && <p className="muted">Website photo publishing is awaiting setup.</p>}
     {!online && queue.length > 0 && <p className="muted">Reconnect to save the selected photos.</p>}
     {canUpload && <div className={style.toolbar}>
-      <Field label="Website product"><select value={productId} disabled={busy || Boolean(progress)} onChange={(event) => {
-        setProductId(event.currentTarget.value); setEditing(undefined); setChoosing(false); setSelected([]);
-      }}>
+      <Field label="Website product"><select value={productId} disabled={busy || Boolean(progress)}
+        onChange={(event) => selectProduct(event.currentTarget.value)}>
         <option value="">Choose a product</option>
         {records?.products.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></Field>
       {product && !choosing && <Button tone="secondary" disabled={!availablePositions} onClick={() => beginChoosing()}>Add photos to gallery</Button>}
     </div>}
+    {canUpload && !choosing && <details className="website-photo-picker" open={!product}>
+      <summary>Browse website products</summary>
+      <Field label="Find a website product"><input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} /></Field>
+      {!matchingProducts.length && <p className="muted">No products match this search.</p>}
+      <ul className="website-product-grid">
+        {matchingProducts.map((candidate) => {
+          const record = records?.galleries.find(({ productId: linked }) => linked === candidate.id);
+          const cover = (drafts[candidate.id]?.entries ?? record?.draft ?? [])[0] ?? record?.live[0];
+          const photo = cover && photos.get(cover.photoId);
+          const fallback = !photo && storefrontProductImage(candidate.id);
+          return <li key={candidate.id}><button type="button" className="website-product-tile"
+            aria-pressed={productId === candidate.id} disabled={busy || Boolean(progress)} onClick={() => selectProduct(candidate.id)}>
+            {photo ? <StudioThumbnail client={client} photo={photo} /> : <span className="product-photo-placeholder">
+              {fallback ? <img src={fallback} alt="" loading="lazy" /> : <Images aria-hidden="true" />}
+            </span>}
+            <span className="website-product-caption"><strong>{candidate.label}</strong>
+              <small>{record?.liveRevision ? "Gallery published" : photo ? "Draft cover" : fallback ? "Storefront photo" : "Gallery not set"}</small></span>
+          </button></li>;
+        })}
+      </ul>
+    </details>}
     {choosing && <div className={style.toolbar}>
       <strong>{replace ? "Choose a replacement" : `Choose up to ${availablePositions} photos`}</strong>
       <Button tone="secondary" disabled={busy || !online || !selected.length} onClick={() => void addSelected()}>

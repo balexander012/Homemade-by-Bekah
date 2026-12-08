@@ -30,9 +30,9 @@ const Styleguide = dynamic(() => import("./styleguide").then((module) => module.
 const demoEnabled = process.env.NEXT_PUBLIC_LOCAL_DEMO === "1";
 const demoWorkspace = kitchenPreview ? "10000000-0000-4000-8000-000000000001" : "10000000-0000-4000-8000-000000000000";
 type WorkspaceChoice = { id: string; name: string };
-const financeEnabled = process.env.NEXT_PUBLIC_BAKERY_FINANCE_REPORT === "1";
+const financeEnabled = process.env.NEXT_PUBLIC_BAKERY_FINANCE_REPORT === "1" || (demoEnabled && kitchenPreview);
 const productionEnabled = process.env.NEXT_PUBLIC_BAKERY_PRODUCTION_BATCHES === "1";
-const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1";
+const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1" || (demoEnabled && kitchenPreview);
 const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
 const dashboardEnabled = process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1" || process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
 const nav = [
@@ -391,8 +391,13 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (existing) resume(existing.id);
     else navigate({ screen: "start", date, versionId, target, productionBatchId });
   };
-  const ordersPanel = (view: "today" | "pickups" | "website" | "shopping") =>
-    <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled} client={client} workspace={workspace} library={store.library}
+  const ordersPanel = (view: "today" | "pickups" | "website" | "shopping" | "bake") =>
+    <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled}
+      activity={resumeEntry ? { title: resumeEntry.document.title,
+        recipe: store.library.versions.find(({ id }) => id === upcomingTimer?.timer.versionId)?.document.name,
+        timer: upcomingTimer ? { label: upcomingTimer.timer.label, clock: timerTime(upcomingTimer.timer.deadline - now) } : undefined,
+        resume: () => resume(resumeEntry.id) } : undefined}
+      client={client} workspace={workspace} library={store.library}
       openOrders={(id) => open("Orders", id)} openShopping={() => open("Shopping")}
       openWebsite={() => open("Website")} openInventory={inventoryEnabled ? () => open("Inventory") : undefined}
       openProduction={productionEnabled ? planDay : undefined}
@@ -422,7 +427,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     switch (tab) {
       case "Today": return <div className="stack">
         {dashboardEnabled && ordersPanel("today")}
-        <Today embedded={dashboardEnabled} today={today} now={now} store={store} edit={edit} start={start} resume={resume}
+        <Today embedded={dashboardEnabled} leadingSession={dashboardEnabled && (client || kitchenPreview) ? resumeEntry?.id : undefined} today={today} now={now} store={store} edit={edit} start={start} resume={resume}
           showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />
       </div>;
       case "Styleguide": return client ? <Styleguide /> : <section className="stack"><h1>Styleguide</h1><p>Sign in to view the styleguide.</p></section>;
@@ -452,6 +457,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         : ordersPanel("pickups");
       case "Bake": return <div className="stack">
         <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />
+        {dashboardEnabled && ordersPanel("bake")}
         <button className="kitchen-summary" type="button" onClick={() => planDay(today)}>
           <CalendarDays aria-hidden="true" /><strong>Production and planner</strong><ArrowRight aria-hidden="true" />
         </button>

@@ -1,6 +1,6 @@
 import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { bakeryFailure, bakeryRpc, boundedBody, canViewBakeryFinance, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { costAction, financePeriod, manualMoney, type FinanceSummary, type InventoryCosts, type MaterialCosts } from "@/lib/bakery-finance";
+import { costAction, financePeriod, manualMoney, type FinanceActivity, type FinanceSummary, type InventoryCosts, type MaterialCosts } from "@/lib/bakery-finance";
 import { IntegrationError } from "@/lib/integration";
 
 async function authorize(request: Request) {
@@ -16,14 +16,16 @@ export async function GET(request: Request) {
     const input = financePeriod.parse(Object.fromEntries(new URL(request.url).searchParams));
     const period = { p_from: input.from, p_until: input.through };
     const costing = bakeryFeatureEnabled("INVENTORY_COSTING");
-    const [data, costs, payouts, materials] = await Promise.all([
+    const [data, costs, payouts, materials, activity] = await Promise.all([
       bakeryRpc<FinanceSummary>("bakery_finance_summary", period),
       costing ? bakeryRpc<InventoryCosts>("bakery_finance_cost_summary", period) : null,
       bakeryFeatureEnabled("PAYOUTS")
         ? bakeryRpc<FinanceSummary["payouts"]>("bakery_finance_payouts", period) : null,
       costing ? bakeryRpc<MaterialCosts>("bakery_finance_materials", period) : null,
+      bakeryFeatureEnabled("FINANCE_ACTIVITY")
+        ? bakeryRpc<FinanceActivity>("bakery_finance_activity", period).catch(() => null) : null,
     ]);
-    return Response.json({ ...data, costs, payouts, materials }, { headers: privateHeaders });
+    return Response.json({ ...data, costs, payouts, materials, activity }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 

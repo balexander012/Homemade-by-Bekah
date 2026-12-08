@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
-import { easternDate } from "./domain";
+import { addDays, easternDate } from "./domain";
 
 export const financePeriod = z.object({ from: z.iso.date(), through: z.iso.date() }).refine(({ from, through }) => {
   const distance = Date.parse(through) - Date.parse(from);
@@ -43,7 +43,13 @@ export type MaterialCosts = {
   batches: { id: string; at: string; name: string; status: string; cost: BatchMaterialCost }[];
   orders: { id: string; pickupAt: string; buyer: string; cost: OrderMaterialCost }[];
 };
+export type FinanceActivity = {
+  days: { day: string; charged: number; refunded: number }[];
+  recent: { kind: "sale" | "refund"; id: string; at: string; cents: number }[];
+};
+
 export type FinanceSummary = {
+  activity?: FinanceActivity | null;
   costs?: InventoryCosts | null;
   materials?: MaterialCosts | null;
   payouts?: { id: string; created_at: string; status: string; amount_cents: number; entries_complete: boolean;
@@ -94,6 +100,43 @@ export function salesByProduct(sales: FinanceSummary["productSales"]) {
     }
   }
   return [...products].map(([id, product]) => ({ id, ...product })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const categoryByVariation: Record<string, string> = {
+  CZDY75PL664V52LT5Z7QJGSM: "Cinnamon rolls",
+  WFOEG47RZMFZ7O6ZQ5TYVMU2: "Sourdough",
+  UNTJOHL27BNLOZHJHQDXTWWP: "Sourdough",
+  YUUFSKLWYN27AOFCQLDFJHHO: "Sourdough",
+  BCQYOOYDXZBXZAUQGQHSMJED: "Sourdough",
+  C7QRH4O5WBALIF6VVCCXRAM3: "Mini cookie jars",
+  E7LLQIG47M4LY5AOT3V6NYML: "Cookie boxes",
+  I4EEWTQDEQPC3X3XFOVUWJOO: "Cookie boxes",
+};
+
+export function salesByCategory(products: ReturnType<typeof salesByProduct>) {
+  const groups = new Map<string, number>();
+  for (const product of products) {
+    const category = categoryByVariation[product.id] ?? "Uncategorized";
+    groups.set(category, (groups.get(category) ?? 0) + product.gross);
+  }
+  return [...groups].sort((a, b) => b[1] - a[1]);
+}
+
+export function financeTimeline(days: FinanceActivity["days"], from: string, through: string) {
+  const count = Math.round((Date.parse(through) - Date.parse(from)) / 86400000) + 1;
+  const step = Math.ceil(count / 12);
+  const byDay = new Map(days.map((row) => [row.day, row]));
+  return Array.from({ length: Math.ceil(count / step) }, (_, index) => {
+    const offset = index * step;
+    const size = Math.min(step, count - offset);
+    const totals = { from: addDays(from, offset), through: addDays(from, offset + size - 1), charged: 0, refunded: 0 };
+    for (let day = 0; day < size; day++) {
+      const row = byDay.get(addDays(from, offset + day));
+      totals.charged += row?.charged ?? 0;
+      totals.refunded += row?.refunded ?? 0;
+    }
+    return totals;
+  });
 }
 
 export function financeCsv(summary: FinanceSummary) {

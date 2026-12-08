@@ -1,7 +1,8 @@
 "use client";
 
+import { storefrontRecipePhoto } from "@/lib/storefront-product-images";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Package, ShoppingBag } from "lucide-react";
+import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Clock3, Package, ShoppingBag } from "lucide-react";
 import { dateLabel, easternDate, zone } from "@/lib/domain";
 import { pickupLabel, remaining, type Dashboard, type Order, type productionPlan, type PublicAvailability, type SquareSyncStatus } from "@/lib/bakery-orders";
 import type { OrderingDisplay } from "@/lib/ordering-display";
@@ -13,7 +14,7 @@ const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric",
 const until = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short", hour: "numeric", minute: "2-digit" });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-function bakeRows(plan: Plan) {
+export function bakeRows(plan: Plan) {
   return plan.bakes.flatMap((bake) => {
     const scheduled = plan.orders.filter(({ pickup_at }) => easternDate(new Date(pickup_at)) === bake.day)
       .flatMap(({ production }) => production ?? [])
@@ -29,6 +30,9 @@ function bakeRows(plan: Plan) {
     || a.bake.name.localeCompare(b.bake.name));
 }
 type BakeRow = ReturnType<typeof bakeRows>[number];
+export type TodayBakeActivity = { title: string; recipe?: string; timer?: { label: string; clock: string }; resume: () => void };
+export type TodayRevenue = { cents: number; partial: boolean };
+export type TodayShopping = { count: number; by?: string; cents?: number; partial?: boolean };
 type Selected = { kind: "order"; id: string } | { kind: "bake"; key: string };
 const bakeKey = ({ batch, bake }: BakeRow) => batch?.id ?? bake.day + bake.versionId;
 
@@ -40,6 +44,8 @@ function readiness(order: Order) {
   if (order.status === "held") return "Payment due";
   if (order.packing?.state === "packed") return "Packed";
   if (order.packing?.state === "review") return "Check packing";
+  if (order.kitchen_state === "ready") return "Ready";
+  if (order.kitchen_state === "preparing") return "Preparing";
   if (order.status === "refunded") return "Refund reviewed";
   return "Confirmed";
 }
@@ -61,10 +67,10 @@ function PickupRow({ order, featured, selected, choose }: {
   </li>;
 }
 
-export function KitchenOverview({ today, data, availability, storefrontStatus, plan, sync, demo, busy, review, tools, initialOrder,
+export function KitchenOverview({ today, data, availability, storefrontStatus, plan, sync, demo, busy, review, tools, initialOrder, activity, shopping, revenue,
   showRecipe, startBake, openOrders, openWebsite, openShopping, openProduction, markPickup, orderTools }: {
   today: string; data: Dashboard; availability: PublicAvailability; storefrontStatus?: OrderingDisplay | null; plan: Plan; sync?: SquareSyncStatus;
-  demo: boolean; busy: boolean; review: ReactNode; tools: ReactNode; initialOrder?: string | null;
+  demo: boolean; busy: boolean; review: ReactNode; tools: ReactNode; initialOrder?: string | null; activity?: TodayBakeActivity; shopping?: TodayShopping; revenue?: TodayRevenue;
   showRecipe: (id: string) => void; startBake: (id: string, target: number, date: string, batch?: string) => void;
   openOrders: (id?: string) => void; openWebsite: () => void; openShopping: () => void;
   openProduction?: (day: string, batch?: string) => void;
@@ -91,11 +97,25 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   const attention = plan.missing.length + plan.unresolved.length + plan.refundReview.length + (sync?.issues.length ?? 0)
     + (sync && (!sync.checkedThrough || Date.now() - Date.parse(sync.checkedThrough) > 20 * 60_000) ? 1 : 0);
   const windowOrders = availability.id ? data.orders.filter((entry) => entry.window_id === availability.id && !entry.test &&
-    !entry.cancelled_at && (entry.status === "paid" || entry.status === "refunded" && entry.refund < entry.total)) : [];
+    !entry.cancelled_at && (entry.status === "paid" || entry.status === "refunded" && entry.refund_reviewed === entry.refund && entry.refund < entry.total)) : [];
+  const windowKnown = Boolean(availability.id && (windowOrders.length || data.orders.every((entry) => entry.test || entry.window_id != null)));
+  const confirmed = windowKnown ? windowOrders : plan.orders.filter(({ status }) => status === "paid" || status === "refunded");
+  const value = confirmed.reduce((amount, order) => amount + order.total - order.refund, 0);
+  const toBake = plan.bakes.reduce((amount, bake) => amount + Math.max(0, bake.target - bake.complete), 0);
+  const bakeGroups = new Map<string, BakeRow[]>();
+  for (const row of rows.slice(0, allBakes ? undefined : 4)) {
+    const key = row.batch?.scheduled_on ?? "";
+    bakeGroups.set(key, [...(bakeGroups.get(key) ?? []), row]);
+  }
+  const shoppingLabel = shopping?.count
+    ? [shopping.count + " to buy", shopping.cents != null ? (shopping.partial ? "Est. priced items " : "Est. ") + usd.format(shopping.cents / 100) : null,
+      shopping.by ? "By " + dateLabel(shopping.by, shortDay) : null].filter(Boolean).join(" · ")
+    : shopping?.partial || plan.missing.length ? "Review quantities" : shopping ? "No shortages found" : shortages ? shortages + " to buy" : "Open list";
   const ordering = availability.open || storefrontStatus?.status === "open" ? "Ordering open"
     : storefrontStatus?.status === "full" ? "Pickup slots full"
       : availability.id || storefrontStatus?.status === "closed" ? "Ordering closed"
         : demo ? "Practice orders only." : "Ordering status unavailable";
+  const activityPhoto = activity?.recipe && storefrontRecipePhoto(activity.recipe);
   const cutoff = availability.open ? availability.closesAt : storefrontStatus?.status === "open" ? storefrontStatus.closesAt : undefined;
 
   function choose(order: Order) { setSelection({ kind: "order", id: order.id }); }
@@ -106,10 +126,16 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   return <section className="kitchen-overview" aria-label="Bakery orders">
     <div className="ordering-line">
       <Status>{ordering}</Status>
-      {windowOrders.length > 0 && <span>{windowOrders.length} orders · {usd.format(windowOrders.reduce((amount, order) => amount + order.total - order.refund, 0) / 100)}</span>}
       {cutoff && <span>Closes {until.format(new Date(cutoff))}</span>}
       {!demo && <button type="button" className="today-text-link" onClick={openWebsite}>Website <ChevronRight size={15} aria-hidden="true" /></button>}
     </div>
+    <dl className="today-numbers" aria-label={windowKnown ? "Current ordering window" : "Upcoming confirmed pickups"}>
+      <div><dt>Confirmed orders</dt><dd>{confirmed.length}</dd></div>
+      <div><dt>{revenue ? "Product revenue" : "Order value"}</dt><dd>{usd.format((revenue?.cents ?? value) / 100)}</dd>
+        <small>{revenue ? (revenue.partial ? "30 days · partial coverage" : "30 days · gross item sales") :
+          (windowKnown ? "Current window" : "Upcoming pickups") + " · after refunds"}</small></div>
+      <div><dt>To bake</dt><dd>{plan.bakes.length ? toBake : confirmed.length ? "—" : 0}</dd><small>{plan.missing.length ? "Mapped items only" : "Remaining mapped units"}</small></div>
+    </dl>
     {pickupToday.length > 0 ? <section className="featured-pickups" aria-labelledby="today-pickup-title">
       <h2 id="today-pickup-title">Picking up today</h2>
       <ul className="overview-list">{renderPickups(pickupToday, true)}</ul>
@@ -117,22 +143,36 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
       <h2 id="next-pickup-title">Next pickup</h2>
       <ul className="overview-list">{renderPickups([next], true)}</ul>
     </section>}
+    {activity && <button className="today-running-bake" type="button" onClick={activity.resume}>
+      <span className="today-activity-icon">{activityPhoto ? <img src={activityPhoto} alt="" /> : <Clock3 aria-hidden="true" />}</span>
+      <span className="overview-copy"><small>In the kitchen</small><strong>{activity.title}</strong>
+        {activity.recipe && activity.recipe !== activity.title && <small>{activity.recipe}</small>}</span>
+      {activity.timer && <span className="today-activity-timer"><strong>{activity.timer.clock}</strong><small>{activity.timer.label}</small></span>}
+      <ChevronRight aria-hidden="true" />
+    </button>}
     <div className={"kitchen-columns" + (selectedOrder || selectedBake ? " with-detail" : "")}>
       <section className="overview-section" aria-labelledby="bake-list-title">
         <div className="overview-title"><h2 id="bake-list-title"><ChefHat aria-hidden="true" size={20} />What to bake</h2>
           {openProduction && <button type="button" className="today-text-link" onClick={() => openProduction(today)}>Plan <ChevronRight size={15} aria-hidden="true" /></button>}</div>
-        {rows.length ? <ul className="overview-list">{rows.slice(0, allBakes ? undefined : 3).map((row) =>
-          <li key={bakeKey(row)}><button type="button" className="overview-row" aria-controls="kitchen-detail"
-            aria-expanded={Boolean(selectedBake && bakeKey(selectedBake) === bakeKey(row))}
-            onClick={() => setSelection({ kind: "bake", key: bakeKey(row) })}>
-            <span className="bake-amount">{row.count}</span>
-            <span className="overview-copy"><strong>{row.bake.name}</strong>
-              <small>{row.batch ? "Bake " + dateLabel(row.batch.scheduled_on, shortDay) : "Bake date needed"} · Pickup {dateLabel(row.bake.day, shortDay)}</small>
-              {row.bake.review ? <small className="warning">Review schedule</small> : row.batch?.status === "complete" && <small>Baked</small>}
-            </span><ChevronRight size={17} aria-hidden="true" />
-          </button></li>)}
-        </ul> : <p className="muted">{plan.orders.length ? "Recipes still need to be assigned." : "No open confirmed orders."}</p>}
-        {rows.length > 3 && <button className="today-text-link" onClick={() => exposeBakes(!allBakes)}>{allBakes ? "Show fewer bakes" : "See all bakes"}</button>}
+        {rows.length ? [...bakeGroups].map(([day, group]) => {
+          const sharedPickup = group.every((row) => row.bake.day === group[0].bake.day) ? group[0].bake.day : undefined;
+          return <section className="bake-date-group" key={day}>
+          <h3>{day ? dateLabel(day, shortDay) : "Bake date needed"}
+            {sharedPickup && <small>Pickup {dateLabel(sharedPickup, shortDay)}</small>}</h3>
+          <ul className="overview-list">{group.map((row) => <li key={bakeKey(row)}>
+            <button type="button" className="overview-row today-bake-row" aria-controls="kitchen-detail"
+              aria-expanded={Boolean(selectedBake && bakeKey(selectedBake) === bakeKey(row))}
+              onClick={() => setSelection({ kind: "bake", key: bakeKey(row) })}>
+              <span className="overview-copy"><strong>{row.bake.name}</strong>
+                {!sharedPickup && <small>Pickup {dateLabel(row.bake.day, shortDay)}</small>}
+                {row.bake.review ? <small className="warning">Review schedule</small> : row.batch?.status === "complete" && <small>Baked</small>}
+              </span><span className="bake-amount">{row.count}<small>{row.bake.unit}</small></span>
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </li>)}</ul>
+        </section>;
+        }) : <p className="muted">{plan.orders.length ? "Recipes still need to be assigned." : "No open confirmed orders."}</p>}
+        {rows.length > 4 && <button className="today-text-link" onClick={() => exposeBakes(!allBakes)}>{allBakes ? "Show fewer bakes" : "See all bakes"}</button>}
       </section>
       <section className="overview-section pickup-section" aria-labelledby="pickup-list-title">
         <div className="overview-title"><h2 id="pickup-list-title"><CalendarDays aria-hidden="true" size={20} />Pickup schedule</h2>
@@ -176,7 +216,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     <div className="kitchen-summaries">
       <button type="button" className="kitchen-summary" onClick={openShopping}>
         <ShoppingBag aria-hidden="true" size={20} /><strong>Shopping</strong>
-        <span>{shortages ? shortages + " to buy" : plan.missing.length ? "Check recipes" : "Open list"}</span><ArrowRight aria-hidden="true" size={17} />
+        <span>{shoppingLabel}</span><ArrowRight aria-hidden="true" size={17} />
       </button>
       {attention > 0 && <details className="overview-attention"><summary className="kitchen-summary">
         <CircleAlert aria-hidden="true" size={20} /><strong>Needs attention</strong><span>{attention} {attention === 1 ? "item" : "items"}</span>

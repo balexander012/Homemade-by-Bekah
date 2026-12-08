@@ -1,9 +1,11 @@
 "use client";
 
+import { Package } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { easternInput, easternInstant, pickupLabel, type CatalogProductionProfile, type CheckoutCatalogItem, type DashboardAction, type OrderingWindow, type PublicAvailability, type ScheduledWindowEmail, type Variant } from "@/lib/bakery-orders";
 import type { Library } from "@/lib/domain";
 import { CatalogProductionForm } from "./bakery-catalog-production";
+import { storefrontProductImage } from "@/lib/storefront-product-images";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -111,12 +113,16 @@ function SlotForm({ window, save, busy }: { window: OrderingWindow; save: Save; 
   </form>;
 }
 
-export function BakeryControls({ windows, availability, library, busy, save, catalog, catalogProduction, canScheduleSms, scheduledEmail, canManageOrdering = true, canSendOrderEmail = true, canManageProductPhotos = false }: {
-  canManageOrdering?: boolean; canSendOrderEmail?: boolean; canManageProductPhotos?: boolean;
+export function BakeryControls({ windows, availability, library, busy, save, catalog, catalogProduction, canScheduleSms, scheduledEmail, canManageOrdering = true, canSendOrderEmail = true, canManageProductPhotos = false, preview = false }: {
+  preview?: boolean; canManageOrdering?: boolean; canSendOrderEmail?: boolean; canManageProductPhotos?: boolean;
   catalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null;
   windows: OrderingWindow[]; availability: PublicAvailability; library: Library; busy: boolean; save: Save;
 }) {
   const [chosen, setChosen] = useState("");
+  const [catalogQuery, setCatalogQuery] = useState("");
+  const [catalogScope, setCatalogScope] = useState("all");
+  const catalogVisible = catalog?.filter((item) => item.label.toLowerCase().includes(catalogQuery.trim().toLowerCase()) &&
+    (catalogScope === "all" || item.active === (catalogScope === "active")));
   const selected = windows.find((item) => item.id === chosen) ?? windows.find((item) => item.state === "open") ?? windows[0];
   const identity = selected && { windowId: selected.id, revision: selected.revision };
   const publicWindow = availability.open && availability.id === selected?.id;
@@ -127,8 +133,8 @@ export function BakeryControls({ windows, availability, library, busy, save, cat
 
   return <section className="stack" aria-label="Storefront controls">
     <section className={`stack compact ${styles.financeSummary}`} aria-label="Ordering status">
-      <h2>{canManageOrdering ? availability.open ? "Ordering open" : "Ordering closed" : "Ordering controls unavailable"}</h2>
-      {!canManageOrdering ? <p className="muted">The website manages live ordering. These settings are for planning.</p> : <>
+      <h2>{canManageOrdering || preview ? availability.open ? "Ordering open" : "Ordering closed" : "Ordering controls unavailable"}</h2>
+      {preview ? <p className="muted">Practice availability · {availability.slots.length} pickup times</p> : !canManageOrdering ? <p className="muted">The website manages live ordering. These settings are for planning.</p> : <>
         {availability.open && availability.closesAt && <p>Closes {pickupLabel(availability.closesAt)}</p>}
         {!availability.open && upcoming && <p>Opens {pickupLabel(upcoming.opens_at)}</p>}
         {availability.open && <p className="muted">{availability.variants.filter((item) => item.available).length} products available
@@ -233,22 +239,31 @@ export function BakeryControls({ windows, availability, library, busy, save, cat
         <SlotForm window={selected} save={save} busy={busy} />
       </details>
     </>}
-    {catalog && <details className={styles.disclosure}><summary>Checkout products</summary>
-      {catalog.map((item) => {
+    {catalog && <details className={styles.disclosure} open={preview || undefined}><summary>Checkout products</summary>
+      <div className="website-catalog-search">
+        <Field label="Find a checkout product"><input type="search" value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} /></Field>
+        <Field label="Availability"><select value={catalogScope} onChange={(event) => setCatalogScope(event.target.value)}>
+          <option value="all">All products</option><option value="active">Active</option><option value="inactive">Inactive</option>
+        </select></Field>
+      </div>
+      {!catalogVisible?.length && <p className="muted">No checkout products match these filters.</p>}
+      <div className="website-product-grid">{catalogVisible?.map((item) => {
         const profile = catalogProduction?.find((value) => value.catalog_id === item.id);
-        return <details key={item.id + item.revision}>
-          <summary>{item.label}</summary>
+        const photo = storefrontProductImage(item.id);
+        return <details className="website-product-record" key={item.id + item.revision}>
+          <summary>{photo ? <img src={photo} alt="" loading="lazy" /> : <Package size={22} aria-hidden="true" />}<span><strong>{item.label}</strong><small>{item.active ? "Active" : "Inactive"}</small></span></summary>
+          {preview && <p className="muted">Preview listing</p>}
           {canManageProductPhotos && item.active && <p><a href={`/photos?product=${encodeURIComponent(item.id)}`}>Product photos</a></p>}
-          <CatalogVariantForm item={item} busy={busy} save={save} />
+          {!preview && <CatalogVariantForm item={item} busy={busy} save={save} />}
           {catalogProduction && <details>
             <summary>Production recipes and packaging</summary>
             <CatalogProductionForm key={profile?.revision ?? -1} item={item} profile={profile} library={library} busy={busy} save={save} />
           </details>}
         </details>;
-      })}
-      <details><summary>Add a checkout product</summary><CatalogVariantForm busy={busy} save={save} /></details>
+      })}</div>
+      {!preview && <details><summary>Add a checkout product</summary><CatalogVariantForm busy={busy} save={save} /></details>}
     </details>}
-    <details className={styles.disclosure} open={!selected}><summary>New ordering window</summary><WindowForm save={save} busy={busy} /></details>
+    {!preview && <details className={styles.disclosure} open={!selected}><summary>New ordering window</summary><WindowForm save={save} busy={busy} /></details>}
   </section>;
 }
 

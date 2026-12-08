@@ -79,6 +79,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070033_catalog_production_profiles.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070035_chronological_pickup_lists.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070036_subscriber_overview.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261208154819_finance_activity.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -904,6 +905,17 @@ it("reports Square totals and actual fees once, with refunds and purchase spendi
     refunds: { count: 1, refunded: 100, feeAdjustments: -3 }, manual: { cash_sale: 500 },
     unmatchedRefunds: 0, missingPaymentRecords: 0, inventoryPurchases: { total: null, unpriced: 0 },
   });
+  const day = "2090-12-08";
+  await expect(invoke("finance_activity", kitchen, day, day)).resolves.toMatchObject({
+    days: [{ day, charged: 1200, refunded: 100 }],
+    recent: [{ kind: "refund", cents: 100 }, { kind: "sale", cents: 1200 }],
+  });
+  await expect(invoke("finance_activity", kitchen, "2090-12-07", "2090-12-07"))
+    .resolves.toEqual({ days: [], recent: [] });
+  await expect(invoke("finance_activity", randomUUID(), day, day)).resolves.toEqual({ days: [], recent: [] });
+  const privilege = await db.query(`select has_function_privilege('authenticated',
+    'public.bakery_finance_activity(uuid,date,date)', 'execute') as accessible`);
+  expect(privilege.rows).toEqual([{ accessible: false }]);
 });
 
 it("claims one new-order alert per authorized owner and isolates device deliveries", async () => {

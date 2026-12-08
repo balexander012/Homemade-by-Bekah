@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bakeryRequest } from "@/lib/bakery-client";
-import { financeCsv, financePeriod, manualMoneyCategories, materialCostsCsv, salesByProduct, type FinanceSummary, type MaterialCosts } from "@/lib/bakery-finance";
+import { financeCsv, financePeriod, financeTimeline, manualMoneyCategories, materialCostsCsv, salesByCategory, salesByProduct, type FinanceSummary, type MaterialCosts } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate } from "@/lib/domain";
+import { designFinance, kitchenPreview } from "@/lib/design-preview";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -22,6 +23,8 @@ export function BakeryFinance({ client, workspace, back }: {
   const operation = useRef<{ data: string; id: string } | null>(null);
   const products = useMemo(() => salesByProduct(summary?.productSales ?? []), [summary]);
 
+  const preview = !client && kitchenPreview;
+
   const load = useCallback(async (signal?: AbortSignal) => {
     setBusy(true); setError("");
     try {
@@ -30,14 +33,19 @@ export function BakeryFinance({ client, workspace, back }: {
     finally { if (!signal?.aborted) setBusy(false); }
   }, [client, workspace, period]);
   useEffect(() => {
+    if (preview) {
+      setSummary(designFinance(period.from, period.through));
+      return;
+    }
     if (!client) return;
     const controller = new AbortController();
     void load(controller.signal);
     return () => controller.abort();
-  }, [client, load]);
+  }, [client, load, period, preview]);
 
   async function record(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!client) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const tax = String(fields.get("tax") ?? "").trim();
@@ -90,14 +98,15 @@ export function BakeryFinance({ client, workspace, back }: {
     setPeriod(next);
   }
 
-  return <section className={`stack ${styles.operationalPage}`} aria-labelledby="bakery-finance-title">
+  return <section className={`stack finance-refined ${styles.operationalPage}`} aria-labelledby="bakery-finance-title">
     <div className={`heading ${styles.operationHeading}`}><h1 id="bakery-finance-title">Money</h1><Button tone="ghost" onClick={back}>Back to Home</Button></div>
-    {!client && <p>Sign in to see sales and costs.</p>}
+    {preview && <p className="muted">Fictional records for preview.</p>}
+    {!client && !preview && <p>Sign in to see sales and costs.</p>}
     {error && <p role="alert" className="notice error">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
     <div className="actions" aria-label="Report period">{periods.map(({ label, from, through }) => {
       const active = period.from === from && period.through === through;
-      return <Button key={label} tone={active ? "secondary" : "ghost"} aria-pressed={active} disabled={busy || !client}
+      return <Button key={label} tone={active ? "secondary" : "ghost"} aria-pressed={active} disabled={busy || (!client && !preview)}
         onClick={() => selectPeriod({ from, through })}>{label}</Button>;
     })}</div>
     <details className={styles.disclosure}><summary>Choose dates</summary>
@@ -109,7 +118,7 @@ export function BakeryFinance({ client, workspace, back }: {
       }}>
         <Field label="From"><input type="date" name="from" defaultValue={period.from} required /></Field>
         <Field label="Through"><input type="date" name="through" defaultValue={period.through} required /></Field>
-        <Button type="submit" tone="secondary" disabled={busy || !client}>View period</Button>
+        <Button type="submit" tone="secondary" disabled={busy || (!client && !preview)}>View period</Button>
       </form>
     </details>
     {busy && !summary && <p role="status">Loading financial records…</p>}
@@ -133,7 +142,8 @@ export function BakeryFinance({ client, workspace, back }: {
             {summary.square.taxMissing > 0 && <li>Tax totals are missing for {summary.square.taxMissing} payments in this period.</li>}
             {summary.inventoryPurchases.unpriced > 0 && <li>{summary.inventoryPurchases.unpriced} inventory receipts are missing costs.</li>}</ul>
         </details>}
-      <section className="stack"><h2>Sales by product</h2>
+      <MoneyOverview summary={summary} period={period} products={products} />
+      <section className="stack money-surface"><h2>Sales by product</h2>
         {summary.productSalesTruncated && <p>Choose a shorter period to include all product sales.</p>}
         {!products.length && <p className="muted">No matched product sales for these dates.</p>}
         {products.length > 0 && <table className={styles.moneyTable}>
@@ -203,7 +213,7 @@ export function BakeryFinance({ client, workspace, back }: {
             <Field label="Tax included, if known"><input name="tax" type="number" min="0" step="0.01" /></Field>
             <Field label="Description"><input name="memo" maxLength={200} required /></Field>
           </div>
-          <div><Button disabled={busy} type="submit">Save entry</Button></div>
+          <div><Button disabled={busy || !client} type="submit">Save entry</Button></div>
         </form>
         {summary.entries.length > 0 && <details><summary>Manual entries</summary><ul>{summary.entries.map((entry) =>
           <li key={entry.id}>{dateLabel(entry.occurred_on)} · {entry.memo} · {usd(entry.cents)}</li>)}</ul></details>}
@@ -211,6 +221,60 @@ export function BakeryFinance({ client, workspace, back }: {
       <div><Button tone="secondary" onClick={() => download(financeCsv(summary), "sales")}>Download CSV</Button></div>
     </>}
   </section>;
+}
+
+function MoneyOverview({ summary, period, products }: {
+  summary: FinanceSummary; period: { from: string; through: string }; products: ReturnType<typeof salesByProduct>;
+}) {
+  const groups = salesByCategory(products);
+  const ceiling = Math.max(1, ...groups.map(([, cents]) => cents));
+  const timeline = summary.activity ? financeTimeline(summary.activity.days, period.from, period.through) : [];
+  const peak = Math.max(1, ...timeline.flatMap(({ charged, refunded }) => [charged, refunded]));
+  const date = (day: string) => dateLabel(day, { month: "short", day: "numeric" });
+  return <div className="money-overview">
+    <section className="money-surface stack compact" aria-label="Square sales trend">
+      <h2>Square sales trend</h2>
+      {summary.activity?.days.length ? <>
+        <p className="muted">Customer payments and completed refunds by transaction date.</p>
+        <div className="money-chart" aria-hidden="true">
+          {timeline.map(({ from, charged, refunded }) => <div key={from} className="money-chart-slot">
+            <div className="money-chart-pair" title={date(from) + " · " + usd(charged) + " charged · " + usd(refunded) + " refunded"}>
+              <span className="money-charge" style={{ height: charged / peak * 100 + "%" }} />
+              <span className="money-refund" style={{ height: refunded / peak * 100 + "%" }} />
+            </div>
+            <small>{date(from).split(" ")[1]}</small>
+          </div>)}
+        </div>
+        <p className="money-legend"><span><i className="money-charge" />Charged</span><span><i className="money-refund" />Refunded</span></p>
+        <details><summary>View exact amounts</summary><dl className={styles.dataList}>
+          {timeline.map(({ from, through, charged, refunded }) => <div key={from}>
+            <dt>{date(from)}{from !== through && "–" + date(through)}</dt>
+            <dd>{usd(charged)} charged · {usd(refunded)} refunded</dd>
+          </div>)}
+        </dl></details>
+      </> : <p className="muted">{summary.activity ? "No recorded Square activity in this period." : "Dated Square activity is unavailable."}</p>}
+    </section>
+    <section className="money-surface stack compact" aria-label="Product category performance">
+      <h2>Product categories</h2>
+      {groups.length ? <>
+        <p className="muted">Gross item sales from matched Square lines{summary.productSalesTruncated ? " · incomplete" : ""}.</p>
+        <ul className="money-category-list">{groups.map(([name, cents]) => <li key={name}>
+          <div className="line"><span>{name}</span><strong>{usd(cents)}</strong></div>
+          <div className="category-track" aria-hidden="true"><i style={{ width: Math.max(0, cents / ceiling * 100) + "%" }} /></div>
+        </li>)}</ul>
+      </> : <p className="muted">No matched category sales for these dates.</p>}
+    </section>
+    {summary.activity && <section className="money-surface money-transactions stack compact" aria-label="Recent Square transactions">
+      <h2>Recent Square transactions</h2>
+      {summary.activity.recent.length ? <ul className="money-transaction-list">
+        {summary.activity.recent.map((entry) => <li key={entry.kind + ":" + entry.id}>
+          <time dateTime={entry.at}>{date(easternDate(new Date(entry.at)))}</time>
+          <span>{entry.kind === "sale" ? "Payment" : "Refund"}</span>
+          <strong>{usd(entry.kind === "refund" ? -entry.cents : entry.cents)}</strong>
+        </li>)}
+      </ul> : <p className="muted">No recent transactions in this period.</p>}
+    </section>}
+  </div>;
 }
 
 function RecordedMaterials({ materials, download }: { materials: MaterialCosts; download: () => void }) {

@@ -6,6 +6,7 @@ import {
   decode, defaultCrop, drawCard, photoAccept, render, rotated, sha256, usePhotos,
   type Crop, type NewPhoto, type RecipePhoto, type Variant,
 } from "@/lib/recipe-photos";
+import { storefrontRecipePhoto } from "@/lib/storefront-product-images";
 import { Button, Field, message } from "./ui";
 
 export function PhotoImg({ photo, variant, alt, className }: { photo: RecipePhoto; variant: Variant; alt: string; className?: string }) {
@@ -23,9 +24,11 @@ export function PhotoImg({ photo, variant, alt, className }: { photo: RecipePhot
 }
 
 // The recipe's main photo in a fixed 16:9 box, or the existing placeholder.
-export function RecipeImage({ recipeId, name, category, variant = "thumb", size }: { recipeId: string; name: string; category?: string; variant?: Variant; size?: "small" }) {
+export function RecipeImage({ recipeId, name, category, variant = "thumb", size, storefrontFallback = false }: { recipeId: string; name: string; category?: string; variant?: Variant; size?: "small"; storefrontFallback?: boolean }) {
   const store = usePhotos();
   const photo = store?.primary(recipeId);
+  const storefront = !photo && storefrontFallback && storefrontRecipePhoto(name);
+  if (storefront) return <div className={`recipe-thumb has-photo ${size ?? ""}`}><img src={storefront} loading="lazy" alt={name} /></div>;
   if (!photo) return size === "small" ? <div className="recipe-thumb small" aria-hidden="true"><BookOpen size={18} /></div> :
     <div className="recipe-thumb" aria-hidden="true"><BookOpen size={26} />{category}</div>;
   return <div className={`recipe-thumb has-photo ${size ?? ""}`}><PhotoImg photo={photo} variant={variant} alt={`${name}${photo.caption ? `: ${photo.caption}` : ""}`} /></div>;

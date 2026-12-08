@@ -1,5 +1,7 @@
 "use client";
 
+import { designCatalog, kitchenPreview } from "@/lib/design-preview";
+import { storefrontProductImage } from "@/lib/storefront-product-images";
 import { useEffect, useState } from "react";
 import { Camera } from "lucide-react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -252,6 +254,15 @@ export function Photos({ store, client, workspace }: { store: WorkspaceStore; cl
   return <div className="photos-page">
     <Heading title="Photos" />
     <PhotographyStudio client={client} workspace={workspace} online={store.online} />
+    {!client && kitchenPreview && <section className="stack compact" aria-label="Storefront photos">
+      <h2>Storefront photos</h2>
+      <div className="website-product-grid">{designCatalog.map(({ id, label }) => {
+        const src = storefrontProductImage(id);
+        return src ? <figure key={id} className="website-product-tile">
+          <span><img src={src} alt="" /></span><figcaption className="website-product-caption">{label}</figcaption>
+        </figure> : null;
+      })}</div>
+    </section>}
     {queue.length ? <div className="photos-layout">
       <aside className="photos-batch-nav" aria-label="Baking batches ready for photos">
         <div className="photos-batch-nav-heading"><h2>Ready for photos</h2><span className="muted">{queue.length}</span></div>

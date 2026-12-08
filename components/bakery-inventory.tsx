@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { forecastInventory, type InventoryItem, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
 import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
+import { designStock, kitchenPreview } from "@/lib/design-preview";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -22,7 +23,8 @@ function optional(fields: FormData, key: string) {
 export function BakeryInventory({ client, workspace, library, back, initialSection = "shopping" }: {
   client: SupabaseClient | null; workspace: string; library: Library; back: () => void; initialSection?: "shopping" | "stock";
 }) {
-  const [ledger, setLedger] = useState<InventorySnapshot>();
+  const preview = !client && kitchenPreview;
+  const [ledger, setLedger] = useState<InventorySnapshot | undefined>(() => preview ? designStock(easternDate()) : undefined);
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,6 +67,7 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   useEffect(() => { if (client) void load(); }, [client, load]);
 
   async function save(body: object, existingId?: string) {
+    if (!client) return false;
     const payload = JSON.stringify(body);
     if (lastRequest.current?.payload !== payload) lastRequest.current = { payload, id: existingId ?? crypto.randomUUID() };
     setBusy(true); setNotice(""); setFailure("");
@@ -103,12 +106,13 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
       <Button tone="ghost" onClick={back}>Back to Home</Button></div>
     {failure && <p className="notice error" role="alert">{failure}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
-    {client && <div className="actions" aria-label="Inventory and shopping">
+    {(client || preview) && <div className="actions" aria-label="Inventory and shopping">
       <Button tone={section === "shopping" ? "secondary" : "ghost"} aria-pressed={section === "shopping"} onClick={() => setSection("shopping")}>Shopping</Button>
       <Button tone={section === "stock" ? "secondary" : "ghost"} aria-pressed={section === "stock"} onClick={() => setSection("stock")}>Stock counts</Button>
-      <Button tone="ghost" disabled={busy} aria-label="Refresh inventory and orders" onClick={() => void load()}><RefreshCw size={18} aria-hidden="true" /> Refresh</Button>
+      {client && <Button tone="ghost" disabled={busy} aria-label="Refresh inventory and orders" onClick={() => void load()}><RefreshCw size={18} aria-hidden="true" /> Refresh</Button>}
     </div>}
-    {!client && <p>Sign in to manage ingredient and supply counts.</p>}
+    {preview && <p className="muted">Fictional counts for preview.</p>}
+    {!client && !preview && <p>Sign in to manage ingredient and supply counts.</p>}
     {busy && !ledger && <p role="status">Loading stock and orders…</p>}
     {ledger && section === "shopping" && <>
       {shoppingInProgress && shoppingList}
@@ -143,7 +147,7 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
         <Field label="Find stock"><input type="search" value={stockQuery} onChange={(event) => setStockQuery(event.target.value)} /></Field>
         {!ledger.items.length && <p>Add your first ingredient or packaging supply.</p>}
         {ledger.items.length > 0 && stockItems?.length === 0 && <p>No stock matches this search.</p>}
-        {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy} save={save} />)}
+        {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy || preview} save={save} />)}
       </section>
       <details className={styles.disclosure}>
         <summary>Add an ingredient or supply</summary>
@@ -218,9 +222,17 @@ function InventoryRow({ item, busy, save }: {
   item: InventoryItem; busy: boolean; save: (data: object) => Promise<boolean>;
 }) {
   const [movement, setMovement] = useState("count");
-  const quantity = item.quantity === null ? "Not counted" : `${item.quantity} ${item.base_unit} on hand`;
+  const available = item.quantity == null ? null : Math.max(0, item.quantity - item.reserved);
+  const needed = Math.max(item.minimum_quantity, 0);
+  const low = available != null && available < needed;
   return <details className={styles.disclosure}>
-    <summary><strong>{item.name}</strong> · {quantity}{!!item.reserved && ` · ${amountLabel(item.reserved, item.base_unit)} reserved`}</summary>
+    <summary className="stock-refined-row" data-low={low}>
+      <span><strong>{item.name}</strong><small>{item.reserved > 0 ? amountLabel(item.reserved, item.base_unit) + " reserved" : item.kind === "packaging" ? "Packaging" : "Ingredient"}</small></span>
+      <span className="stock-refined-number"><strong>{available == null ? "Not counted" : amountLabel(available, item.base_unit)}</strong>
+        <small>{low ? "Below minimum" : available == null ? "Count needed" : "Available"}</small></span>
+      {available != null && needed > 0 && <meter className="stock-meter" data-low={low} min={0} max={needed}
+        value={Math.min(available, needed)} aria-label={`${item.name} available compared with minimum ${amountLabel(needed, item.base_unit)}`} />}
+    </summary>
     <form className={`actions ${styles.quickCount}`} onSubmit={(event) => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
@@ -230,7 +242,7 @@ function InventoryRow({ item, busy, save }: {
       <Button type="submit" tone="secondary" disabled={busy}>Save count</Button>
     </form>
     <details className={styles.disclosure}><summary>Stock details</summary>
-    <p>{item.last_counted_at ? `Counted ${pickupLabel(item.last_counted_at)}` : "No confirmed count date recorded."}
+    <p>{item.quantity != null && <strong>{amountLabel(item.quantity, item.base_unit)} on hand · </strong>}{item.last_counted_at ? `Counted ${pickupLabel(item.last_counted_at)}` : "No confirmed count date recorded."}
       {item.last_movement_at && ` · Last movement ${pickupLabel(item.last_movement_at)}`}</p>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();

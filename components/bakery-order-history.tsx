@@ -10,6 +10,7 @@ import { dateLabel, easternDate, zone } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 import { ManualOrderActions, ManualOrderForm } from "./bakery-manual-order";
 import { BakeryCustomers } from "./bakery-customers";
+import { FulfillmentBoard } from "./fulfillment-board";
 import styles from "./bakery-operations.module.css";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -45,6 +46,7 @@ function pickupStatus(order: OrderHistoryRow | OrderHistoryDetail) {
 export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pickups }: {
   client: SupabaseClient | null; workspace: string; back: () => void; initialOrderId?: string; pickups?: () => void;
 }) {
+  const [board, setBoard] = useState(false);
   const [filter, setFilter] = useState<HistoryFilter>(() => historyFilter.parse({}));
   const [orders, setOrders] = useState<OrderHistoryRow[]>([]);
   const [more, setMore] = useState(false);
@@ -189,10 +191,21 @@ export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pi
             <Button type="submit" disabled={loading} tone="secondary">Apply date</Button>
           </details>
         </form>
+        <div className="segmented" role="group" aria-label="Order layout">
+          <button type="button" aria-pressed={!board} onClick={() => setBoard(false)}>Schedule</button>
+          <button type="button" aria-pressed={board} onClick={() => {
+            setBoard(true);
+            if (filter.view === "upcoming" && !filter.date && !filter.query) setFilter({ ...filter, view: "all", page: 0 });
+          }}>Board</button>
+        </div>
         <div className={`stack ${styles.divideGroups}`} aria-busy={loading || listing}>
           {(loading || listing) && !selected && <p role="status" className="muted">Checking orders…</p>}
           {!listing && !loading && !orders.length && !error && <p className="muted">No orders match these filters.</p>}
-          {[...days].map(([day, rows]) => <section key={day} aria-label={orderDateLabel(day)}>
+          {board && orders.length > 0 && <FulfillmentBoard orders={orders} busy={loading} choose={(id, button) => {
+            lastOpened.current = button;
+            void show(id);
+          }} />}
+          {!board && [...days].map(([day, rows]) => <section key={day} aria-label={orderDateLabel(day)}>
             <h2 className={styles.dateHeading}>{orderDateLabel(day)}</h2>
             <ul className={styles.dividedList}>{rows.map((order) => {
               const pickup = pickupStatus(order);

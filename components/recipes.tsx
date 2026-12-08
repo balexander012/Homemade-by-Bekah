@@ -108,7 +108,7 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
             row.payload.recipe.yieldHigh !== version.document.yieldHigh));
         const label = version.document.status === "Ready for Testing" ? "Ready for Testing" : version.document.status;
         return <article className="recipe-card panel" key={version.id}>
-          <RecipeImage recipeId={version.recipe_id} name={version.document.name} category={version.document.category} />
+          <RecipeImage storefrontFallback recipeId={version.recipe_id} name={version.document.name} category={version.document.category} />
           <div className="body">
             <h2><button type="button" onClick={() => show(version.id)}>{version.document.name}</button></h2>
             <div className="recipe-card-badges">

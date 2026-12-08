@@ -68,6 +68,7 @@ export const checkoutAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reconcile"), id: z.uuid(), paymentId: z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/) }),
 ]);
 export type Order = {
+  kitchen_state?: "new" | "confirmed" | "preparing" | "ready";
   id: string; buyer: string; window_id?: string | null; pickup_at: string; picked_up_at: string | null;
   status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
   refund_reviewed: number; items: PickupLine[]; cancelled_lines: Record<string, number>;
