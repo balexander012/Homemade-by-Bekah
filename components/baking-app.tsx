@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, CalendarDays, Camera, ChefHat, LayoutDashboard, Settings2, ArrowRight, Clock3, ReceiptText } from "lucide-react";
 import type { Session as AuthSession, SupabaseClient } from "@supabase/supabase-js";
-import { easternDate, isLaunchCheckSession, timerTime, type Entry } from "@/lib/domain";
+import { easternDate, isLaunchCheckSession, timerTime, type Entry, type Selection } from "@/lib/domain";
 import { authStorageKey, browserClient, recordsOf } from "@/lib/store";
 import { useWorkspace } from "@/lib/use-workspace";
 import { PhotoContext, usePhotoStore } from "@/lib/recipe-photos";
@@ -37,7 +37,7 @@ type Tab = typeof nav[number]["label"] | "More" | "Ideas" | "Inventory" | "Finan
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
-  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; productionBatchId?: string }
+  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; frostingTarget?: number; cakePans?: Selection["cakePans"]; productionBatchId?: string }
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
@@ -59,6 +59,9 @@ function pathFor(tab: Tab, detail?: Detail) {
     if (detail.eventId) p.set("eventId", detail.eventId);
     if (detail.versionId) p.set("versionId", detail.versionId);
     if (detail.target) p.set("target", String(detail.target));
+    if (detail.frostingTarget) p.set("frosting", String(detail.frostingTarget));
+    if (detail.cakePans) p.set("pans", String(detail.cakePans.count));
+    if (detail.cakePans?.diameterInches) p.set("diameter", String(detail.cakePans.diameterInches));
     if (detail.productionBatchId) p.set("productionBatch", detail.productionBatchId);
     return "/bake/new?" + p;
   }
@@ -79,10 +82,14 @@ function locationState(): { tab: Tab; detail?: Detail } {
   if (pathname === "/recipes/new") return { tab: "Recipes", detail: { screen: "recipe-form", name: params.get("name") ?? undefined } };
   if (sections[0] === "recipes" && sections[1]) return { tab: "Recipes", detail:
     sections[2] === "edit" ? { screen: "recipe-form", id: sections[1], copy: params.get("copy") === "1" } : { screen: "recipe", id: sections[1] } };
-  if (pathname === "/bake/new") return { tab: "Bake", detail: { screen: "start",
-    date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
-    productionBatchId: /^[0-9a-f-]{36}$/i.test(params.get("productionBatch") ?? "") ? params.get("productionBatch")! : undefined,
-    target: Number(params.get("target")) > 0 && Number(params.get("target")) <= 100000 ? Number(params.get("target")) : undefined } };
+  if (pathname === "/bake/new") {
+    const count = bakeTargetParam(params.get("pans"));
+    const cakePans = count !== undefined && Number.isInteger(count) ? { count, diameterInches: bakeTargetParam(params.get("diameter")) } : undefined;
+    return { tab: "Bake", detail: { screen: "start",
+      date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
+      productionBatchId: /^[0-9a-f-]{36}$/i.test(params.get("productionBatch") ?? "") ? params.get("productionBatch")! : undefined,
+      target: bakeTargetParam(params.get("target")), frostingTarget: bakeTargetParam(params.get("frosting")), cakePans } };
+  }
   if (sections[0] === "bake" && sections[1]) return { tab: "Bake", detail: { screen: "session", id: sections[1] } };
   if (pathname === "/planner/event") return { tab: "Calendar", detail: {
     screen: "event", date: params.get("date") ?? easternDate(),
@@ -92,6 +99,11 @@ function locationState(): { tab: Tab; detail?: Detail } {
   const old = ({ today: "Today", recipes: "Recipes", calendar: "Calendar",
     photos: "Photos", more: "More" } as Record<string, Tab>)[legacy];
   return { tab: old ?? current ?? "Today" };
+}
+
+function bakeTargetParam(value: string | null) {
+  const amount = Number(value);
+  return amount > 0 && amount <= 100000 ? amount : undefined;
 }
 
 
@@ -349,10 +361,13 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (detail?.screen === "recipe" && version) return <RecipeDetail key={version.id} store={store} version={version}
       show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form", id: version.id })}
       duplicate={() => navigate({ screen: "recipe-form", id: version.id, copy: true })}
-      back={() => open("Recipes")} bake={() => navigate({ screen: "start", date: today, versionId: version.id })} />;
+      back={() => open("Recipes")} bake={(target, frostingTarget, cakePans) =>
+        navigate({ screen: "start", date: today, versionId: version.id, target, frostingTarget, cakePans })} />;
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
-    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target} productionBatchId={detail.productionBatchId} store={store} close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
+    if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target}
+      initialFrostingTarget={detail.frostingTarget} initialCakePans={detail.cakePans} productionBatchId={detail.productionBatchId} store={store}
+      close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
     if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
     switch (tab) {
       case "Today": return <div className="stack"><BakeryToday openOrders={orderHistoryEnabled ? () => open("Orders") : undefined}

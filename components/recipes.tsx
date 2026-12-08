@@ -2,13 +2,15 @@
 
 import { useState, type FormEvent } from "react";
 import { BookOpen, CheckCircle2, LayoutGrid, List, Plus, Star } from "lucide-react";
-import { activeVersions, blankRecipe, categories, canBake, dateLabel, formatAmount, measuredDoughTarget, recipeIngredientGroups, recipeIngredientsWithComponents, recipeStatuses, scale, type Recipe, type Version } from "@/lib/domain";
+import { activeVersions, blankRecipe, categories, canBake, dateLabel, formatAmount, measuredDoughTarget, recipeIngredientGroups, recipeIngredientsWithComponents, recipeStatuses, scaleBakeIngredient, type Recipe, type Selection, type Version } from "@/lib/domain";
 import { readRecipeFile, sourceFileTypes } from "@/lib/read-recipe-file";
 import { parseRecipeImport } from "@/lib/recipe-import";
 import { defaultPolicies } from "@/lib/sample";
 import { recordsOf } from "@/lib/store";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { Button, Field, Heading, Status, message } from "./ui";
+import { CakeScaling, type CakePlan } from "./cake-scaling";
+import { roundCakeSource } from "@/lib/cake-scaling";
 import { RecipeReview, type Receipt } from "./recipe-review";
 import { RecipeImage, RecipePhotoSection } from "./recipe-photos";
 
@@ -136,17 +138,20 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
 
 export function RecipeDetail({ store, version, show, edit, duplicate, back, bake }: {
   store: WorkspaceStore; version: Version; show: (id: string) => void; edit: () => void; duplicate: () => void;
-  back: () => void; bake: () => void;
+  back: () => void; bake: (target?: number, frostingTarget?: number, cakePans?: Selection["cakePans"]) => void;
 }) {
   const recipe = version.document;
   const [target, setTarget] = useState("");
+  const [cakePlan, setCakePlan] = useState<CakePlan | null>(null);
+  const cake = roundCakeSource(recipe);
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState(false);
   const approved = store.library.approvals[version.recipe_id];
   const isFavorite = store.library.favorites.includes(version.recipe_id);
   const userPolicies = recordsOf(store.records, "policy");
   const policies = userPolicies.length ? userPolicies.map((row) => row.document) : defaultPolicies.map(([title, pattern]) => ({ title, pattern, enabled: true }));
-  const quantity = Number(target) > 0 ? Number(target) : null;
+  const quantity = cake ? cakePlan?.target ?? null : Number(target) > 0 && Number(target) <= 100000 ? Number(target) : null;
+  const selection = { target: quantity, frostingTarget: cakePlan?.frostingTarget };
   const targetDough = quantity === null ? null : measuredDoughTarget(recipe.doughYield, quantity);
   const history = recordsOf(store.records, "session").filter((item) => !item.document.cleared).flatMap((session) =>
     session.document.recipes.flatMap((item) => {
@@ -162,7 +167,10 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
   return <div className="stack">
     <div className="actions"><Button tone="ghost" onClick={back}>All recipes</Button></div>
     <Heading title={recipe.name} detail={recipe.category}>
-      <Button onClick={bake} disabled={!canBake(recipe) || !["Ready for Testing", "Tested"].includes(recipe.status)}>Start baking</Button>
+      <Button onClick={() => bake(quantity ?? undefined, selection.frostingTarget, cakePlan?.cakePans)}
+        disabled={!canBake(recipe) || !["Ready for Testing", "Tested"].includes(recipe.status) || (cakePlan !== null && !cakePlan.openForBaking)}>
+        Start baking
+      </Button>
     </Heading>
     {error && <p className="notice error" role="alert">{error}</p>}
     <div className="actions">
@@ -195,14 +203,15 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
     {recipe.tags.length > 0 && <p className="muted">{recipe.tags.join(" · ")}</p>}
     <div className="cols">
       <section className="panel stack"><h2>Ingredients</h2>
-        {recipe.yieldLow && <Field label={`Target ${recipe.yieldUnit}`}><input type="number" min="0.01" step="any" placeholder={String(recipe.yieldLow)} value={target} onChange={(event) => setTarget(event.target.value)} /></Field>}
+        {cake ? <CakeScaling source={cake} onChange={setCakePlan} /> :
+          recipe.yieldLow && <Field label={`Target ${recipe.yieldUnit}`}><input type="number" min="0.01" max="100000" step="any" placeholder={String(recipe.yieldLow)} value={target} onChange={(event) => setTarget(event.target.value)} /></Field>}
         {targetDough && recipe.doughYield && <p>{targetDough.toSignificantDigits(6).toString()} g of raw dough at {recipe.doughYield.portionGrams} g each.</p>}
         {quantity && recipe.steps.some((step) => step.kind === "Oven") && <p className="warning">Review pan size, mixing capacity and baking time before changing the batch size.</p>}
         {!recipe.ingredients.length && <p className="muted">Add verified ingredients in a revision.</p>}
         {recipeIngredientGroups(recipe).map(({ name, ingredients }) => <div className="stack compact" key={name}>
           {name && <h3>{name}</h3>}
           {ingredients.map((ingredient) => {
-          const result = scale(ingredient, recipe, quantity);
+          const result = scaleBakeIngredient(ingredient, recipe, selection);
           const alerts = policies.filter((policy) => policy.enabled && !recipe.exceptions.includes(policy.title) &&
             split(policy.pattern).some((pattern) => ingredient.name.toLowerCase().includes(pattern.toLowerCase())));
           return <div className="row stack compact" key={ingredient.id}><strong>{formatAmount(result)} · {ingredient.name}</strong>
@@ -217,7 +226,7 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
           <strong>Step {index + 1} · {step.kind}{step.temperature ? ` · ${step.temperature} °F` : ""}{step.minutes ? ` · ${step.minutes} min` : ""}</strong>
           <p className="whitespace-pre-wrap">{step.instruction}</p>
           {recipe.ingredients.filter((ingredient) => step.ingredients.includes(ingredient.id)).map((ingredient) =>
-            <p className="muted" key={ingredient.id}>{formatAmount(scale(ingredient, recipe, quantity))} {ingredient.name}</p>)}
+            <p className="muted" key={ingredient.id}>{formatAmount(scaleBakeIngredient(ingredient, recipe, selection))} {ingredient.name}</p>)}
         </li>)}</ol>
         {!recipe.steps.length && <p className="muted">Add verified instructions in a revision.</p>}
         {recipe.equipment.length > 0 && <p>Equipment · {recipe.equipment.join(", ")}</p>}
@@ -287,6 +296,8 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
           <Field label="Original yield"><input type="number" min="0.01" step="any" value={recipe.yieldLow ?? ""} onChange={(event) => patch({ yieldLow: number(event.target.value) ?? null })} /></Field>
           <Field label="Maximum yield (optional)"><input type="number" min="0.01" step="any" value={recipe.yieldHigh ?? ""} onChange={(event) => patch({ yieldHigh: number(event.target.value) })} /></Field>
           <Field label="Yield unit"><input required value={recipe.yieldUnit} onChange={(event) => patch({ yieldUnit: event.target.value })} /></Field>
+          {recipe.category === "Cakes" && <Field label="Original round pan diameter (in)"><input type="number" min="0.01" max="100000" step="any"
+            value={recipe.panDiameterInches ?? ""} onChange={(event) => patch({ panDiameterInches: number(event.target.value) })} /></Field>}
           <Field label="Status"><select value={recipe.status} onChange={(event) => patch({ status: event.target.value as Recipe["status"] })}>{recipeStatuses.map((name) => <option key={name}>{name}</option>)}</select></Field>
         </div>
         <details>

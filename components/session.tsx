@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Timer, Volume2 } from "lucide-react";
-import { activeVersions, canBake, currentSteps, formatAmount, modes, newSession, nextStep, ovenBlocked, scale, sharedIngredients, timerTime, type Entry, type Selection, type Session, type Version } from "@/lib/domain";
+import { activeVersions, canBake, currentSteps, formatAmount, modes, newSession, nextStep, ovenBlocked, scaleBakeIngredient, sharedIngredients, timerTime, type Entry, type Selection, type Session, type Version } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { taskId } from "@/lib/plan";
 import { RecipePicker } from "./planner";
@@ -15,14 +15,16 @@ const modeHelp: Record<string, string> = {
   "Side-by-Side": "Two or three recipes on screen at once.",
 };
 
-export function StartSession({ date, event, initialVersion, initialTarget, productionBatchId, store, close, started, browse }: {
+export function StartSession({ date, event, initialVersion, initialTarget, initialFrostingTarget, initialCakePans, productionBatchId, store, close, started, browse }: {
   date: string; event?: Entry<"event">; initialVersion?: string; initialTarget?: number; productionBatchId?: string; store: WorkspaceStore;
+  initialFrostingTarget?: number; initialCakePans?: Selection["cakePans"];
   close: () => void; started: (id: string) => void; browse?: () => void;
 }) {
   const all = store.library.versions;
   const valid = (version: Version) => canBake(version.document) && ["Ready for Testing", "Tested"].includes(version.document.status);
   const [selection, setSelection] = useState<Selection[]>(() => (event?.document.recipes ??
-    (initialVersion ? [{ versionId: initialVersion, target: initialTarget ?? null }] : [])).filter((row) => all.some((version) => row.versionId === version.id && valid(version))));
+    (initialVersion ? [{ versionId: initialVersion, target: initialTarget ?? null, frostingTarget: initialFrostingTarget, cakePans: initialCakePans }] : []))
+      .filter((row) => all.some((version) => row.versionId === version.id && valid(version))));
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState(event?.document.title ?? "Baking session");
   const [mode, setMode] = useState<Session["mode"]>("Sequential");
@@ -162,7 +164,7 @@ export function BakingSession({ entry, store, now, photos, sound, audioReady }: 
             {progress.target && step.kind === "Oven" && <p className="warning">Check pan size, tray space, and bake time for this batch size.</p>}
             {blocked && <p className="notice warning">Oven in use or preheating to a different temperature. Wait or choose another recipe.</p>}
             {recipe.ingredients.filter((item) => step.ingredients.includes(item.id)).map((item) => {
-              const measurement = scale(item, recipe, progress.target);
+              const measurement = scaleBakeIngredient(item, recipe, progress);
               return <div className="row" key={item.id}><p className="quantity">{formatAmount(measurement)}</p><p>{item.name}{item.preparation ? ` · ${item.preparation}` : ""}</p>
                 {measurement.warning && <p className="warning">{measurement.warning}</p>}</div>;
             })}
@@ -176,7 +178,7 @@ export function BakingSession({ entry, store, now, photos, sound, audioReady }: 
               {"speechSynthesis" in window && <Button tone="ghost" onClick={() => {
                 window.speechSynthesis.cancel();
                 const measurements = recipe.ingredients.filter((item) => step.ingredients.includes(item.id))
-                  .map((item) => `${formatAmount(scale(item, recipe, progress.target))} ${item.name}`).join(". ");
+                  .map((item) => `${formatAmount(scaleBakeIngredient(item, recipe, progress))} ${item.name}`).join(". ");
                 window.speechSynthesis.speak(new SpeechSynthesisUtterance([step.instruction, measurements].filter(Boolean).join(". ")));
               }}><Volume2 size={20} /> Read step</Button>}
               {active && <Button onClick={() => {

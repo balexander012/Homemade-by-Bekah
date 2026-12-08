@@ -130,6 +130,53 @@ test("duplicates and scales an independent recipe, then archives the copy", asyn
   await expect(page.getByText("240 g · Unsalted butter", { exact: true })).toBeVisible();
 });
 
+test("carries separate batter and frosting quantities into guided cake baking", async ({ page }) => {
+  await page.goto("/");
+  await createRecipe(page, "Lemon cake scaling fixture", "Tested");
+  await page.getByRole("button", { name: "New revision" }).click();
+  await page.getByLabel("Category", { exact: true }).fill("Cakes");
+  await page.getByLabel("Original yield", { exact: true }).fill("3");
+  await page.getByLabel("Yield unit", { exact: true }).fill("layers");
+  await page.getByLabel("Original round pan diameter (in)", { exact: true }).fill("8");
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("Tested");
+  await page.getByLabel("Quantity", { exact: true }).fill("360");
+  await page.getByLabel("Recipe component", { exact: true }).fill("Cake layers");
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByLabel("Ingredient name", { exact: true }).last().fill("Powdered sugar");
+  await page.getByLabel("Quantity", { exact: true }).last().fill("240");
+  await page.getByLabel("Unit", { exact: true }).last().fill("g");
+  await page.getByLabel("Recipe component", { exact: true }).last().fill("Lemon frosting");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page.getByLabel("Instruction", { exact: true }).last().fill("Beat the frosting.");
+  await page.getByText("Ingredients for this step").last().click();
+  await page.getByRole("checkbox", { name: "Powdered sugar", exact: true }).last().check();
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.getByText("Scale round cake", { exact: true }).click();
+  await page.getByLabel("Scale cake by").selectOption("servings");
+  await page.getByLabel("Original servings").fill("12");
+  await page.getByLabel("Desired servings").fill("24");
+  await expect(page.getByText("Use 2 times the original batter batch.")).toBeVisible();
+  await page.getByLabel("Scale cake by").selectOption("pans");
+  await page.getByLabel("Target pan diameter (in)").fill("10");
+  await page.getByLabel("Target layers").fill("2");
+  await page.getByLabel("Frosting batches").fill("0.5");
+  await page.getByLabel("Weight of mixed batter (g)").fill("375");
+  await page.getByLabel("Safe batter weight per pan (g)").fill("180");
+  await expect(page.getByRole("alert").filter({ hasText: "exceeds the safe fill" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start baking" })).toBeDisabled();
+  await page.getByLabel("Safe batter weight per pan (g)").fill("200");
+  await expect(page.getByText("Divide evenly into 2 pans, 187.5 g per pan.")).toBeVisible();
+  await expect(page.getByText("375 g · Unsalted butter", { exact: true })).toBeVisible();
+  await expect(page.getByText("120 g · Powdered sugar", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start baking" }).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Begin session" }).click();
+  await expect(page.getByText("Planned pans · 2 × 10-inch pans", { exact: true })).toBeVisible();
+  await expect(page.getByText("375 g", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Complete step" }).click();
+  await expect(page.getByText("120 g", { exact: true })).toBeVisible();
+});
+
 test("reviews recipe text extracted from Word, PDF and a screenshot", async ({ page }) => {
   test.setTimeout(90000);
   await page.goto("/");
