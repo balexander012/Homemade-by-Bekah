@@ -5,6 +5,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { bakeryRequest } from "@/lib/bakery-client";
 import { financeCsv, financePeriod, financeTimeline, manualMoneyCategories, materialCostsCsv, salesByCategory, salesByProduct, type FinanceSummary, type MaterialCosts } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate } from "@/lib/domain";
+import { notebookMoneyCsv } from "@/lib/notebook-costs";
+import { Money, type MoneyData } from "./notebook/money";
+import { PageHeader, PageSkeleton, Pill, SegmentedControl } from "./notebook/primitives";
 import { designFinance, kitchenPreview } from "@/lib/design-preview";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
@@ -15,7 +18,10 @@ const usd = (value: number | null | undefined) => value == null ? "Unknown" : fo
 export function BakeryFinance({ client, workspace, back }: {
   client: SupabaseClient | null; workspace: string; back: () => void;
 }) {
-  const [period, setPeriod] = useState(() => ({ from: addDays(easternDate(), -29), through: easternDate() }));
+  const [period, setPeriod] = useState(() => ({ from: easternDate().slice(0,7) + "-01", through: easternDate() }));
+  const [money, setMoney] = useState<MoneyData>();
+  const [moneyError, setMoneyError] = useState(false);
+  const [activePeriod, setActivePeriod] = useState("This month");
   const [summary, setSummary] = useState<FinanceSummary>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -26,11 +32,17 @@ export function BakeryFinance({ client, workspace, back }: {
   const preview = !client && kitchenPreview;
 
   const load = useCallback(async (signal?: AbortSignal) => {
-    setBusy(true); setError("");
-    try {
-      setSummary(await bakeryRequest<FinanceSummary>(client, workspace, "finance?" + new URLSearchParams(period), undefined, signal));
-    } catch (failure) { if (!signal?.aborted) setError(message(failure)); }
-    finally { if (!signal?.aborted) setBusy(false); }
+    setBusy(true); setError(""); setMoneyError(false);
+    const query = new URLSearchParams(period);
+    await Promise.all([
+      bakeryRequest<FinanceSummary>(client, workspace, "finance?" + query, undefined, signal)
+        .then((result) => { if (!signal?.aborted) setSummary(result); })
+        .catch((failure) => { if (!signal?.aborted) setError(message(failure)); }),
+      bakeryRequest<MoneyData>(client, workspace, "costs?" + query, undefined, signal)
+        .then((result) => { if (!signal?.aborted) setMoney(result); })
+        .catch(() => { if (!signal?.aborted) setMoneyError(true); }),
+    ]);
+    if (!signal?.aborted) setBusy(false);
   }, [client, workspace, period]);
   useEffect(() => {
     if (preview) {
@@ -92,23 +104,26 @@ export function BakeryFinance({ client, workspace, back }: {
     { label: "This month", from: today.slice(0, 7) + "-01", through: today },
   ];
 
-  function selectPeriod(next: typeof period) {
+  function selectPeriod(next: typeof period, label = "Custom") {
+    setActivePeriod(label);
     if (period.from === next.from && period.through === next.through) return;
     setSummary(undefined);
+    setMoney(undefined);
     setPeriod(next);
   }
 
   return <section className={`stack finance-refined ${styles.operationalPage}`} aria-labelledby="bakery-finance-title">
-    <div className={`heading ${styles.operationHeading}`}><h1 id="bakery-finance-title">Money</h1><Button tone="ghost" onClick={back}>Back to Home</Button></div>
+    <PageHeader title={<span id="bakery-finance-title">Money</span>} eyebrow="Sales, costs and profit"
+      action={<Pill tone="secondary" disabled={!money?.summary.rows.length} onClick={() => money && download(notebookMoneyCsv(money.summary),"orders")}>Download CSV</Pill>} />
     {preview && <p className="muted">Fictional records for preview.</p>}
     {!client && !preview && <p>Sign in to see sales and costs.</p>}
-    {error && <p role="alert" className="notice error">{error}</p>}
+    {error && <p role="alert" className="notice error">The transaction records could not load. <Button tone="secondary" onClick={() => void load()}>Try again</Button></p>}
+    {moneyError && <p role="alert" className="notice warning">Sales and costs could not load. <Button tone="secondary" onClick={() => void load()}>Try again</Button></p>}
     {notice && <p role="status" className="notice">{notice}</p>}
-    <div className="actions" aria-label="Report period">{periods.map(({ label, from, through }) => {
-      const active = period.from === from && period.through === through;
-      return <Button key={label} tone={active ? "secondary" : "ghost"} aria-pressed={active} disabled={busy || (!client && !preview)}
-        onClick={() => selectPeriod({ from, through })}>{label}</Button>;
-    })}</div>
+    <SegmentedControl label="Report period" value={activePeriod} options={periods.map(({ label }) => ({ value: label, label }))}
+      onChange={(label) => { const entry = periods.find((item) => item.label === label); if (entry) selectPeriod({ from: entry.from, through: entry.through }, label); }} />
+    {busy && !money && <PageSkeleton label="Loading financial records" />}
+    {money && <Money key={period.from + period.through} data={money} />}
     <details className={styles.disclosure}><summary>Choose dates</summary>
       <form className="actions" key={period.from + period.through} onSubmit={(event) => {
         event.preventDefault();
@@ -121,8 +136,8 @@ export function BakeryFinance({ client, workspace, back }: {
         <Button type="submit" tone="secondary" disabled={busy || (!client && !preview)}>View period</Button>
       </form>
     </details>
-    {busy && !summary && <p role="status">Loading financial records…</p>}
-    {summary && <>
+
+    {summary && <details className={styles.disclosure}><summary>Transaction records and accounting</summary><div className="stack">
       <section className={`stack compact ${styles.financeSummary}`} aria-label="Square payments">
         <p className="muted">{dateLabel(period.from, { month: "short", day: "numeric", year: "numeric" })}–{dateLabel(period.through, { month: "short", day: "numeric", year: "numeric" })}</p>
         <dl className={styles.summaryMetrics}>
@@ -219,7 +234,7 @@ export function BakeryFinance({ client, workspace, back }: {
           <li key={entry.id}>{dateLabel(entry.occurred_on)} · {entry.memo} · {usd(entry.cents)}</li>)}</ul></details>}
       </details>
       <div><Button tone="secondary" onClick={() => download(financeCsv(summary), "sales")}>Download CSV</Button></div>
-    </>}
+    </div></details>}
   </section>;
 }
 

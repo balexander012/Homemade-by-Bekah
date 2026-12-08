@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { closedAvailability, completeCookieMapping, pickupLabel, productionPlan, remaining, testedProductionRecipe, type CatalogProductionProfile, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PickupLine, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
+import type { MoneyData } from "./notebook/money";
+import { WeekSalesCard } from "./notebook/charts";
 import { salesByProduct, type FinanceSummary } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate, type Library } from "@/lib/domain";
 import { designCatalog, designDashboard, designFinance, designStock, kitchenPreview } from "@/lib/design-preview";
@@ -31,8 +33,9 @@ const sampleOrders: Dashboard = {
 };
 
 type KitchenView = "today" | "pickups" | "website" | "shopping" | "bake";
-export function BakeryToday({ view, today, client, workspace, library, readyActionEnabled, activity, showRecipe, startBake, openOrders, openShopping, openWebsite, openInventory, openFinance, openProduction }: {
+export function BakeryToday({ view, today, client, workspace, library, readyActionEnabled, activity, tasks, showRecipe, startBake, openOrders, openShopping, openWebsite, openInventory, openFinance, openProduction }: {
   view: KitchenView; today: string; client: SupabaseClient | null; workspace: string; library: Library; readyActionEnabled?: boolean; activity?: TodayBakeActivity;
+  tasks?: { count: number; title: string; open: () => void };
   showRecipe: (id: string) => void; startBake: (version: string, target: number, day: string, batch?: string) => void;
   openOrders: (id?: string) => void; openShopping: () => void; openWebsite: () => void;
   openInventory?: () => void; openFinance?: () => void; openProduction?: (day: string, batch?: string) => void;
@@ -54,6 +57,7 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
   const canReadFinance = Boolean(openFinance);
   const [ledger, setLedger] = useState<InventorySnapshot | undefined>(() => demo && kitchenPreview && view === "today" ? designStock(today) : undefined);
   const [revenue, setRevenue] = useState<TodayRevenue>();
+  const [weekly, setWeekly] = useState<MoneyData>();
   useEffect(() => {
     if (view !== "today") return;
     const from = today.slice(0, 7) + "-01";
@@ -71,6 +75,10 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
     const dates = new URLSearchParams({ from, through: today });
     void bakeryRequest<FinanceSummary>(client, workspace, "finance?" + dates, undefined, abort.signal)
       .then((summary) => { if (!abort.signal.aborted) setRevenue(totals(summary)); }).catch(() => {});
+    const month = bakeryRequest<MoneyData>(client, workspace, "costs?" + dates, undefined, abort.signal);
+    const week = bakeryRequest<MoneyData>(client, workspace, "costs?" + new URLSearchParams({ from: addDays(today,-6), through: today }), undefined, abort.signal);
+    void month.then(({ summary }) => setRevenue({ cents: summary.sales * 100, partial: summary.paymentIncomplete })).catch(() => {});
+    void week.then((payload) => { if (!abort.signal.aborted) setWeekly(payload); }).catch(() => {});
     return () => abort.abort();
   }, [client, canReadFinance, demo, workspace, view, today]);
   useEffect(() => {
@@ -193,7 +201,10 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
     {feedback}
     {result && plan && <KitchenOverview today={today} data={result.data} availability={result.availability} storefrontStatus={result.storefrontStatus}
       plan={plan} sync={result.squareSync ?? undefined} demo={demo} busy={busy} review={review} tools={refreshAction()}
-      initialOrder={requestedOrder} activity={activity} shopping={shopping} revenue={revenue}
+      initialOrder={requestedOrder} activity={activity} shopping={shopping} revenue={revenue} tasks={tasks}
+      weekly={weekly && openFinance && <WeekSalesCard days={weekly.summary.days} sales={weekly.summary.sales}
+        profit={weekly.summary.profit} change={weekly.change} estimate={weekly.summary.materialsIncomplete || weekly.summary.paymentIncomplete ||
+          weekly.summary.feeEstimated || weekly.products.some(({ missing_ingredients }) => missing_ingredients.length > 0)} open={openFinance} />}
       orderTools={(order) => <>
         {client && readyActionEnabled && easternDate(new Date(order.pickup_at)) === today &&
           <PickupKitchenActions client={client} workspace={workspace} orderId={order.id} />}
@@ -225,7 +236,7 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
     </section>;
   }
   if (view === "website") return <section className="stack">
-    <PageHeader title={title} eyebrow="madebybekah.com" action={<a className="nb-pill hb-tap" href="https://madebybekah.com/" target="_blank" rel="noreferrer">Preview site</a>} />
+    <PageHeader title={title} eyebrow="madebybekah.com" action={<a className="nb-pill hb-tap" href="https://madebybekah.com/" data-tone="secondary" target="_blank" rel="noreferrer">Preview site</a>} />
     {feedback}
     {controls}
     {demo && kitchenPreview && result && <BakeryControls preview windows={[]} availability={result.availability} catalog={designCatalog}

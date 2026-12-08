@@ -407,8 +407,11 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (existing) resume(existing.id);
     else navigate({ screen: "start", date, versionId, target, productionBatchId });
   };
+  const openTasks = recordsOf(store.records, "task").filter(({ document }) => document.status === "Open" && document.date <= today);
   const ordersPanel = (view: "today" | "pickups" | "website" | "shopping" | "bake") =>
     <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled}
+      tasks={openTasks.length ? { count: openTasks.length, title: openTasks[0].document.title,
+        open: () => document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" }) } : undefined}
       activity={resumeEntry ? { title: resumeEntry.document.title,
         recipe: store.library.versions.find(({ id }) => id === upcomingTimer?.timer.versionId)?.document.name,
         timer: upcomingTimer ? { label: upcomingTimer.timer.label, clock: timerTime(upcomingTimer.timer.deadline - now) } : undefined,

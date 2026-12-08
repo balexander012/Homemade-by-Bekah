@@ -67,8 +67,9 @@ function PickupRow({ order, featured, selected, choose }: {
   </li>;
 }
 
-export function KitchenOverview({ today, data, availability, storefrontStatus, plan, sync, demo, busy, review, tools, initialOrder, activity, shopping, revenue,
+export function KitchenOverview({ today, data, availability, storefrontStatus, plan, sync, demo, busy, review, tools, initialOrder, activity, shopping, revenue, weekly, tasks,
   showRecipe, startBake, openOrders, openWebsite, openShopping, openProduction, markPickup, orderTools }: {
+  weekly?: ReactNode; tasks?: { count: number; title: string; open: () => void };
   today: string; data: Dashboard; availability: PublicAvailability; storefrontStatus?: OrderingDisplay | null; plan: Plan; sync?: SquareSyncStatus;
   demo: boolean; busy: boolean; review: ReactNode; tools: ReactNode; initialOrder?: string | null; activity?: TodayBakeActivity; shopping?: TodayShopping; revenue?: TodayRevenue;
   showRecipe: (id: string) => void; startBake: (id: string, target: number, date: string, batch?: string) => void;
@@ -135,6 +136,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     ]} />
     {activity && <StatusBanner title={activity.title} subtitle={activity.timer?.label ?? activity.recipe}
       timer={activity.timer?.clock} onClick={activity.resume} />}
+    {weekly}
     {pickupToday.length > 0 && <section className="featured-pickups" aria-labelledby="today-pickup-title">
       <h2 id="today-pickup-title">Picking up today</h2>
       <ul className="overview-list">{renderPickups(pickupToday, true)}</ul>
@@ -204,9 +206,12 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     </div>
     <div className="kitchen-summaries">
       <button type="button" className="kitchen-summary" onClick={openShopping}>
-        <ShoppingBag aria-hidden="true" size={20} /><strong>Shopping</strong>
+        <ShoppingBag aria-hidden="true" size={20} /><strong>Shopping list</strong>
         <span>{shoppingLabel}</span><ArrowRight aria-hidden="true" size={17} />
       </button>
+      {tasks && tasks.count > 0 && <button className="kitchen-summary" type="button" onClick={tasks.open}>
+        <CalendarDays size={20} aria-hidden="true" /><strong>To do</strong><span>{tasks.title} · {tasks.count} open</span><ChevronRight size={17} aria-hidden="true" />
+      </button>}
       {attention > 0 && <details className="overview-attention"><summary className="kitchen-summary">
         <CircleAlert aria-hidden="true" size={20} /><strong>Needs attention</strong><span>{attention} {attention === 1 ? "item" : "items"}</span>
         <ChevronRight aria-hidden="true" size={17} />

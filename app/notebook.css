@@ -307,3 +307,35 @@
 .nb-purchase-sheet::backdrop { background: color-mix(in srgb,var(--dark-bg) 40%,transparent); }
 .nb-purchase-sheet fieldset { padding: 0; border: 0; min-width: 0; }
 @media (width < 700px) { .nb-purchase-sheet { inset: auto 0 0; margin: auto 0 0; max-width: 100%; } }
+
+.nb-money-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.nb-money-note { background: var(--honey-100); color: var(--walnut-600); border-radius: 10px; padding: 9px 12px; font-size: 13px; }
+.nb-product-costs { border-collapse: collapse; width: 100%; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.nb-product-costs th, .nb-product-costs td { text-align: end; border-bottom: 1px solid var(--divider-soft); padding: 8px 2px; vertical-align: top; }
+.nb-product-costs th:first-child { text-align: start; overflow-wrap: anywhere; }
+.nb-product-costs thead th { font: 700 11px/1.2 var(--font-body); text-transform: uppercase; }
+.nb-product-costs thead th:nth-child(2) { width: 76px; }
+.nb-product-costs thead th:nth-child(3) { width: 64px; }
+.nb-product-costs thead th:nth-child(4) { width: 84px; }
+.nb-product-costs thead th:nth-child(5) { width: 62px; }
+.nb-product-costs small, .nb-purchase-history small { display: block; color: var(--text-secondary); font-size: 11px; }
+.nb-price-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-inline-end: 6px; }
+.nb-margin { display: inline-block; border-radius: var(--radius-pill); padding: 2px 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.nb-margin[data-level=ready], .nb-purchase-history time[data-change=down] { background: var(--olive-100); color: var(--status-ready); }
+.nb-margin[data-level=warn], .nb-purchase-history time[data-change=up] { background: var(--honey-100); color: var(--status-warn); }
+.nb-margin[data-level=danger] { background: var(--danger-100); color: var(--status-danger); }
+.nb-product-costs [data-change=up], .nb-purchase-history span [data-change=up] { color: var(--status-warn); }
+.nb-product-costs [data-change=down], .nb-purchase-history span [data-change=down] { color: var(--status-ready); }
+.nb-purchase-history { list-style: none; margin: 0; padding: 0; }
+.nb-purchase-history li { display: grid; grid-template-columns: 40px minmax(0,1fr) minmax(0,auto); gap: 8px; align-items: center; padding-block: 6px; border-bottom: 1px solid var(--divider-soft); }
+.nb-purchase-history time { display: grid; min-height: 40px; place-content: center; text-align: center; border-radius: 9px; background: var(--linen-100); }
+.nb-purchase-history time strong { font: 500 17px/1 var(--font-display); }
+.nb-purchase-history li > span:last-child { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (width < 700px) {
+  .nb-money-pair { grid-template-columns: 1fr; }
+  .nb-product-costs thead th:nth-child(2), .nb-product-costs tbody td:nth-child(2) { display: none; }
+  .nb-product-costs thead th:nth-child(3) { width: 50px; }
+  .nb-product-costs thead th:nth-child(4) { width: 64px; }
+  .nb-product-costs thead th:nth-child(5) { width: 52px; }
+  .nb-product-costs td { font-size: 13px; }
+}

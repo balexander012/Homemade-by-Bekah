@@ -252,7 +252,7 @@ export function Photos({ store, client, workspace }: { store: WorkspaceStore; cl
   const keyOf = ({ session, version }: (typeof queue)[number]) => session.id + ":" + version.id;
   const active = queue.find((item) => keyOf(item) === selected) ?? queue[0];
   return <div className="photos-page">
-    <Heading title="Photos" />
+    <header className="nb-page-header"><div><p>Storefront and recipe photos</p><h1>Photos</h1></div></header>
     <PhotographyStudio client={client} workspace={workspace} online={store.online} />
     {!client && kitchenPreview && <section className="stack compact" aria-label="Storefront photos">
       <h2>Storefront photos</h2>

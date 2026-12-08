@@ -267,7 +267,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
     <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
     <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
   </div>;
-  return <div className={embedded ? "today-page today-personal" : "today-page"}>
+  return <div id="kitchen-planner" className={embedded ? "today-page today-personal" : "today-page"}>
     {embedded ? <header className="line"><h2>Kitchen planner</h2>{actions}</header>
       : <Heading title="Today’s Plan" detail={dateLabel(today)}>{actions}</Heading>}
     {adding && <section className="panel stack compact today-task-add"><h2>New task</h2>{addTask}</section>}
