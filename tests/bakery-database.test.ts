@@ -75,6 +75,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070029_order_packaging.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070030_production_dashboard.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070031_actual_material_costs.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070032_sms_send_preflight.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -100,6 +101,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     await expect(invoke("costed_production_snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("finance_order_materials", workspace, orderId)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("record_order_packing", workspace, actor, orderId, "stale", {})).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("prepare_window_sms", workspace, orderId, orderId, false)).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select order_id from bakery.order_packing")).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select email from bakery.orders")).rejects.toMatchObject({ code: "42501" });
   }
@@ -930,8 +932,23 @@ it("keeps SMS separate from email and stops scheduled texts after a verified STO
   const next = await invoke<{ id: string; lease: string; phone: string }>("claim_window_sms", kitchen);
   expect(next.phone).toBe(first);
   await expect(invoke("claim_window_sms", kitchen)).resolves.toBeNull();
+  await expect(invoke("prepare_window_sms", kitchen, next.id, next.lease, false)).resolves.toBe(true);
+  await expect(invoke("prepare_window_sms", kitchen, next.id, next.lease, true)).resolves.toBe(false);
+  await expect(invoke("prepare_window_sms", kitchen, next.id, next.lease, false)).resolves.toBe(false);
+  await expect(invoke("claim_window_sms", kitchen)).resolves.toBeNull();
+  await db.query("update bakery.sms_jobs set send_after=clock_timestamp()-interval '1 second' where id=$1", [next.id]);
+  const retry = await invoke<{ id: string; lease: string; phone: string }>("claim_window_sms", kitchen);
+  expect(retry).toMatchObject({ id: next.id, phone: first });
+  expect(retry.lease).not.toBe(next.lease);
+  await expect(invoke("prepare_window_sms", kitchen, retry.id, retry.lease, false)).resolves.toBe(true);
   await expect(invoke("record_sms_receipt", kitchen, next.id, "sms-provider-fixture", "delivered")).resolves.toBe(true);
-  await expect(invoke("finish_window_sms", kitchen, next.id, next.lease, "accepted", "sms-provider-fixture")).resolves.toBe(false);
+  await expect(invoke("finish_window_sms", kitchen, retry.id, retry.lease, "accepted", "sms-provider-fixture")).resolves.toBe(false);
+  await expect(invoke("schedule_window_sms", kitchen, actor, salesWindow, "closing", scheduled)).resolves.toBe(1);
+  const closing = await invoke<{ id: string; lease: string }>("claim_window_sms", kitchen);
+  await expect(invoke("apply_sms_keyword", kitchen, first, "sms-stop-after-claim", "STOP")).resolves.toBe(true);
+  await expect(invoke("prepare_window_sms", kitchen, closing.id, closing.lease, false)).resolves.toBe(false);
+  const job = await db.query("select status from bakery.sms_jobs where id=$1", [closing.id]);
+  expect(job.rows[0]).toEqual({ status: "canceled" });
   const emailConsent = await db.query("select count(*)::int from bakery.marketing_contacts where workspace=$1", [kitchen]);
   expect(emailConsent.rows[0]).toEqual({ count: 0 });
 });

@@ -19,6 +19,14 @@
 
 See [.env.example](../.env.example) for the variable names. External switches default off. Local-only preview builds use `NEXT_PUBLIC_LOCAL_DEMO=1` and `NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO=1`. Never configure those demo flags on production.
 
+## SMS activation and recovery
+
+Apply migrations 016 and 032 in the same environment as the worker. Test the send preflight with an expired lease, a changed or closed order window, a sold-out menu, and a STOP message received after a job is claimed. The worker retries failures before provider submission and Twilio HTTP 429 responses. It leaves ambiguous submissions in review for a signed status receipt or a provider lookup.
+
+Before enabling customer SMS, select an approved Twilio Messaging Service and obtain any registration required for its sender. Verify the public opt-in wording, privacy terms, business identity and authorized test number. Configure Advanced Opt-Out or the approved sender's supported keyword callback for START, STOP and HELP. The provider must POST to the exact `BAKERY_SMS_WEBHOOK_URL`, including the worker's job query for status callbacks. Store credentials in the server environment and keep the sender verification, signup and marketing switches off until the corresponding configuration is verified. Email consent is independent.
+
+With an approved test recipient, verify the initial request and START confirmation, then schedule one opening message. Confirm the provider receipt and test STOP before a second scheduled message. Verify HELP, delivery failure, quiet hours in Eastern time and sold-out suppression. This workflow sends window announcements. Transactional pickup SMS remains a separate feature. [Twilio Advanced Opt-Out](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out) · [Twilio 429 behavior](https://www.twilio.com/docs/api/errors/20429)
+
 ## Checkout and operations behavior
 
 - Supabase owns windows, stable sellable variant IDs, prices in cents, quantities and pickup slots after the PHP cutover. One window can be marked open per bakery. Changes to future windows are isolated. A pending customer cart has no allocation until checkout reserves it.

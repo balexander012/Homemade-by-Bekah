@@ -80,30 +80,42 @@ export async function runWindowSms(deadline: number) {
     const finish = (state: string, sid: string | null = null) => bakeryRpc<boolean>("bakery_finish_window_sms", {
       p_id: job.id, p_lease: job.lease, p_state: state, p_sid: sid,
     });
-    const window = await liveAvailability();
+    const prepare = (retry: boolean) => bakeryRpc<boolean>("bakery_prepare_window_sms", {
+      p_id: job.id, p_lease: job.lease, p_retry: retry,
+    });
+    let window;
+    try { window = await liveAvailability(); }
+    catch (error) {
+      await prepare(true);
+      throw error;
+    }
     if (!window.open || window.id !== job.window || !window.closesAt || !window.slots.length || !window.variants.some((item) => item.available)) {
       await finish("canceled"); continue;
     }
     const message = "Homemade by Bekah: " + (job.kind === "open" ? "Orders are open." : "Order cutoff is approaching.") +
       " Order by " + pickupLabel(window.closesAt) + ". " + menu + " Reply STOP to opt out.";
     if (message.length > 300) { await finish("review"); continue; }
-    let sid: string;
+    if (smsQuietHours(new Date(), min, max)) { await prepare(true); break; }
+    if (!await prepare(false)) continue;
+    let response: Response;
     try {
-      const response = await fetch("https://api.twilio.com/2010-04-01/Accounts/" + account + "/Messages.json", {
+      response = await fetch("https://api.twilio.com/2010-04-01/Accounts/" + account + "/Messages.json", {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
         headers: { Authorization: "Basic " + Buffer.from(account + ":" + secret).toString("base64") },
         body: new URLSearchParams({ To: job.phone, MessagingServiceSid: service, Body: message, StatusCallback: webhook + "?job=" + job.id }),
       });
-      if (!response.ok) {
-        await finish([400, 401, 403, 404, 429].includes(response.status) ? "failed" : "review");
-        continue;
-      }
-      sid = z.object({ sid: messageSid }).parse(await response.json()).sid;
     } catch {
       // A carrier callback can settle an ambiguous submission. Avoid a second send.
       await finish("review");
       continue;
     }
-    await finish("accepted", sid);
+    if (response.status === 429) { await prepare(true); break; }
+    if (!response.ok) {
+      await finish([400, 401, 403, 404].includes(response.status) ? "failed" : "review");
+      continue;
+    }
+    const result = z.object({ sid: messageSid }).safeParse(await response.json().catch(() => null));
+    if (result.success) await finish("accepted", result.data.sid);
+    else await finish("review");
   }
 }
