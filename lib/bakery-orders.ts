@@ -23,6 +23,8 @@ export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("schedule_window_email"), windowId: z.uuid(), kind: z.enum(["orders_open","orders_closing"]), at: timestamp }),
   z.object({ action: z.literal("schedule_window_sms"), windowId: z.uuid(), kind: z.enum(["open","closing"]), at: timestamp }),
   z.object({ action: z.literal("checkout_catalog"), ...checkoutCatalogFields }),
+  z.object({ action: z.literal("catalog_production_profile"), id: variantId,
+    revision: z.number().int().min(-1), catalogRevision: z.number().int().min(0), mapping }),
   z.object({ action: z.literal("retry_square_record"), kind: z.enum(["payment", "order"]), reference: pickupLineId }),
   z.object({ action: z.literal("sync_square_pickups"), automatic: z.boolean().optional() }),
   z.object({ action: z.literal("create_window"), ...times }),
@@ -82,6 +84,9 @@ export type Variant = {
 export type CheckoutCatalogItem = {
   id: string; label: string; square_variation_id: string; selection_size: number;
   flavors: Record<string, string>; active: boolean; revision: number;
+};
+export type CatalogProductionProfile = {
+  catalog_id: string; catalog_revision: number; revision: number; mapping: z.infer<typeof mapping>;
 };
 export type OrderingWindow = {
   id: string; label: string; state: "draft" | "open" | "closed"; opens_at: string; closes_at: string; revision: number;
