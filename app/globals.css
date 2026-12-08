@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "../brand/tokens.css";
+@import "../tokens/redesign-tokens.css";
 @import "../brand/components.css";
 
 body { min-height: 100dvh; margin: 0; font-size: 18px; line-height: 1.45; }

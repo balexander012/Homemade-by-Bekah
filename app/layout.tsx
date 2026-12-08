@@ -3,6 +3,7 @@ import { brandMetadata } from "../brand/metadata";
 import "./globals.css";
 import "./kitchen.css";
 import "./refinement.css";
+import "./notebook.css";
 
 export const metadata: Metadata = {
   title: "Homemade by Bekah",
