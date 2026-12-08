@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { type Recipe, type Version } from "@/lib/domain";
+import { formatAmount, recipeIngredientGroups, scale, type Recipe, type Version } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { Button, Status, message } from "./ui";
 
@@ -21,14 +21,17 @@ function RecipeFormula({ recipe }: { recipe: Recipe }) {
   return <div className="stack compact">
     <p>Yield · {recipe.yieldLow ? `${recipe.yieldLow}${recipe.yieldHigh ? `–${recipe.yieldHigh}` : ""} ${recipe.yieldUnit}` : "Needs confirmation"}</p>
     <h4>Ingredients</h4>
-    <ul className="list-disc pl-5">
-      {recipe.ingredients.map((ingredient) => <li key={ingredient.id}>
+    {recipeIngredientGroups(recipe).map(({ name, ingredients }) => <div className="stack compact" key={name}>
+      {name && <h5>{name}</h5>}
+      <ul className="list-disc pl-5">{ingredients.map((ingredient) => <li key={ingredient.id}>
         {ingredient.quantity ?? "Amount to confirm"} {ingredient.unit} {ingredient.name}{ingredient.preparation && ` · ${ingredient.preparation}`}
-      </li>)}
-    </ul>
+      </li>)}</ul>
+    </div>)}
     <h4>Instructions</h4>
     <ol className="list-decimal pl-5">{recipe.steps.map((step) => <li key={step.id} className="whitespace-pre-wrap">
       {step.instruction}{step.temperature && ` · ${step.temperature} °F`}{step.minutes && ` · ${step.minutes} min`}
+      {recipe.ingredients.filter((ingredient) => step.ingredients.includes(ingredient.id)).map((ingredient) =>
+        <p className="muted" key={ingredient.id}>{formatAmount(scale(ingredient, recipe, null))} {ingredient.name}</p>)}
     </li>)}</ol>
     {recipe.storage && <p>Storage · {recipe.storage}</p>}
     {recipe.freezer && <p>Freezer · {recipe.freezer}</p>}

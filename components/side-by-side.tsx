@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { Check, Clock3, RotateCcw, Timer, Volume2 } from "lucide-react";
 import {
-  currentSteps, formatAmount, ovenBlocked, scale, timerTime,
+  currentSteps, formatAmount, measuredDoughTarget, ovenBlocked, scaleBakeIngredient, timerTime,
   type Session, type Version,
 } from "@/lib/domain";
 import { Button, Field } from "./ui";
+import { cakePanLabel } from "@/lib/cake-scaling";
 
 type CurrentRow = ReturnType<typeof currentSteps>[number];
 
@@ -79,7 +80,7 @@ export function SideBySideSteps({ session, versions, now, active, sound, save }:
     window.speechSynthesis.cancel();
     const amounts = row.version.document.ingredients.filter((ingredient) =>
       row.step.ingredients.includes(ingredient.id))
-      .map((ingredient) => formatAmount(scale(ingredient, row.version.document, row.progress.target)) +
+      .map((ingredient) => formatAmount(scaleBakeIngredient(ingredient, row.version.document, row.progress)) +
         " " + ingredient.name).join(". ");
     window.speechSynthesis.speak(new SpeechSynthesisUtterance(row.step.instruction + ". " + amounts));
   };
@@ -97,6 +98,8 @@ export function SideBySideSteps({ session, versions, now, active, sound, save }:
         const total = version.document.steps.length;
         const index = row ? version.document.steps.indexOf(row.step) + 1 : total;
         const ingredients = row ? version.document.ingredients.filter((ingredient) => row.step.ingredients.includes(ingredient.id)) : [];
+        const measuredYield = version.document.doughYield;
+        const doughTarget = row?.progress.target ? measuredDoughTarget(measuredYield, row.progress.target) : null;
         return <section className="bake-side-panel" key={version.id} aria-label={version.document.name}>
           <article className={"bake-current-step bake-side-step" + (!row ? " bake-side-done" : "")}>
             <div className="bake-step-meta">
@@ -107,6 +110,8 @@ export function SideBySideSteps({ session, versions, now, active, sound, save }:
             <div className="bake-step-scroll" tabIndex={0} aria-label={version.document.name + " instructions and ingredients"}>
               {row ? <>
                 <h2 className="bake-instruction">{row.step.instruction}</h2>
+                {row.progress.cakePans && <p className="bake-step-specs">Planned pans · {cakePanLabel(row.progress.cakePans)}</p>}
+                {doughTarget && measuredYield && <p className="bake-step-specs">{doughTarget.toSignificantDigits(6).toString()} g of raw dough · {measuredYield.portionGrams} g per piece</p>}
                 {(row.step.temperature || row.step.minutes) && <p className="bake-step-specs">
                   {row.step.temperature ? row.step.temperature + " °F" : ""}
                   {row.step.temperature && row.step.minutes ? " · " : ""}
@@ -121,7 +126,7 @@ export function SideBySideSteps({ session, versions, now, active, sound, save }:
                 {ingredients.length > 0 && <div className="bake-step-ingredients">
                   <h3>For this step</h3>
                   {ingredients.map((ingredient) => {
-                    const amount = scale(ingredient, version.document, row.progress.target);
+                    const amount = scaleBakeIngredient(ingredient, version.document, row.progress);
                     return <div className="bake-ingredient" key={ingredient.id}>
                       <span>{ingredient.name}{ingredient.preparation ? " · " + ingredient.preparation : ""}</span>
                       <strong>{formatAmount(amount)}</strong>

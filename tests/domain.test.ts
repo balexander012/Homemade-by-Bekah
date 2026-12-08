@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addDays, blankRecipe, clearBakingSession, currentSteps, isLaunchCheckSession, easternDate, easternTimeExists, eventSchema, formatAmount, newSession, nextStep, occurs, recipeSchema, restoreBakingSession, scale, sharedIngredients, sessionSchema, type Entry, type Ingredient, type Version } from "../lib/domain";
+import { addDays, blankRecipe, clearBakingSession, currentSteps, isLaunchCheckSession, easternDate, easternTimeExists, eventSchema, formatAmount, newSession, nextStep, occurs, recipeSchema, restoreBakingSession, scale, scaleBakeIngredient, sharedIngredients, sessionSchema, type Entry, type Ingredient, type Version } from "../lib/domain";
+import { batterPerPan, roundCakeBatchFactor, roundCakeSource } from "../lib/cake-scaling";
 import { planTasks } from "../lib/plan";
 
 const id = () => crypto.randomUUID();
@@ -78,6 +79,34 @@ describe("guided baking", () => {
     expect(amount(0.31, "cup")).toBe("0.31 cup");
     expect(amount(50, "g")).toBe("50 g");
     expect(amount(2.5, "tsp")).toBe("2½ tsp");
+  });
+  it("uses measured dough for finished targets and retains the source batch measurements", () => {
+    const recipe = { ...cookie().document, yieldLow: 33, yieldHigh: 34, doughYield: { batchGrams: 300, portionGrams: 9 } };
+    expect(recipeSchema.safeParse(recipe).success).toBe(true);
+    expect(recipeSchema.safeParse({ ...recipe, doughYield: { batchGrams: 300, portionGrams: 301 } }).success).toBe(false);
+    expect(formatAmount(scale(butter, recipe, null))).toBe("240 g");
+    const scaled = scale(butter, recipe, 15);
+    expect(formatAmount(scaled)).toBe("108 g");
+    expect(scaled.amount?.eq(scaled.upper!)).toBe(true);
+    expect(scaled.warning).not.toContain("range");
+  });
+  it("scales cake layers by area, count, and depth while keeping frosting and pan fill separate", () => {
+    const record = cookie("Cake fixture");
+    const frosting = { ...butter, id: id(), name: "Powdered sugar", component: "Lemon frosting", quantity: 240 };
+    const batter = { ...butter, component: "Cake layers", quantity: 360 };
+    record.document = { ...record.document, category: "Cakes", yieldLow: 3, yieldUnit: "8-inch layers", ingredients: [batter, frosting] };
+    const source = roundCakeSource(record.document)!;
+    expect(source).toEqual({ diameter: 8, layers: 3 });
+    expect(roundCakeBatchFactor(source, { diameter: 10, layers: 2 })?.mul(3).toNumber()).toBe(3.125);
+    expect(roundCakeBatchFactor(source, { diameter: 8, layers: 3, originalDepth: 1, depth: 2 })?.toNumber()).toBe(2);
+    expect(roundCakeBatchFactor(source, { diameter: 8, layers: 3, depth: 2 })).toBeNull();
+    expect(batterPerPan(375, 2, 180)?.exceedsCapacity).toBe(true);
+    expect(batterPerPan(375, 2, 200)?.amount.toNumber()).toBe(187.5);
+    const selection = { versionId: record.id, target: 3.125, frostingTarget: 1.5 };
+    expect(scaleBakeIngredient(batter, record.document, selection).amount?.toNumber()).toBe(375);
+    expect(scaleBakeIngredient(frosting, record.document, selection).amount?.toNumber()).toBe(120);
+    const session = sessionSchema.parse(newSession("Cake fixture", "2026-12-07", [selection]));
+    expect(sharedIngredients(session.recipes, [record]).map((row) => row.total?.amount.toNumber())).toEqual([375,120]);
   });
   it("combines identical preparation and keeps different butter and preparations separate", () => {
     const a = cookie("A");
