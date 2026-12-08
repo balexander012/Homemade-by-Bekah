@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { z } from "zod";
 import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, canViewMaterialCosts, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { historyFilter, kitchenStep, manualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
@@ -5,7 +6,7 @@ import { IntegrationError } from "@/lib/integration";
 import type { OrderMaterialCost } from "@/lib/bakery-finance";
 
 function enabled() {
-  if (process.env.BAKERY_ENABLE_ORDER_HISTORY !== "1") throw new IntegrationError("Order history is unavailable.", 503);
+  if (!bakeryFeatureEnabled("ORDER_HISTORY")) throw new IntegrationError("Order history is unavailable.", 503);
 }
 
 export async function GET(request: Request) {
@@ -14,7 +15,7 @@ export async function GET(request: Request) {
     const actor = await requireBakeryMember(request);
     const parameters = new URL(request.url).searchParams;
     if (parameters.has("manualPickups")) {
-      if (process.env.BAKERY_ENABLE_MANUAL_ORDERS !== "1" || process.env.BAKERY_ENABLE_SHARED_PICKUPS !== "1")
+      if (!bakeryFeatureEnabled("MANUAL_ORDERS") || !bakeryFeatureEnabled("SHARED_PICKUPS"))
         return Response.json({ windows: [], enabled: false }, { headers: privateHeaders });
       const windows = await bakeryRpc<ManualPickupWindow[]>("bakery_manual_pickup_choices");
       return Response.json({ windows, enabled: true }, { headers: privateHeaders });
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
     }
     const filter = historyFilter.parse(Object.fromEntries(parameters));
     const rows = await bakeryRpc<OrderHistoryRow[]>("bakery_order_history", { p_filter: filter });
-    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25, manualEnabled: process.env.BAKERY_ENABLE_MANUAL_ORDERS === "1", customersEnabled: canManageCustomers(actor) }, { headers: privateHeaders });
+    return Response.json({ orders: rows.slice(0, 25), more: rows.length > 25, manualEnabled: bakeryFeatureEnabled("MANUAL_ORDERS"), customersEnabled: canManageCustomers(actor) }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 
@@ -40,9 +41,9 @@ export async function POST(request: Request) {
     const actor = await requireBakeryMember(request);
     const raw = JSON.parse(await boundedBody(request, 16384));
     if (raw?.action) {
-      if (process.env.BAKERY_ENABLE_MANUAL_ORDERS !== "1") throw new IntegrationError("Manual orders are unavailable.", 503);
+      if (!bakeryFeatureEnabled("MANUAL_ORDERS")) throw new IntegrationError("Manual orders are unavailable.", 503);
       const data = manualOrderAction.parse(raw);
-      if (process.env.BAKERY_ENABLE_SHARED_PICKUPS !== "1" &&
+      if (!bakeryFeatureEnabled("SHARED_PICKUPS") &&
         ((data.action === "create_manual" && data.windowId) || (data.action === "reschedule" && data.windowId !== undefined)))
         throw new IntegrationError("Shared pickup capacity is unavailable.", 503);
       if (data.action === "create_manual") {

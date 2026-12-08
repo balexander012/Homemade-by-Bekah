@@ -208,6 +208,43 @@ it("reuses a recent reconciliation when the dashboard is opened again", async ()
   }
 });
 
+it("recovers changed pickups on every Square page before saving the reconciliation checkpoint", async () => {
+  vi.stubEnv("BAKERY_SQUARE_MODE", "sandbox");
+  vi.stubEnv("BAKERY_SQUARE_ACCESS_TOKEN", "fixture-square");
+  vi.stubEnv("BAKERY_SQUARE_LOCATION_ID", "bakery");
+  vi.stubEnv("BAKERY_ENABLE_SQUARE_WORK_QUEUE", "1");
+  const checkpoint = new Date().toISOString();
+  const rpc = vi.spyOn(bakeryServer, "bakeryRpc").mockResolvedValueOnce(checkpoint).mockResolvedValue("queued");
+  const request = vi.fn()
+    .mockImplementationOnce(() => Response.json({ payments: [] }))
+    .mockImplementationOnce(() => Response.json({ order_entries: [
+      { order_id: "pickup-one", location_id: "bakery" }, { order_id: "outside", location_id: "another" },
+    ], cursor: "next-page" }))
+    .mockImplementationOnce(() => Response.json({ order_entries: [{ order_id: "pickup-two", location_id: "bakery" }] }));
+  vi.stubGlobal("fetch", request);
+  try {
+    await expect(reconcilePayments()).resolves.toBe(0);
+    const lookup = JSON.parse(request.mock.calls[1][1].body);
+    expect(lookup).toMatchObject({ return_entries: true, location_ids: ["bakery"], query: {
+      filter: { fulfillment_filter: { fulfillment_types: ["PICKUP"] }, date_time_filter: { updated_at: {
+        start_at: new Date(Date.parse(checkpoint) - 3600000).toISOString(), end_at: expect.any(String),
+      } } }, sort: { sort_field: "UPDATED_AT", sort_order: "ASC" },
+    } });
+    expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ ...lookup, cursor: "next-page" });
+    expect(rpc.mock.calls).toEqual([
+      ["bakery_reconcile_checkpoint", { p_until: null }],
+      ...["pickup-one", "pickup-two"].map((id) => ["bakery_queue_square_work", {
+        p_environment: "sandbox", p_kind: "order", p_reference: id, p_event: null, p_recheck: true,
+      }]),
+      ["bakery_reconcile_checkpoint", { p_until: lookup.query.filter.date_time_filter.updated_at.end_at }],
+    ]);
+  } finally {
+    rpc.mockRestore();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
+
 it("verifies raw Square event signatures and only links a configured location and stored reference", () => {
   const key = "test-key";
   const url = "https://staging.example.test/api/bakery/square";

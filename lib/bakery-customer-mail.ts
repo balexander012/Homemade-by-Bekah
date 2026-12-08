@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { escapeMailHtml, mailConfig, messageHtml, resend, ResendError } from "./bakery-mail";
@@ -43,19 +44,19 @@ export function customerMessage(
 }
 
 export async function runCustomerMail(deadline: number) {
-  if (process.env.BAKERY_ENABLE_CUSTOMER_EMAIL !== "1") return 0;
+  if (!bakeryFeatureEnabled("CUSTOMER_EMAIL")) return 0;
   const since = z.iso.datetime({ offset: true }).safeParse(process.env.BAKERY_CUSTOMER_EMAIL_NOT_BEFORE);
   const instructions = z.string().min(1).max(1000).safeParse(process.env.BAKERY_PICKUP_EMAIL_INSTRUCTIONS);
-  const stage = process.env.VERCEL_ENV === "preview";
+  const stage = bakeryDeploymentEnv() === "preview";
   const stageRecipient = z.email().safeParse(process.env.BAKERY_STAGING_CUSTOMER_EMAIL);
   if (!since.success || !instructions.success || (stage && !stageRecipient.success) ||
-      !["production", "preview"].includes(process.env.VERCEL_ENV ?? ""))
+      !["production", "preview"].includes(bakeryDeploymentEnv() ?? ""))
     throw new IntegrationError("Customer notifications are not configured for this environment.", 503);
   const { from, replyTo } = mailConfig();
   let accepted = 0;
   for (let count = 0; count < 12 && Date.now() + 10_000 < deadline; count++) {
     const job = await bakeryRpc<Claim | null>("bakery_claim_customer_mail", {
-      p_since: since.data, p_refunds: process.env.BAKERY_ENABLE_CUSTOMER_REFUND_EMAIL === "1",
+      p_since: since.data, p_refunds: bakeryFeatureEnabled("CUSTOMER_REFUND_EMAIL"),
     });
     if (!job) break;
     if ("skipped" in job) continue;

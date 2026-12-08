@@ -36,6 +36,12 @@ export function BakeryInventory({ client, workspace, library, back }: {
     },
   ) : null, [plan, ledger, through]);
 
+  const incompleteForecast = Boolean(plan && forecast && (plan.missing.length || forecast.missingConversions.length ||
+    forecast.days.some(({ missing }) => missing === null)));
+  const shoppingEstimates = forecast?.shopping.filter(({ estimatedCents }) => estimatedCents !== null) ?? [];
+  const shoppingTotal = shoppingEstimates.reduce((total, row) => total + (row.estimatedCents?.toNumber() ?? 0), 0);
+  const allShortagesPriced = !incompleteForecast && shoppingEstimates.length === forecast?.shopping.length;
+
   const get = useCallback(<T,>(path: string, body?: object) =>
     bakeryRequest<T>(client, workspace, path, body), [client, workspace]);
 
@@ -92,8 +98,8 @@ export function BakeryInventory({ client, workspace, library, back }: {
         <h2>Grocery needs</h2>
         <div className="actions"><Field label="Needed through"><input type="date" value={through} onChange={(event) => setThrough(event.target.value)} /></Field></div>
         {plan && forecast && <>
-          {(plan.missing.length > 0 || forecast.missingConversions.length > 0 || forecast.days.some((row) => row.missing === null)) &&
-            <div className="notice warning"><strong>Some quantities still need review.</strong>
+          {incompleteForecast &&
+            <div className="notice warning"><strong>Grocery needs are incomplete.</strong>
               <ul>{plan.missing.map((issue) => <li key={issue}>{issue}</li>)}
                 {[...new Set(forecast.missingConversions.map((issue) => issue.name + " (" + issue.unit + ")"))].map((issue) =>
                   <li key={issue}>Add an inventory item or approved conversion for {issue}.</li>)}
@@ -101,9 +107,11 @@ export function BakeryInventory({ client, workspace, library, back }: {
                   <li key={name}>Count {name} to calculate its shortage.</li>)}
               </ul>
             </div>}
+          {shoppingEstimates.length > 0 && <p>{allShortagesPriced ? "Estimated purchase total" : "Estimated cost of priced items"} {usd.format(shoppingTotal / 100)}.</p>}
           {forecast.shopping.length > 0 && <ul>{forecast.shopping.map(({ item, day, amount, packages, estimatedCents }) =>
             <li key={item.id}><strong>{item.name}</strong> · Buy {amount.toSignificantDigits(7).toString()} {item.base_unit} by {dateLabel(day)}
               {packages && ` · ${packages.toString()} packs${item.pack_label ? ` of ${item.pack_label}` : ""}`}
+              {item.preferred_brand && ` · ${item.preferred_brand}`}
               {item.preferred_store && ` · ${item.preferred_store}`}
               {estimatedCents && ` · Estimate ${usd.format(estimatedCents.toNumber() / 100)}`}
               {ledger.shopping && <div><Button tone="secondary" disabled={busy} onClick={() => void save({
@@ -112,10 +120,12 @@ export function BakeryInventory({ client, workspace, library, back }: {
                 packs: packages?.toNumber(), estimateCents: estimatedCents?.toNumber(), suggested: true,
               })}>Add {item.name} to shopping list</Button></div>}
             </li>)}</ul>}
-          {!forecast.shopping.length && <p>No calculated shortages for this period.</p>}
+          {!forecast.shopping.length && !incompleteForecast && <p>No shortages for this period.</p>}
           {forecast.days.length > 0 && <details><summary>Demand by date</summary>
-            <ul>{forecast.days.map(({ item, day, quantity, sources }) =>
-              <li key={day + item.id}>{dateLabel(day)} · {item.name} · {quantity.toSignificantDigits(7).toString()} {item.base_unit} · {sources.join(", ")}</li>)}</ul>
+            <ul>{forecast.days.map(({ item, day, quantity, sources, missing }) =>
+              <li key={day + item.id}>{dateLabel(day)} · {item.name} · Need {quantity.toSignificantDigits(7).toString()} {item.base_unit}
+                {missing === null ? " · Stock count needed" : missing.gt(0) ? ` · Short ${missing.toSignificantDigits(7).toString()} ${item.base_unit}` : ""}
+                {sources.length > 0 && ` · ${sources.join(", ")}`}</li>)}</ul>
           </details>}
         </>}
       </section>

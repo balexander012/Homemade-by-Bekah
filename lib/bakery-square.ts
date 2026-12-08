@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { IntegrationError } from "./integration";
@@ -36,14 +37,14 @@ function config(): { token: string; location: string; mode: SquareEnvironment; o
   const location = process.env.BAKERY_SQUARE_LOCATION_ID;
   if (!token || !location || (mode !== "sandbox" && mode !== "production"))
     throw new IntegrationError("Square reconciliation is not configured.", 503);
-  if (process.env.VERCEL_ENV === "preview" && mode !== "sandbox")
+  if (bakeryDeploymentEnv() === "preview" && mode !== "sandbox")
     throw new IntegrationError("Preview can only reconcile Square Sandbox orders.", 503);
   return { token, location, mode, origin: mode === "sandbox" ? "https://connect.squareupsandbox.com" : "https://connect.squareup.com" };
 }
 
 export function structuredSquareEnvironment() {
   const { mode } = config();
-  if (process.env.VERCEL_ENV === "production" && mode !== "production")
+  if (bakeryDeploymentEnv() === "production" && mode !== "production")
     throw new IntegrationError("This structured checkout cannot use Square Sandbox in Production.", 503);
   return mode;
 }
@@ -204,7 +205,9 @@ async function apply(
   const { location, mode } = config();
   const snapshot = paymentSnapshot(payment, location, expected);
   if (snapshot) {
-    const binding = await bakeryRpc<{
+    // The Square-only Edge rollout can run before the structured checkout migration.
+    const legacyEdgeCheckout = process.env.DENO_DEPLOYMENT_ID && process.env.BAKERY_AUTOMATION_CHECKOUT_SCHEMA === "legacy";
+    const binding = legacyEdgeCheckout ? null : await bakeryRpc<{
       square_order_id: string; environment: SquareEnvironment; location_id: string; application_id: string;
     } | null>("bakery_square_checkout_link", { p_id: snapshot.reference });
     if (!binding) return bakeryRpc<ReconciliationResult>("bakery_apply_payment", {
@@ -224,7 +227,7 @@ async function apply(
         location, environment: mode, application: binding.application_id },
       p_fulfillment: linked?.fulfillment ?? null, p_details: linked?.providerDetails ?? {},
     });
-    if (process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" && mode === "production" && payment.refund_ids?.length &&
+    if (bakeryFeatureEnabled("SQUARE_FINANCE") && mode === "production" && payment.refund_ids?.length &&
       result !== "unlinked" && result !== "order_conflict") await reconcileFinancialRefunds(payment, snapshot.reference);
     return result;
   }
@@ -241,7 +244,7 @@ async function apply(
   const result = await bakeryRpc<ReconciliationResult>("bakery_sync_square_pickup", {
     ...args, p_fulfillment: linked.fulfillment, p_details: linked.providerDetails,
   });
-  if (process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" && mode === "production" && payment.refund_ids?.length &&
+  if (bakeryFeatureEnabled("SQUARE_FINANCE") && mode === "production" && payment.refund_ids?.length &&
       result !== "unlinked" && result !== "order_conflict")
     await reconcileFinancialRefunds(payment, linked.id);
   return result;
@@ -344,8 +347,36 @@ export async function reconcilePayments({ deadline = Date.now() + 35_000, automa
     if (query.get("cursor") === page.cursor) throw new IntegrationError("Square pagination did not advance.", 503);
     query.set("cursor", page.cursor);
   }
+  if (workEnabled) await queueChangedSquarePickups({ from, until, deadline, mode, location });
   await bakeryRpc("bakery_reconcile_checkpoint", { p_until: until });
   return applied;
+}
+
+async function queueChangedSquarePickups({ from, until, deadline, mode, location }: {
+  from: string; until: string; deadline: number; mode: SquareEnvironment; location: string;
+}) {
+  let cursor: string | undefined;
+  do {
+    if (Date.now() + 8000 > deadline)
+      throw new IntegrationError("Square reconciliation will resume from its last checkpoint.", 503);
+    const page = z.object({ order_entries: z.array(z.object({
+      order_id: paymentId, location_id: z.string(),
+    })).default([]), cursor: z.string().optional() }).parse(await squareRequest("/v2/orders/search", {
+      location_ids: [location], limit: 100, return_entries: true, cursor,
+      query: {
+        filter: { date_time_filter: { updated_at: { start_at: from, end_at: until } },
+          fulfillment_filter: { fulfillment_types: ["PICKUP"] } },
+        sort: { sort_field: "UPDATED_AT", sort_order: "ASC" },
+      },
+    }));
+    for (const entry of page.order_entries) {
+      if (Date.now() > deadline)
+        throw new IntegrationError("Square reconciliation will resume from its last checkpoint.", 503);
+      if (entry.location_id === location) await queueSquareWork(mode, "order", entry.order_id, null, true);
+    }
+    if (page.cursor && page.cursor === cursor) throw new IntegrationError("Square pickup search cursor did not advance.", 503);
+    cursor = page.cursor;
+  } while (cursor);
 }
 
 export const squareBackfill = z.object({
@@ -405,7 +436,7 @@ export const squarePayoutScan = z.object({
 
 export async function scanSquarePayouts({ from, until, cursor }: z.infer<typeof squarePayoutScan>) {
   const { location, mode } = config();
-  if (process.env.BAKERY_ENABLE_PAYOUTS !== "1" || mode !== "production" || process.env.VERCEL_ENV !== "production")
+  if (!bakeryFeatureEnabled("PAYOUTS") || mode !== "production" || bakeryDeploymentEnv() !== "production")
     throw new IntegrationError("Settlement import is unavailable.", 503);
   const query = new URLSearchParams({ location_id: location, begin_time: from, end_time: until, limit: "3" });
   if (cursor) query.set("cursor", cursor);

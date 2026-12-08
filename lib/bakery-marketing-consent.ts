@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { appOrigin, mailConfig, messageHtml, resend, ResendError, subscribeSegment } from "./bakery-mail";
@@ -6,7 +7,7 @@ import { IntegrationError } from "./integration";
 
 type ConsentJob = { id: string; lease: string; email: string; nonce: string; kind: "verify" | "enroll"; tokenHash: string | null };
 
-export const durableConsent = () => process.env.BAKERY_ENABLE_DURABLE_CONSENT === "1";
+export const durableConsent = () => bakeryFeatureEnabled("DURABLE_CONSENT");
 export const consentTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 
 function consentToken(nonce: string) {
@@ -46,9 +47,9 @@ async function enroll(job: ConsentJob, segment: string) {
 }
 
 export async function runMarketingConsent(deadline: number) {
-  if (!durableConsent() || process.env.BAKERY_ENABLE_SUBSCRIPTIONS !== "1") return;
-  const preview = process.env.VERCEL_ENV === "preview";
-  const permissiveHost = process.env.VERCEL_ENV === "production" || preview;
+  if (!durableConsent() || !bakeryFeatureEnabled("SUBSCRIPTIONS")) return;
+  const preview = bakeryDeploymentEnv() === "preview";
+  const permissiveHost = bakeryDeploymentEnv() === "production" || preview;
   const recipient = z.email().safeParse(process.env.BAKERY_STAGING_CUSTOMER_EMAIL);
   if (!permissiveHost || preview && !recipient.success) throw new IntegrationError("Confirm the email environment before sending.", 503);
   const { from, replyTo } = mailConfig();

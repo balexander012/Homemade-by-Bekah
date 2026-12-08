@@ -1,5 +1,8 @@
 node_modules/
 .next/
+.open-next/
+.wrangler/
+.supabase-edge/
 .env*
 !.env.example
 playwright-report/

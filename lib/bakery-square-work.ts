@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "./deployment-config";
 import { z } from "zod";
 import { bakeryRpc } from "./bakery-server";
 import { IntegrationError } from "./integration";
@@ -8,7 +9,7 @@ type Reason = "unlinked" | "provider_unavailable" | "invalid_provider_record" | 
 type Result = "applied" | "ignored" | "stale" | "replayed" | "unlinked" | "order_conflict";
 type Job = { kind: SquareWorkKind; reference: string; lease: string };
 
-export const squareWorkEnabled = () => process.env.BAKERY_ENABLE_SQUARE_WORK_QUEUE === "1";
+export const squareWorkEnabled = () => bakeryFeatureEnabled("SQUARE_WORK_QUEUE");
 
 export function queueSquareWork(
   environment: SquareEnvironment, kind: SquareWorkKind, reference: string, event: string | null = null, recheck = false,
@@ -22,7 +23,7 @@ export async function runSquareWork(
   environment: SquareEnvironment, deadline: number, reconcile: (job: Job) => Promise<Result>,
 ) {
   let applied = 0;
-  const perJobBudget = process.env.BAKERY_ENABLE_SQUARE_FINANCE === "1" ? 26_000 : 17_000;
+  const perJobBudget = bakeryFeatureEnabled("SQUARE_FINANCE") ? 26_000 : 17_000;
   for (let count = 0; count < 24 && Date.now() + perJobBudget < deadline; count++) {
     const job = await bakeryRpc<Job | null>("bakery_claim_square_work", { p_environment: environment });
     if (!job) break;

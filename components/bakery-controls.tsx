@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { easternInput, easternInstant, pickupLabel, type CheckoutCatalogItem, type DashboardAction, type OrderingWindow, type PublicAvailability, type ScheduledWindowEmail, type Variant } from "@/lib/bakery-orders";
+import { easternInput, easternInstant, pickupLabel, type CatalogProductionProfile, type CheckoutCatalogItem, type DashboardAction, type OrderingWindow, type PublicAvailability, type ScheduledWindowEmail, type Variant } from "@/lib/bakery-orders";
 import type { Library } from "@/lib/domain";
+import { CatalogProductionForm } from "./bakery-catalog-production";
 import { Button, Field } from "./ui";
 
 type Save = (action: DashboardAction) => Promise<boolean>;
@@ -109,8 +110,8 @@ function SlotForm({ window, save, busy }: { window: OrderingWindow; save: Save; 
   </form>;
 }
 
-export function BakeryControls({ windows, availability, library, busy, save, catalog, canScheduleSms, scheduledEmail }: {
-  catalog?: CheckoutCatalogItem[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null;
+export function BakeryControls({ windows, availability, library, busy, save, catalog, catalogProduction, canScheduleSms, scheduledEmail }: {
+  catalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null;
   windows: OrderingWindow[]; availability: PublicAvailability; library: Library; busy: boolean; save: Save;
 }) {
   const [chosen, setChosen] = useState("");
@@ -188,7 +189,17 @@ export function BakeryControls({ windows, availability, library, busy, save, cat
       </details>
     </>}
     {catalog && <details><summary>Checkout products</summary>
-      {catalog.map((item) => <details key={item.id + item.revision}><summary>{item.label}</summary><CatalogVariantForm item={item} busy={busy} save={save} /></details>)}
+      {catalog.map((item) => {
+        const profile = catalogProduction?.find((value) => value.catalog_id === item.id);
+        return <details key={item.id + item.revision}>
+          <summary>{item.label}</summary>
+          <CatalogVariantForm item={item} busy={busy} save={save} />
+          {catalogProduction && <details>
+            <summary>Production recipes and packaging</summary>
+            <CatalogProductionForm key={profile?.revision ?? -1} item={item} profile={profile} library={library} busy={busy} save={save} />
+          </details>}
+        </details>;
+      })}
       <details><summary>Add a checkout product</summary><CatalogVariantForm busy={busy} save={save} /></details>
     </details>}
     <details open={!selected}><summary>New ordering window</summary><WindowForm save={save} busy={busy} /></details>

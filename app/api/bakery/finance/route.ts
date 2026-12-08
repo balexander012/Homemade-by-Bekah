@@ -1,9 +1,10 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
 import { bakeryFailure, bakeryRpc, boundedBody, canViewBakeryFinance, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { costAction, financePeriod, manualMoney, type FinanceSummary, type InventoryCosts, type MaterialCosts } from "@/lib/bakery-finance";
 import { IntegrationError } from "@/lib/integration";
 
 async function authorize(request: Request) {
-  if (process.env.BAKERY_ENABLE_FINANCE_REPORT !== "1") throw new IntegrationError("Financial reports are unavailable.", 503);
+  if (!bakeryFeatureEnabled("FINANCE_REPORT")) throw new IntegrationError("Financial reports are unavailable.", 503);
   const actor = await requireBakeryMember(request);
   if (!canViewBakeryFinance(actor)) throw new IntegrationError("Owner access is required to open financial records.", 403);
   return actor;
@@ -14,11 +15,11 @@ export async function GET(request: Request) {
     await authorize(request);
     const input = financePeriod.parse(Object.fromEntries(new URL(request.url).searchParams));
     const period = { p_from: input.from, p_until: input.through };
-    const costing = process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1";
+    const costing = bakeryFeatureEnabled("INVENTORY_COSTING");
     const [data, costs, payouts, materials] = await Promise.all([
       bakeryRpc<FinanceSummary>("bakery_finance_summary", period),
       costing ? bakeryRpc<InventoryCosts>("bakery_finance_cost_summary", period) : null,
-      process.env.BAKERY_ENABLE_PAYOUTS === "1"
+      bakeryFeatureEnabled("PAYOUTS")
         ? bakeryRpc<FinanceSummary["payouts"]>("bakery_finance_payouts", period) : null,
       costing ? bakeryRpc<MaterialCosts>("bakery_finance_materials", period) : null,
     ]);
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
     const raw = JSON.parse(await boundedBody(request, 4096));
     const cost = costAction.safeParse(raw);
     if (cost.success) {
-      if (process.env.BAKERY_ENABLE_INVENTORY_COSTING !== "1") throw new IntegrationError("Inventory costing is unavailable.", 503);
+      if (!bakeryFeatureEnabled("INVENTORY_COSTING")) throw new IntegrationError("Inventory costing is unavailable.", 503);
       if (cost.data.action === "approve_costing") await bakeryRpc("bakery_approve_cost_policy", { p_actor: actor });
       else {
         const { id, item, revision, cents, note } = cost.data;

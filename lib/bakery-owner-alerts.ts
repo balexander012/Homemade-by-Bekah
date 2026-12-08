@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv, bakeryFeatureEnabled } from "./deployment-config";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { appOrigin, mailConfig, messageHtml, resend } from "./bakery-mail";
@@ -14,7 +15,7 @@ const descriptions: Record<OwnerAlertEvent, string> = {
 };
 type AlertJob = { id: string; order: string; actor: string; kind: OwnerAlertEvent; lease: string; devices: unknown[] };
 
-export const multiOwnerAlerts = () => process.env.BAKERY_ENABLE_MULTI_OWNER_ALERTS === "1";
+export const multiOwnerAlerts = () => bakeryFeatureEnabled("MULTI_OWNER_ALERTS");
 export function alertOwners() {
   if (!multiOwnerAlerts()) {
     const prior = z.uuid().safeParse(process.env.BAKERY_ORDER_ALERT_USER_ID);
@@ -36,7 +37,7 @@ async function sendToDevice(job: AlertJob, input: unknown) {
 }
 
 export async function runOwnerAlerts(deadline: number) {
-  if (!multiOwnerAlerts() || process.env.VERCEL_ENV !== "production") return;
+  if (!multiOwnerAlerts() || bakeryDeploymentEnv() !== "production") return;
   const allowed = alertOwners();
   const since = z.iso.datetime({ offset: true }).safeParse(process.env.BAKERY_OWNER_ALERTS_NOT_BEFORE);
   if (!allowed.length || !since.success) throw new IntegrationError("Owner alerts are not configured.", 503);

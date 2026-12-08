@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "./deployment-config";
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
@@ -20,27 +21,29 @@ export async function requireBakeryMember(request: Request) {
 }
 
 export function canManageCustomers(actor: string) {
-  return process.env.BAKERY_ENABLE_CUSTOMERS === "1" &&
+  return bakeryFeatureEnabled("CUSTOMERS") &&
     (process.env.BAKERY_CUSTOMER_MANAGER_IDS ?? "").split(",").some((value) => value.trim() === actor);
 }
 
 export function packingEnabled() {
-  return process.env.BAKERY_ENABLE_ORDER_PACKING === "1" && process.env.BAKERY_ENABLE_INVENTORY === "1";
+  return bakeryFeatureEnabled("ORDER_PACKING") && bakeryFeatureEnabled("INVENTORY");
 }
 
 export function canViewBakeryFinance(actor: string) {
-  return process.env.BAKERY_ENABLE_FINANCE_REPORT === "1" &&
+  return bakeryFeatureEnabled("FINANCE_REPORT") &&
     (process.env.BAKERY_FINANCE_OWNER_IDS ?? "").split(",").some((id) => id.trim() === actor);
 }
 
 export function canViewMaterialCosts(actor: string) {
-  return process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1" && canViewBakeryFinance(actor);
+  return bakeryFeatureEnabled("INVENTORY_COSTING") && canViewBakeryFinance(actor);
 }
 
 function serverClient() {
-  const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
-  if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);
-  return createClient(supabaseUrl, secret, {
+  const edge = Boolean(process.env.DENO_DEPLOYMENT_ID);
+  const url = edge ? process.env.SUPABASE_URL : supabaseUrl;
+  const secret = edge ? edgeDatabaseSecret() : process.env.BAKERY_SUPABASE_SERVER_KEY;
+  if (!url || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);
+  return createClient(url, secret, {
     auth: { persistSession: false, autoRefreshToken: false },
     ...(secret.startsWith("sb_secret_") ? { global: { fetch: (input, init) => {
       const headers = new Headers(init?.headers);
@@ -48,6 +51,15 @@ function serverClient() {
       return fetch(input, { ...init, headers });
     } } } : {}),
   });
+}
+
+function edgeDatabaseSecret() {
+  const namedKeys = process.env.SUPABASE_SECRET_KEYS;
+  if (namedKeys) {
+    const secret = z.string().startsWith("sb_secret_").safeParse(JSON.parse(namedKeys)?.default);
+    if (secret.success) return secret.data;
+  }
+  return process.env.SUPABASE_SERVICE_ROLE_KEY;
 }
 
 export async function bakeryRpc<T>(name: string, args: Record<string, unknown> = {}) {
@@ -116,7 +128,7 @@ export async function boundedBody(request: Request, limit = 65536) {
 }
 
 export async function liveAvailability() {
-  if (process.env.BAKERY_ENABLE_ORDER_WINDOWS !== "1") return closedAvailability;
+  if (!bakeryFeatureEnabled("ORDER_WINDOWS")) return closedAvailability;
   return bakeryRpc<PublicAvailability>("bakery_availability");
 }
 
