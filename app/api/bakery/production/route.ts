@@ -1,6 +1,7 @@
 import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { productionAction, productionSupplies, type ProductionRequirement } from "@/lib/bakery-production";
-import { recipeSchema, canBake } from "@/lib/domain";
+import { recipeSchema } from "@/lib/domain";
+import { testedProductionRecipe } from "@/lib/bakery-orders";
 import type { InventorySnapshot } from "@/lib/bakery-inventory";
 import { IntegrationError } from "@/lib/integration";
 
@@ -30,9 +31,8 @@ export async function POST(request: Request) {
         bakeryRpc<InventorySnapshot>("bakery_inventory_snapshot"),
       ]);
       const recipe = recipeSchema.safeParse(raw);
-      if (!recipe.success || !canBake(recipe.data) || !["Ready for Testing", "Tested"].includes(recipe.data.status) ||
-          (recipe.data.yieldHigh !== undefined && recipe.data.yieldHigh !== recipe.data.yieldLow))
-        throw new IntegrationError("Choose an approved recipe with an exact yield.", 409);
+      if (!recipe.success || !testedProductionRecipe(recipe.data))
+        throw new IntegrationError("Choose an approved, tested recipe with an exact yield.", 409);
       await bakeryRpc("bakery_plan_batch", {
         p_actor: actor, p_id: id, p_data: { ...data, ...productionSupplies(recipe.data, data.target, inventory) },
       });

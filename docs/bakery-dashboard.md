@@ -71,6 +71,12 @@ Apply migrations 021–024 in order in the isolated staging database before enab
 
 The private `bound_status` call recovers a verified receipt after a lost HTTP response. The App reconciliation worker needs to verify payment or cancellation if a response is lost. A verified payment refund and a verified pickup cancellation are separate events. Square Sandbox orders appear in the staging test-order section of Today when `BAKERY_SHOW_SANDBOX_PICKUPS=1`. Use the sign-in-gated checkout and verify a card decline, lost response, reschedule, cancellation, refund, and rebooking before using this authority for live orders.
 
+## Match recipes to a paid cookie box
+
+Apply migration 025 in Staging. The Square import records the verified cookie counts per flavor. It can restore missing counts on an existing pickup when the original Square line IDs, labels and quantities still match. Today displays a recipe choice for each ordered flavor and one carton per box. For a new mapping, the kitchen chooses a tested, preferred recipe with an exact yield. Batches use the recipe saved on the order, even after the kitchen prefers a newer version.
+
+When Square cannot verify the flavor counts, the order stays visible and the box waits for review without adding guessed ingredients. Correcting an incomplete old mapping records the earlier mapping in the private audit. Verify both recipes and a packaging definition before mapping a live box.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

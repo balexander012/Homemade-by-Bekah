@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closedAvailability, pickupLabel, productionPlan, remaining, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
+import { closedAvailability, completeCookieMapping, pickupLabel, productionPlan, remaining, testedProductionRecipe, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PickupLine, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
 import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
@@ -139,7 +139,7 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             {order.status === "refunded" && <small>Refunded · fulfillment confirmed</small>}
             <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
               <li key={item.id}>{remaining(order, item)} × {item.label}
-                {!demo && !item.mapping && <PickupRecipeForm library={library} orderId={order.id} lineId={item.id} save={save} busy={busy} canReuse={Boolean(result.canReuseMappings && !order.manual_confirmed_at)} />}
+                {!demo && (!item.mapping || !completeCookieMapping(item)) && <PickupRecipeForm library={library} orderId={order.id} item={item} save={save} busy={busy} canReuse={Boolean(result.canReuseMappings && !order.manual_confirmed_at)} />}
               </li>)}</ul>
             {order.status === "held"
               ? <p>Payment due. {openOrders && <Button tone="secondary" onClick={openOrders}>Open Orders to record payment</Button>}</p>
@@ -220,40 +220,50 @@ function RefundReview({ order, save, busy }: { order: Order; save: (action: Dash
   </form>;
 }
 
-function PickupRecipeForm({ library, orderId, lineId, save, busy, canReuse }: {
-  library: Library; orderId: string; lineId: string; save: (action: DashboardAction) => Promise<boolean>; busy: boolean; canReuse?: boolean;
+function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
+  library: Library; orderId: string; item: PickupLine; save: (action: DashboardAction) => Promise<boolean>; busy: boolean; canReuse?: boolean;
 }) {
   const [rows, setRows] = useState(1);
-  const recipes = library.versions.filter((version) => library.approvals[version.recipe_id] === version.id);
-  return <details><summary>Assign recipes for this item</summary>
+  const allocation = item.cookieAllocation ? Object.entries(item.cookieAllocation) : null;
+  const recipes = library.versions.filter((version) => library.approvals[version.recipe_id] === version.id && testedProductionRecipe(version.document));
+  const flavorName = (flavor: string) => flavor.replaceAll("-", " ");
+  return <details><summary>{item.mapping ? "Review recipe mapping" : "Assign recipes for this item"}</summary>
+    {allocation?.length === 0 ? <p>Sync Square orders to verify the cookie counts before mapping this box.</p> :
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
-      const parts = Array.from({ length: rows }, (_, index) => ({
+      const parts = allocation ? allocation.map(([flavor, units], index) => ({
+        flavor, units, versionId: String(values.get("recipe-" + index)),
+      })) : Array.from({ length: rows }, (_, index) => ({
         versionId: String(values.get("recipe-" + index)), units: Number(values.get("units-" + index)),
       }));
       const packaging = String(values.get("package") ?? "").trim();
-      void save({ action: "map_pickup_line", orderId, lineId, reusable: values.get("reusable") === "on", mapping: {
-        parts, packaging: packaging ? [{ name: packaging, quantity: Number(values.get("packages")), unit: "each" }] : [],
+      void save({ action: "map_pickup_line", orderId, lineId: item.id, reusable: values.get("reusable") === "on", mapping: {
+        parts, packaging: packaging ? [{ name: packaging, quantity: allocation ? 1 : Number(values.get("packages")), unit: "each" }] : [],
       } });
     }}>
-      <p>Enter the amount for one item sold. For a mixed box, add a recipe for each flavor.</p>
-      {!recipes.length && <p>Approve a recipe in Recipes before assigning it here.</p>}
-      {Array.from({ length: rows }, (_, index) => <div className="cols" key={index}>
-        <Field label={"Recipe " + (index + 1)}><select name={"recipe-" + index} defaultValue="" required>
-          <option value="" disabled>Select an approved recipe</option>
-          {recipes.map((version) => <option key={version.id} value={version.id}>{version.document.name}</option>)}
+      <p>{allocation ? "Choose a production recipe for each ordered flavor." : "Enter the amount for one item sold."}</p>
+      {!recipes.length && <p>Use Recipes to approve a tested version with an exact yield.</p>}
+      {Array.from({ length: allocation?.length ?? rows }, (_, index) => {
+        const selection = allocation?.[index];
+        return <div className="cols" key={selection?.[0] ?? index}>
+        <Field label={selection ? `Recipe for ${selection[1]} × ${flavorName(selection[0])}` : "Recipe " + (index + 1)}><select name={"recipe-" + index}
+          defaultValue={item.mapping?.parts.find((part) => part.flavor === selection?.[0] && recipes.some((recipe) => recipe.id === part.versionId))?.versionId ?? ""} required>
+          <option value="" disabled>Select a tested recipe</option>
+          {recipes.map((version) => <option key={version.id} value={version.id}>{version.document.name} · {version.document.yieldLow} {version.document.yieldUnit}</option>)}
         </select></Field>
-        <Field label={"Bake units per item for recipe " + (index + 1)}><input name={"units-" + index} type="number" min="1" max="10000" required /></Field>
-      </div>)}
-      <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add flavor recipe</Button>
-        {rows > 1 && <Button tone="secondary" onClick={() => setRows(rows - 1)}>Remove last recipe</Button>}</div>
+        {!selection && <Field label={"Bake units per item for recipe " + (index + 1)}><input name={"units-" + index} type="number" min="1" max="10000" required /></Field>}
+      </div>;
+      })}
+      {!allocation && <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add recipe</Button>
+        {rows > 1 && <Button tone="secondary" onClick={() => setRows(rows - 1)}>Remove last recipe</Button>}</div>}
       <div className="cols">
-        <Field label="Packaging name"><input name="package" maxLength={100} /></Field>
-        <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>
+        <Field label={allocation ? "Box used for one item" : "Packaging name"}><input name="package" maxLength={100}
+          defaultValue={item.mapping?.packaging[0]?.name} required={Boolean(allocation)} /></Field>
+        {!allocation && <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>}
       </div>
       {canReuse && <label className="line"><input name="reusable" type="checkbox" />Use for future orders with this exact product and flavor selection</label>}
       <div><Button type="submit" disabled={busy || !recipes.length}>Save recipe mapping</Button></div>
-    </form>
+    </form>}
   </details>;
 }

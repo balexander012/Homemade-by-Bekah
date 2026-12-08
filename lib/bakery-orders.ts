@@ -1,14 +1,14 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { DatedDemand } from "./bakery-inventory";
-import { addDays, canBake, easternDate, scale, zone, type Library } from "./domain";
+import { addDays, canBake, easternDate, scale, zone, type Library, type Recipe } from "./domain";
 
 const label = z.string().trim().min(1).max(100);
 export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
 export const pickupLineId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const timestamp = z.iso.datetime({ offset: true });
 const count = z.number().int().min(0).max(10000);
-const versionPart = z.object({ versionId: z.uuid(), units: count.min(1) });
+const versionPart = z.object({ versionId: z.uuid(), units: count.min(1), flavor: label.optional() });
 const supply = z.object({ name: label, quantity: count.min(1), unit: label });
 export const mapping = z.object({ parts: z.array(versionPart).max(20), packaging: z.array(supply).max(10) });
 const windowIdentity = { windowId: z.uuid(), revision: count };
@@ -38,6 +38,11 @@ export const dashboardAction = z.discriminatedUnion("action", [
 ]);
 export type DashboardAction = z.infer<typeof dashboardAction>;
 export const orderLine = z.object({ id: variantId, label, quantity: count.min(1), mapping: mapping.nullable() });
+export type CookieAllocation = Record<string, number>;
+type SavedMapping = z.infer<typeof mapping> & { productionApproved?: boolean };
+export type PickupLine = Omit<z.infer<typeof orderLine>, "mapping"> & {
+  mapping: SavedMapping | null; variantId?: string; cookieAllocation?: CookieAllocation | null;
+};
 const buyer = { buyer: z.string().trim().min(1).max(120), email: z.email().max(254), pickup: timestamp };
 const nonemptyItems = z.record(variantId, count.min(1).max(1000))
   .refine((items) => { const size = Object.keys(items).length; return size > 0 && size <= 50; });
@@ -58,7 +63,7 @@ export const checkoutAction = z.discriminatedUnion("action", [
 export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
   status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
-  refund_reviewed: number; items: (z.infer<typeof orderLine> & { variantId?: string })[]; cancelled_lines: Record<string, number>;
+  refund_reviewed: number; items: PickupLine[]; cancelled_lines: Record<string, number>;
 };
 export type Variant = {
   id: string; label: string; price: number; capacity: number; sold_out: boolean; mapping: z.infer<typeof mapping> | null;
@@ -114,6 +119,20 @@ function stockKey(name: string, unit: string) {
   return JSON.stringify([name.trim().toLowerCase(), unit.trim().toLowerCase()]);
 }
 
+export function completeCookieMapping(line: PickupLine) {
+  if (!line.cookieAllocation) return true;
+  const parts = line.mapping?.parts ?? [];
+  const expected = Object.entries(line.cookieAllocation);
+  const carton = line.mapping?.packaging[0];
+  return expected.length > 0 && parts.length === expected.length && carton?.quantity === 1 && carton.unit === "each" &&
+    expected.every(([flavor, units]) => parts.some((part) => part.flavor === flavor && part.units === units));
+}
+
+export function testedProductionRecipe(recipe: Recipe) {
+  return recipe.status === "Tested" && canBake(recipe) &&
+    (recipe.yieldHigh === undefined || recipe.yieldHigh === recipe.yieldLow);
+}
+
 export function productionPlan(data: Dashboard, library: Library) {
   const open = data.orders.filter((order) => !order.picked_up_at && !order.cancelled_at && !order.test);
   const orders = open.filter((order) => (order.status === "paid" || (order.status === "held" && order.manual_confirmed_at) ||
@@ -141,10 +160,22 @@ export function productionPlan(data: Dashboard, library: Library) {
       // flavor combination to group the same item across multiple orders.
       const key = JSON.stringify([day, line.label]);
       groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
+      if (!completeCookieMapping(line)) {
+        missing.add(line.cookieAllocation && Object.keys(line.cookieAllocation).length
+          ? `${line.label} needs a recipe for each ordered flavor and one box per item sold.`
+          : `${line.label} needs verified cookie counts from Square before baking.`);
+        continue;
+      }
       if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
       if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);
       for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label);
       for (const part of line.mapping?.parts ?? []) {
+        const version = versions.get(part.versionId);
+        if (!version || !testedProductionRecipe(version.document) ||
+          (!line.mapping?.productionApproved && library.approvals[version.recipe_id] !== version.id)) {
+          missing.add(`${version?.document.name ?? "A mapped recipe"} needs an approved, tested recipe with an exact yield.`);
+          continue;
+        }
         const prepKey = JSON.stringify([day, part.versionId]);
         prep.set(prepKey, { day, versionId: part.versionId, target: (prep.get(prepKey)?.target ?? 0) + part.units * quantity });
       }
@@ -152,13 +183,7 @@ export function productionPlan(data: Dashboard, library: Library) {
   }
   const bakes: { day: string; versionId: string; target: number; name: string; unit: string }[] = [];
   for (const row of prep.values()) {
-    const version = versions.get(row.versionId);
-    const recipe = version?.document;
-    if (!version || !recipe || !canBake(recipe) || (recipe.yieldHigh !== undefined && recipe.yieldHigh !== recipe.yieldLow)
-      || library.approvals[version.recipe_id] !== version.id || !["Tested", "Ready for Testing"].includes(recipe.status)) {
-      missing.add(`${recipe?.name ?? "A mapped recipe"} needs a current approved recipe with an exact yield.`);
-      continue;
-    }
+    const recipe = versions.get(row.versionId)!.document;
     if (row.target > 100000) {
       missing.add(`${recipe.name} exceeds the maximum batch target. Split production into smaller runs.`);
       continue;

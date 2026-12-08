@@ -13,6 +13,7 @@ const pickup = "2090-12-09T15:00:00.000Z";
 const pickup2 = "2090-12-09T16:00:00.000Z";
 const orderId = randomUUID();
 const request: { buyer: string; email: string; pickup: string; items: Record<string, number> } = { buyer: "Fictional Buyer", email: "buyer@example.test", pickup, items: { cookie: 1 } };
+const testedRecipe = { status: "Tested", yieldLow: 12 };
 
 async function invoke<T>(name: string, ...args: unknown[]) {
   const placeholders = args.map((_, index) => "$" + (index + 1)).join(",");
@@ -62,6 +63,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070022_customer_directory.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070023_shared_pickup_capacity.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070024_square_checkout_binding.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070025_verified_cookie_recipe_mapping.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -201,7 +203,7 @@ it("lets authenticated kitchen members map a paid Square line to approved recipe
     amount: 1000, test: false, items: [{ id: "line-map", label: "Mixed cookie box", quantity: 1, mapping: null }] };
   const payment = { id: "recipe-map-payment", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-09T12:00:00Z" };
   await invoke("import_square_pickup", workspace, id, order, payment, null);
-  await db.query("insert into public.recipe_versions values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, workspace, testedRecipe]);
   const mapping = { parts: [{ versionId: version, units: 6 }], packaging: [{ name: "Box", quantity: 1, unit: "each" }] };
   await expect(invoke("map_pickup_line", workspace, actor, id, "line-map", mapping)).rejects.toMatchObject({ code: "23514" });
   await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
@@ -239,6 +241,57 @@ it("deduplicates accepted events and keeps a newer Square update through stale l
   expect(pending?.lease).not.toBe(last?.lease);
   await expect(finish(pending!.lease, "done", null)).resolves.toBe(true);
   await expect(claim()).resolves.toBeNull();
+});
+
+it("recovers verified cookie quantities on existing pickups and rejects incomplete or untested recipe mappings", async () => {
+  const checkout = randomUUID();
+  const chocolate = randomUUID();
+  const candies = randomUUID();
+  const label = "Traditional Cookie Box (6) · 3 × Chocolate Chip, 3 × M&M";
+  const line = { id: "scope-box", label, quantity: 2, mapping: null };
+  const order = { squareOrderId: "verified-mixed-quantities", buyer: "Fictional Buyer", pickup, amount: 2000, test: false, items: [line] };
+  const payment = { id: "verified-mixed-payment", status: "paid", amount: 2000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" };
+  const variants = { "chocolate chip": 3, "m&m": 3 };
+  const submit = (mapping: object) => invoke("map_pickup_line", workspace, actor, checkout, line.id, mapping);
+  const snapshot = async () => (await invoke<{ orders: { id: string; items: unknown[] }[] }>("snapshot", workspace)).orders.find(({ id }) => id === checkout)?.items;
+  await invoke("import_square_pickup", workspace, checkout, order, payment, "first-cookie-pickup");
+  await expect(snapshot()).resolves.toMatchObject([{ cookieAllocation: {}, mapping: null }]);
+  await invoke("import_square_pickup", workspace, checkout, { ...order, items: [
+    { ...line, quantity: 3, cookieAllocation: variants },
+  ] }, payment, null);
+  await expect(snapshot()).resolves.toMatchObject([{ cookieAllocation: {}, quantity: 2 }]);
+  await invoke("import_square_pickup", workspace, checkout, { ...order, items: [
+    { ...line, cookieAllocation: variants },
+  ] }, payment, "first-cookie-pickup");
+  await expect(snapshot()).resolves.toMatchObject([{ cookieAllocation: variants, quantity: 2 }]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$3,$4),($2,$3,$5)",
+    [chocolate, candies, workspace, testedRecipe, { ...testedRecipe, status: "Ready for Testing" }]);
+  await db.query("insert into public.recipe_approvals values ($1,$2),($1,$3)", [workspace, chocolate, candies]);
+  const box = [{ name: "Six-cookie carton", quantity: 1, unit: "each" }];
+  const parts = [{ flavor: "chocolate chip", versionId: chocolate, units: 3 }, { flavor: "m&m", versionId: candies, units: 3 }];
+  await expect(submit({ parts: [parts[0]], packaging: box })).rejects.toThrow("Match every ordered cookie flavor");
+  await expect(submit({ parts: [{ ...parts[0], units: 4 }, { ...parts[1], units: 2 }], packaging: box }))
+    .rejects.toThrow("Match every ordered cookie flavor");
+  await expect(submit({ parts, packaging: [{ ...box[0], quantity: 2 }] })).rejects.toThrow("Match every ordered cookie flavor");
+  await expect(submit({ parts, packaging: box })).rejects.toThrow("approved tested recipe");
+  await db.query("update public.recipe_versions set document=$1 where id=$2", [{ ...testedRecipe, yieldHigh: 14 }, candies]);
+  await expect(submit({ parts, packaging: box })).rejects.toThrow("exact yield");
+  await db.query("update public.recipe_versions set document=$1 where id=$2", [testedRecipe, candies]);
+  const former = { parts: [{ versionId: chocolate, units: 6 }], packaging: box };
+  await db.query("update bakery.orders set items=jsonb_set(items,'{0,mapping}',$1) where id=$2", [former, checkout]);
+  const demand = async () => (await db.query("select version_id,units_required from bakery.production_requirements where order_id=$1", [checkout])).rows;
+  await expect(demand()).resolves.toEqual([]);
+  await submit({ parts, packaging: box });
+  await expect(submit({ parts, packaging: box })).rejects.toMatchObject({ code: "40001" });
+  await expect(demand()).resolves.toEqual(expect.arrayContaining([{ version_id: chocolate, units_required: 6 }, { version_id: candies, units_required: 6 }]));
+  await expect(snapshot()).resolves.toMatchObject([{ mapping: { productionApproved: true } }]);
+  await db.query("delete from public.recipe_approvals where workspace_id=$1 and version_id=$2", [workspace, candies]);
+  await db.query("update bakery.orders set pickup_at=$1 where id=$2", [pickup2, checkout]);
+  await expect(demand()).resolves.toContainEqual({ version_id: candies, units_required: 6 });
+  const pinned = (await db.query<{ id: string }>("select id from bakery.production_requirements where order_id=$1 and version_id=$2", [checkout, candies])).rows[0];
+  await expect(invoke("production_recipe", workspace, pinned.id)).resolves.toEqual(testedRecipe);
+  expect((await db.query("select previous_recipe_mapping from bakery.audit where reference=$1", [checkout + "/" + line.id])).rows)
+    .toEqual([{ previous_recipe_mapping: former }]);
 });
 
 it("applies reschedules and exact cancellations in version order while preserving paid totals and line history", async () => {
@@ -310,7 +363,7 @@ it("separates order history from test data and keeps private contact out of sear
 
 it("automatically reuses recipe mappings only for the identical verified selection", async () => {
   const version = randomUUID();
-  await db.query("insert into public.recipe_versions values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, workspace, testedRecipe]);
   await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
   const mapping = { parts: [{ versionId: version, units: 6 }], packaging: [] };
   async function importOrder(id: string, signature: string, revision = 1) {
@@ -373,7 +426,7 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
   const orderId = randomUUID();
   const item = randomUUID();
   const batch = randomUUID();
-  await db.query("insert into public.recipe_versions(id,workspace_id) values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, workspace, testedRecipe]);
   await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
   await invoke("add_inventory_item", workspace, actor, item, { kind: "ingredient", name: "Batch flour", unit: "g" });
   await invoke("move_inventory", workspace, actor, item, randomUUID(), 0, { kind: "count", quantity: 4000 });
@@ -670,7 +723,7 @@ it("keeps manual order confirmation distinct from payment and feeds exact recipe
   };
   const change = (revision: number, action: string, values: object = {}) =>
     invoke("change_manual_order", workspace, actor, id, revision, action, values);
-  await db.query("insert into public.recipe_versions(id,workspace_id) values ($1,$2)", [version, workspace]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, workspace, testedRecipe]);
   await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
   await expect(invoke("create_manual_order", workspace, outsider, id, data)).rejects.toMatchObject({ code: "42501" });
   await expect(invoke("create_manual_order", workspace, actor, id, data)).resolves.toBe(id);

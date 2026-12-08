@@ -1,7 +1,8 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { InventorySnapshot } from "./bakery-inventory";
-import { addDays, canBake, easternDate, scale, type Recipe, type Version } from "./domain";
+import { addDays, easternDate, scale, type Recipe, type Version } from "./domain";
+import { testedProductionRecipe } from "./bakery-orders";
 
 const revision = z.number().int().min(0);
 const id = z.uuid();
@@ -40,8 +41,7 @@ export function productionSchedule(requirements: ProductionRequirement[], versio
     const pickupDay = easternDate(new Date(requirement.pickup_at));
     const version = byVersion.get(requirement.version_id);
     const recipe = version?.document;
-    const valid = Boolean(recipe && canBake(recipe) && ["Ready for Testing", "Tested"].includes(recipe.status) &&
-      (recipe.yieldHigh === undefined || recipe.yieldHigh === recipe.yieldLow));
+    const valid = Boolean(recipe && testedProductionRecipe(recipe));
     const prep = recipe?.prep.map((task) => ({ title: task.title, day: addDays(pickupDay, -task.daysBefore) })) ?? [];
     return { requirement, pickupDay, prep, recipe, canPlan: valid, remaining: remainingProduction(requirement) };
   });

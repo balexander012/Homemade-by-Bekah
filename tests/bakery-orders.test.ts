@@ -52,7 +52,30 @@ it("flags missing mixed allocation and unapproved recipe baselines", () => {
   ] }] }, { ...library, approvals: {} });
   expect(result.bakes).toHaveLength(0);
   expect(result.missing).toContain("Mixed jar needs a recipe, yield unit, and flavor allocation.");
-  expect(result.missing).toContain("Chocolate cookie needs a current approved recipe with an exact yield.");
+  expect(result.missing).toContain("Chocolate cookie needs an approved, tested recipe with an exact yield.");
+});
+
+it("forecasts exactly three cookies of each verified flavor and one carton per priced box", () => {
+  const second = { ...version, id: "m-and-m", recipe_id: "m-and-m-recipe", document: {
+    ...recipe, name: "Regular M&M cookies",
+    ingredients: [{ ...recipe.ingredients[0], name: "Flour" }, { ...recipe.ingredients[0], name: "Regular M&M’s" }],
+  } };
+  const box = { ...paid.items[0], cookieAllocation: { "chocolate chip": 3, "m&m": 3 }, mapping: {
+    parts: [{ flavor: "chocolate chip", versionId: version.id, units: 3 }, { flavor: "m&m", versionId: second.id, units: 3 }],
+    packaging: [{ name: "Six-cookie carton", quantity: 1, unit: "each" }],
+  } };
+  const recipes = { ...library, versions: [version, second], approvals: { ...library.approvals, [second.recipe_id]: second.id } };
+  const plan = (line: Order["items"][number], local = recipes) => productionPlan({ windows: [], stock: [], orders: [{ ...paid, items: [line] }] }, local);
+  const result = plan(box);
+  expect(result.bakes.map(({ target }) => target)).toEqual([6, 6]);
+  expect(result.shortages.find(({ name }) => name === "Six-cookie carton")?.amount.toNumber()).toBe(2);
+  expect(result.shortages.find(({ name }) => name === "Flour")?.amount.toNumber()).toBe(120);
+  expect(plan({ ...box, mapping: { ...box.mapping, parts: box.mapping.parts.slice(0, 1) } }).shortages).toEqual([]);
+  expect(plan({ ...box, cookieAllocation: {} }).shortages).toEqual([]);
+  expect(plan({ ...box, mapping: { ...box.mapping, productionApproved: true } }, { ...recipes, approvals: {} })
+    .bakes.map(({ target }) => target)).toEqual([6, 6]);
+  const testingVersion = { ...second, document: { ...second.document, status: "Ready for Testing" as const } };
+  expect(plan(box, { ...recipes, versions: [version, testingVersion] }).bakes).toMatchObject([{ versionId: version.id }]);
 });
 
 it("groups matching Square flavors by pickup day and accepts exact Square line IDs for refunds", () => {
@@ -116,7 +139,8 @@ it("links a legacy checkout by its Square order, tender, application and locatio
       recipient: { display_name: "Sandbox Buyer" } } }], tenders: [{ payment_id: payment.id, amount_money: amount }] };
   const result = linkedPickup(payment, order, "bakery", "sandbox-checkout", true);
   expect(result?.order).toMatchObject({ buyer: "Sandbox Buyer", email: null, pickup: "2026-12-12T18:45:00.000Z", test: true,
-    items: [{ label: "Traditional Cookie Box (6) · 4 × Chocolate Chip, 2 × Chocolate Espresso", quantity: 1, mapping: null }] });
+    items: [{ label: "Traditional Cookie Box (6) · 4 × Chocolate Chip, 2 × Chocolate Espresso", quantity: 1, mapping: null,
+      cookieAllocation: { "chocolate chip": 4, "chocolate espresso": 2 } }] });
   expect(linkedPickup({ ...payment, refunded_money: amount }, order, "bakery", "sandbox-checkout", true)?.id).toBe(result?.id);
   expect(linkedPickup(payment, order, "bakery", "wrong-app", true)).toBeNull();
   expect(linkedPickup(payment, { ...order, tenders: [{ payment_id: "wrong", amount_money: amount }] }, "bakery", "sandbox-checkout", true)).toBeNull();

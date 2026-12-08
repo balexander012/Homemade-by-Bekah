@@ -7,11 +7,18 @@ function normalizedName(text: string) {
   return text.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+const cookieBoxName = /^Traditional Cookie Box \((\d+)\)$/i;
+
+export function squareCookieAllocation(line: Pick<SquareSelection, "name" | "note">) {
+  if (!cookieBoxName.test(line.name)) return undefined;
+  return Object.fromEntries(flavors(line.name, line.note ?? "") ?? []);
+}
+
 function flavors(name: string, note: string): [string, number][] | null {
   if (!note) return [];
   const jar = /^Flavor: ([^,\n\r]{1,100})$/.exec(note);
   if (jar && /mini cookie jar/i.test(name)) return [[normalizedName(jar[1]), 1]];
-  const box = /^Traditional Cookie Box \((\d+)\)$/i.exec(name);
+  const box = cookieBoxName.exec(name);
   if (!box) return null;
   const entries = new Map<string, number>();
   for (const line of note.split(", ")) {

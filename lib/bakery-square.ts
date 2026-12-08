@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { IntegrationError } from "./integration";
-import { squareSelection } from "./bakery-square-selections";
+import { squareCookieAllocation, squareSelection } from "./bakery-square-selections";
 import { bakeryRpc, sameSecret } from "./bakery-server";
 import { queueSquareWork, runSquareWork, squareWorkEnabled, type SquareEnvironment, type SquareWorkKind } from "./bakery-square-work";
 
@@ -157,7 +157,7 @@ export function linkedPickup(
   const id = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
   const items = order.line_items.map((item) => ({
     id: item.uid, label: item.note ? item.name + " · " + item.note : item.name,
-    quantity: Number(item.quantity), mapping: null,
+    quantity: Number(item.quantity), mapping: null, cookieAllocation: squareCookieAllocation(item),
   }));
   const fulfillmentState = order.state === "CANCELED" && fulfillment.state !== "COMPLETED" ? "CANCELED" : fulfillment.state;
   const fulfillmentSnapshot = order.version && order.updated_at && fulfillment.uid && fulfillmentState ? {
