@@ -1,4 +1,4 @@
-import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, canViewMaterialCosts, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { productionAction, productionSupplies, type ProductionRequirement } from "@/lib/bakery-production";
 import { recipeSchema } from "@/lib/domain";
 import { testedProductionRecipe } from "@/lib/bakery-orders";
@@ -11,15 +11,15 @@ const recipeBundle = z.object({ recipe: recipeSchema, versions: z.array(z.object
 function enabled() {
   if (process.env.BAKERY_ENABLE_PRODUCTION_BATCHES !== "1") throw new IntegrationError("Production batches are unavailable.", 503);
 }
-async function respond() {
-  const requirements = await bakeryRpc<ProductionRequirement[]>("bakery_production_snapshot");
+async function respond(actor: string) {
+  const requirements = await bakeryRpc<ProductionRequirement[]>(canViewMaterialCosts(actor)
+    ? "bakery_costed_production_snapshot" : "bakery_production_snapshot");
   return Response.json({ requirements }, { headers: privateHeaders });
 }
 export async function GET(request: Request) {
   try {
     enabled();
-    await requireBakeryMember(request);
-    return await respond();
+    return await respond(await requireBakeryMember(request));
   } catch (error) { return bakeryFailure(error); }
 }
 export async function POST(request: Request) {
@@ -47,6 +47,6 @@ export async function POST(request: Request) {
       const { id, revision, ...data } = input;
       await bakeryRpc("bakery_change_batch", { p_actor: actor, p_id: id, p_revision: revision, p_data: data });
     }
-    return await respond();
+    return await respond(actor);
   } catch (error) { return bakeryFailure(error); }
 }

@@ -6,6 +6,8 @@ import { productionSupplies } from "../lib/bakery-production";
 import type { InventorySnapshot } from "../lib/bakery-inventory";
 import { blankRecipe, type Recipe } from "../lib/domain";
 import type { Dashboard } from "../lib/bakery-orders";
+import type { MaterialCosts, OrderMaterialCost } from "../lib/bakery-finance";
+import type { ProductionRequirement } from "../lib/bakery-production";
 
 const db = new PGlite();
 const workspace = randomUUID();
@@ -72,6 +74,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070028_recipe_component_versions.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070029_order_packaging.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070030_production_dashboard.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070031_actual_material_costs.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -94,6 +97,8 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     await expect(invoke("packing_dashboard", workspace)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("inventory_demand", workspace, true, true, false)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("review_production", workspace, actor, orderId, 0)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("costed_production_snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("finance_order_materials", workspace, orderId)).rejects.toMatchObject({ code: "42501" });
     await expect(invoke("record_order_packing", workspace, actor, orderId, "stale", {})).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select order_id from bakery.order_packing")).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select email from bakery.orders")).rejects.toMatchObject({ code: "42501" });
@@ -475,6 +480,8 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
     { id: demand.id, batches: [{ id: batch, status: "active", target: 8, usage_recorded_at: expect.any(String) }] },
   ]);
   await invoke("change_batch", workspace, actor, batch, 2, { action: "complete", actual: 8, waste: 1 });
+  expect((await invoke<ProductionRequirement[]>("costed_production_snapshot", workspace)).find((row) => row.id === demand.id)?.batches)
+    .toMatchObject([{ material_cost: { ingredientCents: null, perUsableUnitCents: null, usableUnits: 7, unpricedMovements: 1 } }]);
   const completed = (await requirements()).find((row) => row.id === demand.id);
   expect(completed?.batches).toMatchObject([{ id: batch, status: "complete", actual_yield: 8, yield_waste: 1 }]);
   await expect(invoke("inventory_snapshot", workspace)).resolves.toMatchObject({ items: expect.arrayContaining([
@@ -610,6 +617,7 @@ it("packs a mixed-flavor order once with actual supplies and keeps its cost afte
   const candy = randomUUID();
   const cartons = randomUUID();
   const labels = randomUUID();
+  const flour = randomUUID();
   await db.query("insert into public.workspaces values ($1)", [kitchen]);
   await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
   await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$3,$4),($2,$3,$4)",
@@ -631,6 +639,7 @@ it("packs a mixed-flavor order once with actual supplies and keeps its cost afte
   for (const [id, kind, name, unit, quantity] of [
     [cartons, "packaging", "Six-cookie carton", "each", 10],
     [labels, "packaging", "Label", "each", 100],
+    [flour, "ingredient", "Box flour", "g", 2000],
   ]) {
     await invoke("add_inventory_item", kitchen, actor, id, { kind, name, unit });
     await invoke("move_inventory", kitchen, actor, id, randomUUID(), 0, { kind: "count", quantity });
@@ -676,8 +685,32 @@ it("packs a mixed-flavor order once with actual supplies and keeps its cost afte
   ]) });
   await expect(invoke("finance_cost_summary", kitchen, "2020-01-01", "2090-12-31"))
     .resolves.toMatchObject({ packagingUse: 250, unknownMovements: 0 });
+  const materialCost = () => invoke<OrderMaterialCost>("finance_order_materials", kitchen, order);
+  await expect(materialCost()).resolves.toMatchObject({ knownPackagingCents: 250, packagingCents: 250,
+    ingredientsCents: null, materialsCents: null, issues: ["Match finished yield to quantities required"] });
+  const requirements = await invoke<ProductionRequirement[]>("production_snapshot", kitchen);
+  expect(requirements).toHaveLength(2);
+  for (const row of requirements) {
+    const id = randomUUID();
+    await invoke("plan_batch", kitchen, actor, id, {
+      requirement: row.id, revision: row.revision, target: 6, day: "2090-12-08", supplies: [{ item: flour, quantity: "60.000000" }],
+    });
+    await invoke("change_batch", kitchen, actor, id, 0, { action: "start" });
+    await invoke("change_batch", kitchen, actor, id, 1, { action: "record_usage", usage: { [flour]: 59 } });
+    await invoke("change_batch", kitchen, actor, id, 2, { action: "complete", actual: 7, waste: 1 });
+  }
+  await expect(materialCost()).resolves.toMatchObject({ ingredientsCents: 59, packagingCents: 250, materialsCents: 309, issues: [],
+    lines: [{ id: line.id, units: 2, ingredientsCents: 59 }] });
+  const materialPeriod = () => invoke<MaterialCosts>("finance_materials", kitchen, "2020-01-01", "2090-12-31");
+  await expect(materialPeriod()).resolves.toMatchObject({ orders: [{ id: order, cost: { materialsCents: 309 } }],
+    batches: [{ cost: { ingredientCents: 30, perUsableUnitCents: 4.9167, usableUnits: 6 } },
+      { cost: { ingredientCents: 30, perUsableUnitCents: 4.9167, usableUnits: 6 } }] });
+  await expect(invoke("finance_order_materials", workspace, order)).resolves.toBeNull();
+  await invoke("move_inventory", kitchen, actor, flour, randomUUID(), 3, { kind: "receive", quantity: 1000, costCents: 2000 });
+  await expect(materialCost()).resolves.toMatchObject({ ingredientsCents: 59, materialsCents: 309 });
   await invoke("apply_payment", kitchen, order, { ...payment, refund: 1000, updatedAt: "2090-12-07T22:00:00Z" }, null);
   await expect(packing()).resolves.toMatchObject({ state: "review", costCents: 250 });
+  await expect(materialCost()).resolves.toMatchObject({ knownIngredientCents: 59, knownPackagingCents: 250, materialsCents: null });
   await invoke("manage", kitchen, actor, "resolve_refund", { orderId: order, refund: 1000, cancelled: { [line.id]: 1 } });
   await expect(packing()).resolves.toMatchObject({ state: "review", costCents: 250 });
   expect((await movements()).rows[0].count).toBe(2);

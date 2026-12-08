@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { orderLine, variantId, type Order } from "./bakery-orders";
+import type { OrderMaterialCost } from "./bakery-finance";
 
 export const orderViews = [
   ["upcoming", "Upcoming"], ["today", "Today’s pickups"], ["new", "New"], ["preparing", "Preparing"],
@@ -78,6 +79,7 @@ export type OrderHistoryDetail = Omit<OrderHistoryRow, "placed_at"> & {
   manual?: ManualOrderDetails | null;
   window_id?: string | null;
   audit?: { action: string; at: string }[];
+  materialCost?: OrderMaterialCost | null;
   provider: {
     placedAt: string | null; paymentCreatedAt: string | null; phone: string | null; instructions: string | null;
     subtotalCents: number | null; taxCents: number | null; discountCents: number | null; tipCents: number | null;

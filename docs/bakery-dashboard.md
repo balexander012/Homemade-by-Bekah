@@ -103,6 +103,12 @@ Today shows how much is baked, in progress, planned, and still to plan. Grocery 
 
 If pickup timing or quantity changes, review existing batches in Planner. Move or cancel planned work that no longer fits, then choose **Confirm reviewed batches**. If a finished batch produced more good units than expected, review any remaining planned work before it starts.
 
+## Review actual material costs
+
+Apply migration 031 before deploying the owner’s material cost reports. Enable inventory costing and approve the moving weighted average method. Enter verified opening stock values and receipt costs. Planner shows cost for a batch with recorded ingredient usage. Cost per usable unit divides recorded ingredient cost by actual yield after waste.
+
+Order details show actual material totals once completed batches cover the mapped order quantities and staff have recorded the packaging used. An order with unmatched yield, missing costs, or a quantity change can still show recorded consumption. In **Sales and costs → Recorded material costs**, review the batch and order lists or download their CSV. Batch dates use completion or recorded usage. Order dates use pickup.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { InventorySnapshot } from "./bakery-inventory";
+import type { BatchMaterialCost } from "./bakery-finance";
 import { addDays, easternDate, recipeInputs, type Recipe, type Version } from "./domain";
 import { productionProgress, testedProductionRecipe, type ProductionBatchProgress } from "./bakery-orders";
 
@@ -19,6 +20,7 @@ export type ProductionAction = z.infer<typeof productionAction>;
 
 export type ProductionBatch = ProductionBatchProgress & {
   scheduled_locked: boolean; revision: number; unknown_supplies: string[];
+  material_cost?: BatchMaterialCost;
   allocations: { item: string; name: string; unit: string; reserved: number; consumed: number }[];
 };
 export type ProductionRequirement = {

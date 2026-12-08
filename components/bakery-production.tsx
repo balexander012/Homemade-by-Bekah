@@ -8,6 +8,8 @@ import { pickupLabel } from "@/lib/bakery-orders";
 import { addDays, dateLabel, type Library } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
 export function BakeryProduction({ client, workspace, library, day, bake, selectedBatch }: {
   client: SupabaseClient | null; workspace: string; library: Library; day: string;
   selectedBatch?: string;
@@ -140,6 +142,13 @@ export function BakeryProduction({ client, workspace, library, day, bake, select
           </form>
         </>}
         {batch.status === "complete" && <p>Yield {batch.actual_yield} · Waste {batch.yield_waste}</p>}
+        {batch.material_cost && <p>
+          {batch.material_cost.ingredientCents !== null
+            ? <>{currency.format(batch.material_cost.ingredientCents / 100)} ingredients used
+              {batch.material_cost.perUsableUnitCents !== null && ` · ${currency.format(batch.material_cost.perUsableUnitCents / 100)} per usable unit`}</>
+            : <>Ingredient cost incomplete{batch.material_cost.knownIngredientCents !== null &&
+                ` · ${currency.format(batch.material_cost.knownIngredientCents / 100)} recorded`}</>}
+        </p>}
       </section>)}
     </article>)}
   </section>;

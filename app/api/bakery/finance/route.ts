@@ -1,12 +1,11 @@
-import { bakeryFailure, bakeryRpc, boundedBody, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { costAction, financePeriod, manualMoney, type FinanceSummary, type InventoryCosts } from "@/lib/bakery-finance";
+import { bakeryFailure, bakeryRpc, boundedBody, canViewBakeryFinance, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { costAction, financePeriod, manualMoney, type FinanceSummary, type InventoryCosts, type MaterialCosts } from "@/lib/bakery-finance";
 import { IntegrationError } from "@/lib/integration";
 
 async function authorize(request: Request) {
   if (process.env.BAKERY_ENABLE_FINANCE_REPORT !== "1") throw new IntegrationError("Financial reports are unavailable.", 503);
   const actor = await requireBakeryMember(request);
-  const authorized = (process.env.BAKERY_FINANCE_OWNER_IDS ?? "").split(",").map((id) => id.trim());
-  if (!authorized.includes(actor)) throw new IntegrationError("Owner access is required to open financial records.", 403);
+  if (!canViewBakeryFinance(actor)) throw new IntegrationError("Owner access is required to open financial records.", 403);
   return actor;
 }
 
@@ -15,14 +14,15 @@ export async function GET(request: Request) {
     await authorize(request);
     const input = financePeriod.parse(Object.fromEntries(new URL(request.url).searchParams));
     const period = { p_from: input.from, p_until: input.through };
-    const [data, costs, payouts] = await Promise.all([
+    const costing = process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1";
+    const [data, costs, payouts, materials] = await Promise.all([
       bakeryRpc<FinanceSummary>("bakery_finance_summary", period),
-      process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1"
-        ? bakeryRpc<InventoryCosts>("bakery_finance_cost_summary", period) : null,
+      costing ? bakeryRpc<InventoryCosts>("bakery_finance_cost_summary", period) : null,
       process.env.BAKERY_ENABLE_PAYOUTS === "1"
         ? bakeryRpc<FinanceSummary["payouts"]>("bakery_finance_payouts", period) : null,
+      costing ? bakeryRpc<MaterialCosts>("bakery_finance_materials", period) : null,
     ]);
-    return Response.json({ ...data, costs, payouts }, { headers: privateHeaders });
+    return Response.json({ ...data, costs, payouts, materials }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 

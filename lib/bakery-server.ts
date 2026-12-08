@@ -28,6 +28,15 @@ export function packingEnabled() {
   return process.env.BAKERY_ENABLE_ORDER_PACKING === "1" && process.env.BAKERY_ENABLE_INVENTORY === "1";
 }
 
+export function canViewBakeryFinance(actor: string) {
+  return process.env.BAKERY_ENABLE_FINANCE_REPORT === "1" &&
+    (process.env.BAKERY_FINANCE_OWNER_IDS ?? "").split(",").some((id) => id.trim() === actor);
+}
+
+export function canViewMaterialCosts(actor: string) {
+  return process.env.BAKERY_ENABLE_INVENTORY_COSTING === "1" && canViewBakeryFinance(actor);
+}
+
 function serverClient() {
   const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
   if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { bakeryRequest } from "@/lib/bakery-client";
-import { financeCsv, financePeriod, manualMoneyCategories, salesByProduct, type FinanceSummary } from "@/lib/bakery-finance";
+import { financeCsv, financePeriod, manualMoneyCategories, materialCostsCsv, salesByProduct, type FinanceSummary, type MaterialCosts } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 
@@ -67,12 +67,11 @@ export function BakeryFinance({ client, workspace, back }: {
     finally { setBusy(false); }
   }
 
-  function download() {
-    if (!summary) return;
-    const url = URL.createObjectURL(new Blob([financeCsv(summary)], { type: "text/csv;charset=utf-8" }));
+  function download(csv: string, name: string) {
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "bekah-sales-" + period.from + "-to-" + period.through + ".csv";
+    link.download = `bekah-${name}-${period.from}-to-${period.through}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
@@ -93,7 +92,7 @@ export function BakeryFinance({ client, workspace, back }: {
     </form>
     {busy && !summary && <p role="status">Loading financial records…</p>}
     {summary && <>
-      <div><Button tone="secondary" onClick={download}>Download CSV</Button></div>
+      <div><Button tone="secondary" onClick={() => download(financeCsv(summary), "sales")}>Download CSV</Button></div>
       {(summary.missingPaymentRecords > 0 || summary.undatedPayments > 0 || summary.unmatchedRefunds > 0 || summary.square.feeMissing > 0 ||
         summary.square.taxMissing > 0 || summary.inventoryPurchases.unpriced > 0) &&
         <div className="notice warning"><strong>Some records still need reconciliation.</strong>
@@ -164,6 +163,8 @@ export function BakeryFinance({ client, workspace, back }: {
           }}>Approve costing method</Button></div>
         </>}
       </section>}
+      {summary.materials && summary.costs?.method && <RecordedMaterials materials={summary.materials}
+        download={() => download(materialCostsCsv(summary.materials!), "materials")} />}
       <section className="panel stack"><h2>Record a cash sale or expense</h2>
         <form className="stack" onSubmit={(event) => void record(event)}>
           <div className="cols">
@@ -179,5 +180,28 @@ export function BakeryFinance({ client, workspace, back }: {
           <li key={entry.id}>{dateLabel(entry.occurred_on)} · {entry.memo} · {usd(entry.cents)}</li>)}</ul></details>}
       </section>
     </>}
+  </section>;
+}
+
+function RecordedMaterials({ materials, download }: { materials: MaterialCosts; download: () => void }) {
+  return <section className="panel stack" aria-labelledby="recorded-materials-title">
+    <div className="line"><h2 id="recorded-materials-title">Recorded material costs</h2>
+      <Button tone="secondary" onClick={download}>Download material costs</Button></div>
+    {(materials.batchesTruncated || materials.ordersTruncated) && <p>Choose a shorter date range to include every record.</p>}
+    <details><summary>Batches by completion or usage date</summary>
+      {materials.batches.length === 0 && <p>No batch costs recorded in this period.</p>}
+      <ul>{materials.batches.map(({ id, at, name, cost }) => <li key={id}>
+        {dateLabel(easternDate(new Date(at)))} · {name} · {cost.ingredientCents === null ? "Ingredient cost incomplete" : usd(cost.ingredientCents)}
+        {cost.usableUnits !== null && ` · ${cost.usableUnits} usable units`}
+        {cost.perUsableUnitCents !== null && ` · ${usd(cost.perUsableUnitCents)} per usable unit`}
+      </li>)}</ul>
+    </details>
+    <details><summary>Orders by pickup date</summary>
+      {materials.orders.length === 0 && <p>No orders in this period.</p>}
+      <ul>{materials.orders.map(({ id, pickupAt, buyer, cost }) => <li key={id}>
+        {dateLabel(easternDate(new Date(pickupAt)))} · {buyer} · {cost.materialsCents === null ? "Material cost incomplete" : usd(cost.materialsCents)}
+        {cost.issues.length > 0 && <small> · {cost.issues.join(" · ")}</small>}
+      </li>)}</ul>
+    </details>
   </section>;
 }

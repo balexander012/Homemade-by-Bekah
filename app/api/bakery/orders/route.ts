@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, canViewMaterialCosts, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { historyFilter, kitchenStep, manualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { IntegrationError } from "@/lib/integration";
+import type { OrderMaterialCost } from "@/lib/bakery-finance";
 
 function enabled() {
   if (process.env.BAKERY_ENABLE_ORDER_HISTORY !== "1") throw new IntegrationError("Order history is unavailable.", 503);
@@ -20,9 +21,12 @@ export async function GET(request: Request) {
     }
     if (parameters.has("id")) {
       const id = z.uuid().parse(parameters.get("id"));
-      const result = await bakeryRpc<OrderHistoryDetail | null>(packingEnabled() ? "bakery_packing_order_details" : "bakery_order_details", { p_id: id });
+      const [result, materialCost] = await Promise.all([
+        bakeryRpc<OrderHistoryDetail | null>(packingEnabled() ? "bakery_packing_order_details" : "bakery_order_details", { p_id: id }),
+        canViewMaterialCosts(actor) ? bakeryRpc<OrderMaterialCost | null>("bakery_finance_order_materials", { p_id: id }) : null,
+      ]);
       if (!result) throw new IntegrationError("Order could not be found.", 404);
-      return Response.json({ order: result }, { headers: privateHeaders });
+      return Response.json({ order: { ...result, materialCost } }, { headers: privateHeaders });
     }
     const filter = historyFilter.parse(Object.fromEntries(parameters));
     const rows = await bakeryRpc<OrderHistoryRow[]>("bakery_order_history", { p_filter: filter });

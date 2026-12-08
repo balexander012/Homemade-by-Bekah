@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { easternDate } from "./domain";
 
 export const financePeriod = z.object({ from: z.iso.date(), through: z.iso.date() }).refine(({ from, through }) => {
   const distance = Date.parse(through) - Date.parse(from);
@@ -28,8 +29,23 @@ export type InventoryCosts = {
   method: "moving_weighted_average" | null; ingredientUse: number | null; packagingUse: number | null; waste: number | null;
   unknownMovements: number; openingValuesNeeded: { id: string; name: string; quantity: number; unit: string; revision: number }[];
 };
+export type BatchMaterialCost = {
+  ingredientCents: number | null; knownIngredientCents: number | null; perUsableUnitCents: number | null;
+  unpricedMovements: number; untrackedSupplies: number; usableUnits: number | null;
+};
+export type OrderMaterialCost = {
+  ingredientsCents: number | null; knownIngredientCents: number | null; packagingCents: number | null;
+  knownPackagingCents: number | null; materialsCents: number | null; issues: string[];
+  lines: { id: string; label: string; units: number; ingredientsCents: number | null }[];
+};
+export type MaterialCosts = {
+  batchesTruncated: boolean; ordersTruncated: boolean;
+  batches: { id: string; at: string; name: string; status: string; cost: BatchMaterialCost }[];
+  orders: { id: string; pickupAt: string; buyer: string; cost: OrderMaterialCost }[];
+};
 export type FinanceSummary = {
   costs?: InventoryCosts | null;
+  materials?: MaterialCosts | null;
   payouts?: { id: string; created_at: string; status: string; amount_cents: number; entries_complete: boolean;
     entry_total: number | null; unmatched_entries: number }[] | null;
   square: {
@@ -96,12 +112,29 @@ export function financeCsv(summary: FinanceSummary) {
     ["Production", "Cost of recorded waste and expiration", summary.costs.waste],
   );
   for (const entry of summary.entries) rows.push([entry.occurred_on, entry.memo, entry.cents]);
-  const escaped = (value: string | number | null) => {
+  return csv([["Source or date", "Description", "Amount in cents"], ...rows]);
+}
+
+export function materialCostsCsv(materials: MaterialCosts) {
+  return csv([
+    ["Record", "Date (Eastern)", "Reference", "Name", "Usable units", "Ingredients in cents", "Packaging in cents",
+      "Order materials in cents", "Ingredient cost per usable unit in cents", "Coverage"],
+    ...materials.batches.map(({ at, id, name, status, cost }) => [
+      "Batch", easternDate(new Date(at)), id, name, cost.usableUnits, cost.ingredientCents, null,
+      null, cost.perUsableUnitCents, cost.ingredientCents === null ? "Ingredient cost incomplete" : status,
+    ]),
+    ...materials.orders.map(({ pickupAt, id, cost }) => [
+      "Order", easternDate(new Date(pickupAt)), id, null, null, cost.ingredientsCents, cost.packagingCents,
+      cost.materialsCents, null, cost.issues.join(" · "),
+    ]),
+  ]);
+}
+
+function csv(rows: (string | number | null)[][]) {
+  return rows.map((row) => row.map((value) => {
     if (typeof value === "number") return String(value);
     let field = value ?? "";
     if (["=", "+", "@", "-", "\t", "\r"].includes(field[0])) field = "'" + field;
     return '"' + field.replaceAll('"', '""') + '"';
-  };
-  return [["Source or date", "Description", "Amount in cents"], ...rows]
-    .map((row) => row.map(escaped).join(",")).join("\r\n") + "\r\n";
+  }).join(",")).join("\r\n") + "\r\n";
 }

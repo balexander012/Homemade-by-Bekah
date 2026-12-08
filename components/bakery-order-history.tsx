@@ -160,6 +160,22 @@ function OrderDetails({ order, busy, back, step, manualSave, availability }: {
         ? "Cost unavailable" : currency.format(order.packing.costCents / 100)}</p>
       <ul>{order.packing.supplies.map(({ id, name, used, unit }) => <li key={id}>{used} {unit} · {name}</li>)}</ul>
     </details>}
+    {order.materialCost && <details>
+      <summary>Order material costs</summary>
+      <dl>
+        <dt>Ingredients</dt><dd>{order.materialCost.ingredientsCents !== null
+          ? currency.format(order.materialCost.ingredientsCents / 100) : order.materialCost.knownIngredientCents !== null
+            ? `Incomplete · ${currency.format(order.materialCost.knownIngredientCents / 100)} recorded` : "Incomplete"}</dd>
+        <dt>Packaging</dt><dd>{order.materialCost.packagingCents !== null
+          ? currency.format(order.materialCost.packagingCents / 100) : order.materialCost.knownPackagingCents !== null
+            ? `Incomplete · ${currency.format(order.materialCost.knownPackagingCents / 100)} recorded` : "Incomplete"}</dd>
+        <dt>Total materials</dt><dd>{order.materialCost.materialsCents === null ? "Incomplete" : currency.format(order.materialCost.materialsCents / 100)}</dd>
+      </dl>
+      {order.materialCost.issues.length > 0 && <ul>{order.materialCost.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+      {order.materialCost.lines.length > 0 && <ul>{order.materialCost.lines.map((line) => <li key={line.id}>
+        {line.units} × {line.label} · {line.ingredientsCents === null ? "Ingredient cost incomplete"
+          : `${currency.format(line.ingredientsCents / 100)} ingredients`}</li>)}</ul>}
+    </details>}
     {(order.email || provider?.phone || manual?.phone) && <p>{[order.email, provider?.phone ?? manual?.phone].filter(Boolean).join(" · ")}</p>}
     <dl>
       <dt>Order reference</dt><dd>{order.id}</dd>
