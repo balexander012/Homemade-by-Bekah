@@ -1,28 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { ChevronRight, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { historyFilter, manualChannels, orderViews, type HistoryFilter, type ManualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { pickupLabel, remaining } from "@/lib/bakery-orders";
+import { dateLabel, easternDate, zone } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
 import { ManualOrderActions, ManualOrderForm } from "./bakery-manual-order";
 import { BakeryCustomers } from "./bakery-customers";
+import styles from "./bakery-operations.module.css";
 
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const pickupTime = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" });
+
+function orderDateLabel(day: string) {
+  return day === easternDate() ? "Today" : dateLabel(day, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function paymentStatus(order: OrderHistoryRow | OrderHistoryDetail) {
+  if (order.status === "refunded") return "Fully refunded";
+  if (order.status === "paid") return order.refund ? "Partially refunded" : "Paid";
+  if (order.status === "cancelled") return "Canceled payment";
+  return "Payment pending";
+}
+
+function OrderStatus({ state }: { state: string }) {
+  const tone = state === "Ready" || state === "Completed" ? "ready" :
+    state === "Review fulfillment" || state === "Canceled" ? "attention" : "neutral";
+  return <span className={styles.status} data-tone={tone}>{state}</span>;
+}
 
 function pickupStatus(order: OrderHistoryRow | OrderHistoryDetail) {
   if (order.cancelled_at || order.status === "cancelled") return "Canceled";
   if (order.picked_up_at) return "Completed";
   if (order.status === "paying" || (order.status === "held" && !order.manual_confirmed_at)) return "Payment pending";
-  if (order.status === "refunded" && order.refund > order.refund_reviewed) return "Review fulfillment";
+  if (order.refund > order.refund_reviewed) return "Review fulfillment";
   if (order.kitchen_state === "ready" || order.square_fulfillment_state === "PREPARED") return "Ready";
   if (order.kitchen_state === "preparing") return "Preparing";
   return "New";
 }
 
-export function BakeryOrderHistory({ client, workspace, back }: {
-  client: SupabaseClient | null; workspace: string; back: () => void;
+export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pickups }: {
+  client: SupabaseClient | null; workspace: string; back: () => void; initialOrderId?: string; pickups?: () => void;
 }) {
   const [filter, setFilter] = useState<HistoryFilter>(() => historyFilter.parse({}));
   const [orders, setOrders] = useState<OrderHistoryRow[]>([]);
@@ -34,7 +55,11 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   const [selected, setSelected] = useState<OrderHistoryDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [listing, setListing] = useState(false);
   const [reloading, setReloading] = useState(0);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const lastOpened = useRef<HTMLButtonElement | null>(null);
+  const requestedOrder = useRef<string | undefined>(undefined);
 
   const request = useCallback(<T,>(query: URLSearchParams, update?: object, signal?: AbortSignal) =>
     bakeryRequest<T>(client, workspace, "orders?" + query, update, signal), [client, workspace]);
@@ -42,7 +67,7 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   useEffect(() => {
     if (!client) return;
     const abort = new AbortController();
-    setLoading(true);
+    setListing(true);
     setError("");
     const query = new URLSearchParams({
       view: filter.view, query: filter.query, date: filter.date, dateField: filter.dateField, page: String(filter.page),
@@ -50,7 +75,7 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     void request<{ orders: OrderHistoryRow[]; more: boolean; manualEnabled: boolean; customersEnabled: boolean }>(query, undefined, abort.signal)
       .then((result) => { setOrders(result.orders); setMore(result.more); setManualEnabled(result.manualEnabled ?? false); setCustomersEnabled(result.customersEnabled ?? false); })
       .catch((failure: unknown) => { if (!abort.signal.aborted) setError(message(failure)); })
-      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
+      .finally(() => { if (!abort.signal.aborted) setListing(false); });
     return () => abort.abort();
   }, [client, filter, reloading, request]);
 
@@ -64,7 +89,7 @@ export function BakeryOrderHistory({ client, workspace, back }: {
     } else setError("Choose a valid order date and search term.");
   }
 
-  async function show(id: string) {
+  const show = useCallback(async (id: string) => {
     setLoading(true);
     setError("");
     try {
@@ -72,7 +97,19 @@ export function BakeryOrderHistory({ client, workspace, back }: {
       setSelected(result.order);
     } catch (failure) { setError(message(failure)); }
     finally { setLoading(false); }
-  }
+  }, [request]);
+
+  useEffect(() => {
+    if (client && initialOrderId && requestedOrder.current !== initialOrderId) {
+      requestedOrder.current = initialOrderId;
+      void show(initialOrderId);
+    }
+  }, [client, initialOrderId, show]);
+
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (selectedId) detailHeading.current?.focus({ preventScroll: true });
+  }, [selectedId]);
 
   async function step(order: OrderHistoryDetail, next: "preparing" | "ready") {
     setLoading(true);
@@ -83,6 +120,23 @@ export function BakeryOrderHistory({ client, workspace, back }: {
       setReloading((value) => value + 1);
     } catch (failure) { setError(message(failure)); }
     finally { setLoading(false); }
+  }
+
+  async function completePickup(order: OrderHistoryDetail) {
+    if (!window.confirm(`Mark ${order.buyer}’s order picked up?`)) return;
+    setLoading(true);
+    setError("");
+    try {
+      await bakeryRequest(client, workspace, "dashboard", { action: "pickup", orderId: order.id });
+      await show(order.id);
+      setReloading((value) => value + 1);
+    } catch (failure) { setError(message(failure)); }
+    finally { setLoading(false); }
+  }
+
+  function closeDetails() {
+    setSelected(null);
+    window.requestAnimationFrame(() => lastOpened.current?.focus());
   }
 
   const availability = useCallback(() => request<{ windows: ManualPickupWindow[]; enabled: boolean }>(
@@ -98,62 +152,124 @@ export function BakeryOrderHistory({ client, workspace, back }: {
   if (showCustomers) return <BakeryCustomers client={client} workspace={workspace} order={selected?.id}
     back={() => setShowCustomers(false)} showOrder={(id) => { setShowCustomers(false); void show(id); }} />;
 
-  return <section className="stack" aria-labelledby="order-history-title">
-    <div className="heading"><h1 id="order-history-title">Orders</h1><div className="actions">
-      {customersEnabled && !adding && <Button tone="secondary" onClick={() => setShowCustomers(true)}>{selected ? "Customer record" : "Customers"}</Button>}
-      {manualEnabled && !adding && !selected && <Button disabled={loading} onClick={() => setAdding(true)}>Add manual order</Button>}
-      <Button tone="secondary" onClick={back}>Back to Home</Button></div></div>
+  const days = new Map<string, OrderHistoryRow[]>();
+  for (const order of orders) {
+    const day = easternDate(new Date(order.pickup_at));
+    if (!days.has(day)) days.set(day, []);
+    days.get(day)!.push(order);
+  }
+
+  return <section className={`stack ${styles.operationalPage} ${styles.orderPage}`} aria-labelledby="order-history-title">
+    <div className={`heading ${styles.operationHeading}`}><h1 id="order-history-title">Orders</h1><div className="actions">
+      {customersEnabled && !adding && <Button tone="ghost" onClick={() => setShowCustomers(true)}>{selected ? "Customer record" : "Customers"}</Button>}
+      {manualEnabled && !adding && !selected && <Button disabled={loading} tone="secondary" onClick={() => setAdding(true)}>Add manual order</Button>}
+      {pickups && !selected && !adding && <Button tone="ghost" onClick={pickups}>Pickups</Button>}
+      {!pickups && !selected && <Button tone="ghost" onClick={back}>Back to Home</Button>}
+    </div></div>
     {!client && <p>Sign in to see order history.</p>}
     {error && <p role="alert" className="notice error">{error}</p>}
     {adding && <ManualOrderForm save={saveManual} availability={availability} back={() => setAdding(false)} />}
-    {client && !selected && !adding && <>
-      <form className="panel stack" onSubmit={search}>
-        <Field label="Search orders"><input name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
-        <div className="cols">
-          <Field label="Show"><select name="view" defaultValue={filter.view}>{orderViews.map(([value, label]) =>
-            <option key={value} value={value}>{label}</option>)}</select></Field>
-          <Field label="Date type"><select name="dateField" defaultValue={filter.dateField}><option value="pickup">Pickup date</option><option value="placed">Date placed</option></select></Field>
-          <Field label="Date"><input name="date" type="date" defaultValue={filter.date} /></Field>
+    {client && !adding && <div className={styles.orderColumns} data-selected={Boolean(selected)}>
+      <div className={`stack ${styles.orderIndex}`}>
+        <form className="stack compact" key={JSON.stringify({ ...filter, page: 0 })} onSubmit={search}>
+          <div className={styles.orderFilters}>
+            <Field label="Search orders"><input name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
+            <Field label="Show"><select name="view" defaultValue={filter.view} onChange={(event) => event.currentTarget.form?.requestSubmit()}>
+              {orderViews.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+          </div>
+          <div className="actions">
+            <Button type="submit" tone="secondary" disabled={loading}>Search</Button>
+            <Button tone="ghost" aria-label="Refresh orders" disabled={loading} onClick={() => setReloading((value) => value + 1)}><RefreshCw size={18} aria-hidden="true" /> Refresh</Button>
+          </div>
+          <details className={styles.disclosure} open={Boolean(filter.date)}><summary><SlidersHorizontal size={16} aria-hidden="true" /> Date filters</summary>
+            <div className="cols">
+              <Field label="Date type"><select name="dateField" defaultValue={filter.dateField}><option value="pickup">Pickup date</option><option value="placed">Date placed</option></select></Field>
+              <Field label="Date"><input name="date" type="date" defaultValue={filter.date} /></Field>
+            </div>
+            <Button type="submit" disabled={loading} tone="secondary">Apply date</Button>
+          </details>
+        </form>
+        <div className={`stack ${styles.divideGroups}`} aria-busy={loading || listing}>
+          {(loading || listing) && !selected && <p role="status" className="muted">Checking orders…</p>}
+          {!listing && !loading && !orders.length && !error && <p className="muted">No orders match these filters.</p>}
+          {[...days].map(([day, rows]) => <section key={day} aria-label={orderDateLabel(day)}>
+            <h2 className={styles.dateHeading}>{orderDateLabel(day)}</h2>
+            <ul className={styles.dividedList}>{rows.map((order) => {
+              const pickup = pickupStatus(order);
+              const pay = paymentStatus(order);
+              return <li key={order.id}>
+                <button className={styles.orderRow} type="button" disabled={loading} onClick={(event) => {
+                  lastOpened.current = event.currentTarget;
+                  void show(order.id);
+                }} aria-label={`View order for ${order.buyer}`} aria-current={selected?.id === order.id ? "true" : undefined}
+                  aria-describedby={`pickup-time-${order.id} pickup-items-${order.id} pickup-status-${order.id}`}>
+                  <time id={`pickup-time-${order.id}`} dateTime={order.pickup_at} className={styles.numeric}>{pickupTime.format(new Date(order.pickup_at))}</time>
+                  <span className={styles.orderSummary}><strong>{order.buyer}</strong>
+                    <span id={`pickup-items-${order.id}`} className="muted">{order.items.map((line) => `${line.quantity} × ${line.label}`).join(", ")}</span>
+                    <span id={`pickup-status-${order.id}`} className={styles.orderState}><OrderStatus state={pickup} />{pickup !== pay && <small>{pay}</small>}</span>
+                  </span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </li>;
+            })}</ul>
+          </section>)}
         </div>
-        <div className="actions"><Button type="submit" disabled={loading}>Apply filters</Button>
-          <Button tone="secondary" disabled={loading} onClick={() => setReloading((value) => value + 1)}>Refresh</Button></div>
-      </form>
-      <div aria-busy={loading}>
-        {loading && <p role="status">Checking orders…</p>}
-        {!loading && !orders.length && !error && <p>No orders match these filters.</p>}
-        {orders.length > 0 && <ul className="stack bakery-order-list">{orders.map((order) =>
-          <li key={order.id} className="panel stack">
-            <div className="line"><strong>{order.buyer}</strong><span>{pickupStatus(order)}</span></div>
-            <p>{pickupLabel(order.pickup_at)} · {order.items.map((line) => line.quantity + " × " + line.label).join(", ")}</p>
-            <div className="actions"><Button tone="secondary" disabled={loading} onClick={() => void show(order.id)} aria-label={`View order for ${order.buyer}`}>View order</Button></div>
-          </li>)}</ul>}
+        {(filter.page > 0 || more) && <div className="actions">
+          <Button tone="secondary" disabled={loading || filter.page === 0} onClick={() => setFilter({ ...filter, page: filter.page - 1 })}>Previous page</Button>
+          <Button tone="secondary" disabled={loading || !more || filter.page === 200} onClick={() => setFilter({ ...filter, page: filter.page + 1 })}>Next page</Button>
+        </div>}
       </div>
-      {(filter.page > 0 || more) && <div className="actions">
-        <Button tone="secondary" disabled={loading || filter.page === 0} onClick={() => setFilter({ ...filter, page: filter.page - 1 })}>Previous page</Button>
-        <Button tone="secondary" disabled={loading || !more || filter.page === 200} onClick={() => setFilter({ ...filter, page: filter.page + 1 })}>Next page</Button>
-      </div>}
-    </>}
-    {selected && <OrderDetails key={selected.id} order={selected} busy={loading} back={() => setSelected(null)} step={step} manualSave={manualEnabled ? saveManual : undefined} availability={availability} />}
+      {selected && <OrderDetails key={selected.id} headingRef={detailHeading} order={selected} busy={loading} back={closeDetails}
+        step={step} completePickup={completePickup} manualSave={manualEnabled ? saveManual : undefined} availability={availability} />}
+    </div>}
   </section>;
 }
 
-function OrderDetails({ order, busy, back, step, manualSave, availability }: {
+function OrderDetails({ order, busy, back, step, completePickup, manualSave, availability, headingRef }: {
+  headingRef: RefObject<HTMLHeadingElement | null>; completePickup: (order: OrderHistoryDetail) => Promise<void>;
   availability: () => Promise<{ windows: ManualPickupWindow[]; enabled: boolean }>;
   order: OrderHistoryDetail; busy: boolean; back: () => void; manualSave?: (action: ManualOrderAction) => Promise<void>; step: (order: OrderHistoryDetail, next: "preparing" | "ready") => Promise<void>;
 }) {
   const provider = order.provider;
   const manual = order.manual;
   const pickup = pickupStatus(order);
-  const canMove = (pickup === "New" || pickup === "Preparing") && order.items.some((line) => remaining(order, line) > 0);
+  const hasItems = order.items.some((line) => remaining(order, line) > 0);
+  const canMove = (pickup === "New" || pickup === "Preparing") && hasItems;
+  const canCompletePickup = pickup === "Ready" && hasItems && (order.status === "paid" ||
+    order.status === "refunded" && order.refund === order.refund_reviewed);
   const priceRows = [
     { label: "Item subtotal", amount: provider?.subtotalCents ?? manual?.subtotal }, { label: "Discount", amount: provider?.discountCents ?? manual?.discount_cents },
     { label: "Tax", amount: provider?.taxCents ?? manual?.tax_cents }, { label: "Tip", amount: provider?.tipCents ?? manual?.tip_cents },
     { label: "Service charge", amount: provider?.serviceChargeCents }, { label: "Order total", amount: order.total },
     { label: "Refunded", amount: order.refund },
   ];
-  return <article className="panel stack" aria-label={`Order for ${order.buyer}`}>
-    <div className="heading"><h2>{order.buyer}</h2><Button tone="secondary" onClick={back}>Back to orders</Button></div>
-    <p>{pickup} · {pickupLabel(order.pickup_at)}</p>
+  return <article className={`stack ${styles.orderDetail}`} aria-label={`Order for ${order.buyer}`}>
+    <div className="line"><h2 ref={headingRef} tabIndex={-1}>{order.buyer}</h2><Button tone="ghost" onClick={back}>Back to orders</Button></div>
+    <div className="line"><div className="stack compact">
+      <time className={styles.numeric} dateTime={order.pickup_at}>{pickupLabel(order.pickup_at)}</time>
+      <div className={styles.orderState}><OrderStatus state={pickup} /><small>{paymentStatus(order)}</small></div>
+    </div>
+    {canMove && <Button tone="secondary" disabled={busy} onClick={() => void step(order, pickup === "New" ? "preparing" : "ready")}>
+      {pickup === "New" ? "Start preparing" : "Mark ready"}</Button>}
+    {canCompletePickup && <Button disabled={busy} onClick={() => void completePickup(order)}>Mark pickup complete</Button>}
+    </div>
+    <h3>Items</h3>
+    <ul className={styles.dividedList}>{order.items.map((line) => {
+      const extras = provider?.lines?.find((item) => item.id === line.id);
+      const flavorCount = Object.entries(line.cookieAllocation ?? {});
+      const flavorNote = flavorCount.length
+        ? flavorCount.map(([flavor, count]) => `${count} × ${flavor}`).join(", ")
+        : line.miniJarFlavor || extras?.note;
+      return <li className={styles.itemDetail} key={line.id}>
+        <strong>{line.quantity} × {line.label}</strong>
+        {remaining(order, line) < line.quantity && <small className="muted">{line.quantity - remaining(order, line)} canceled</small>}
+        {flavorNote && !line.label.toLowerCase().includes(flavorNote.toLowerCase()) && <small>{flavorNote}</small>}
+        {(extras?.modifiers?.length ?? 0) > 0 && <ul>{extras!.modifiers.map((modifier) =>
+          <li key={modifier.id}>{[modifier.quantity, modifier.name].filter(Boolean).join(" × ") || "Modifier"}</li>)}</ul>}
+      </li>;
+    })}</ul>
+    {(provider?.instructions || manual?.instructions) && <p><strong>Pickup instructions</strong> {provider?.instructions ?? manual?.instructions}</p>}
+    <details className={styles.disclosure}><summary>Payment and contact</summary>
     {order.packing && "packedAt" in order.packing && <details>
       <summary>{order.packing.state === "review" ? "Review recorded packaging" : "Packaging complete"}</summary>
       <p>{pickupLabel(order.packing.packedAt)} · {order.packing.costCents === null
@@ -177,7 +293,7 @@ function OrderDetails({ order, busy, back, step, manualSave, availability }: {
           : `${currency.format(line.ingredientsCents / 100)} ingredients`}</li>)}</ul>}
     </details>}
     {(order.email || provider?.phone || manual?.phone) && <p>{[order.email, provider?.phone ?? manual?.phone].filter(Boolean).join(" · ")}</p>}
-    <dl>
+    <dl className={styles.dataList}>
       <dt>Order reference</dt><dd>{order.id}</dd>
       {order.square_order_id && <><dt>Square order</dt><dd>{order.square_order_id}</dd></>}
       {manual && <><dt>Order came from</dt><dd>{manualChannels.find(([value]) => value === manual.channel)?.[1]}</dd></>}
@@ -185,30 +301,17 @@ function OrderDetails({ order, busy, back, step, manualSave, availability }: {
       {provider?.paymentCreatedAt && <><dt>Payment created</dt><dd>{pickupLabel(provider.paymentCreatedAt)}</dd></>}
       {manual?.received_at && <><dt>Payment received</dt><dd>{pickupLabel(manual.received_at)} · {manual.payment_method === "cash" ? "Cash" : "External payment"}
         {manual.payment_reference && " · " + manual.payment_reference}</dd></>}
-      <dt>Payment status</dt><dd>{order.status === "refunded" ? "Fully refunded" : order.status === "paid"
-        ? order.refund ? "Partially refunded" : "Paid" : order.status === "cancelled" ? "Canceled" : "Pending"}</dd>
+      <dt>Payment status</dt><dd>{paymentStatus(order)}</dd>
     </dl>
-    <h3>Items</h3>
-    <ul>{order.items.map((line) => {
-      const extras = provider?.lines.find((item) => item.id === line.id);
-      return <li key={line.id}>
-        <strong>{line.quantity} × {line.label}</strong>
-        {remaining(order, line) < line.quantity && <small> · {line.quantity - remaining(order, line)} canceled</small>}
-        {(extras?.modifiers.length ?? 0) > 0 && <ul>{extras!.modifiers.map((modifier) =>
-          <li key={modifier.id}>{[modifier.quantity, modifier.name].filter(Boolean).join(" × ") || "Modifier"}</li>)}</ul>}
-      </li>;
-    })}</ul>
-    {(provider?.instructions || manual?.instructions) && <p><strong>Pickup instructions</strong> {provider?.instructions ?? manual?.instructions}</p>}
     {manual?.internal_note && <p><strong>Internal note</strong> {manual.internal_note}</p>}
     {manual?.cancellation_reason && <p><strong>Cancellation reason</strong> {manual.cancellation_reason}</p>}
-    <dl>{priceRows.filter(({ amount }) => typeof amount === "number").map(({ label, amount }) =>
+    <dl className={styles.dataList}>{priceRows.filter(({ amount }) => typeof amount === "number").map(({ label, amount }) =>
       <div key={label}><dt>{label}</dt><dd>{currency.format(amount! / 100)}</dd></div>)}</dl>
+    </details>
     {manualSave && manual && <ManualOrderActions key={order.kitchen_revision} order={order} save={manualSave} availability={availability} />}
     {!!order.audit?.length && <details><summary>Order activity</summary>
       <ul>{order.audit.map(({ action, at }, index) =>
         <li key={at + "/" + index}>{action.replaceAll("_", " ")} · {pickupLabel(at)}</li>)}</ul>
     </details>}
-    {canMove && <div><Button disabled={busy} onClick={() => void step(order, pickup === "New" ? "preparing" : "ready")}>
-      {pickup === "New" ? "Start preparing" : "Mark ready"}</Button></div>}
   </article>;
 }

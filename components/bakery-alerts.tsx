@@ -85,10 +85,12 @@ export function BakeryAlerts({ client }: { client: SupabaseClient }) {
     } finally { setBusy(false); }
   }
 
-  if (!key) return null;
-  return <div className="stack">{enabled ? <div><Button tone="secondary" disabled={busy} onClick={() => void change()}>
-    {subscribed ? "Turn off order alerts on this device" : "Turn on order alerts on this device"}
-  </Button></div> : <p>On iPhone or iPad, use Safari’s Share menu to add this kitchen to your Home Screen, then open it from there to enable order alerts.</p>}
+  if (!key) return <p className="muted">Owner order alerts are unavailable.</p>;
+  return <div className="stack">{enabled ? <div className="line">
+    <p>Order alerts {subscribed ? "on" : "off"} for this device</p>
+    <Button tone="secondary" disabled={busy} onClick={() => void change()}>
+      {subscribed ? "Turn off order alerts" : "Turn on order alerts"}
+    </Button></div> : <p>Add the kitchen to your Home Screen and open it there to get order alerts on iPhone or iPad.</p>}
     {preferences && <details><summary>Choose order alerts</summary>
       <form className="stack" onSubmit={(event) => {
         event.preventDefault();

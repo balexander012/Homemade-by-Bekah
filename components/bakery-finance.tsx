@@ -6,6 +6,7 @@ import { bakeryRequest } from "@/lib/bakery-client";
 import { financeCsv, financePeriod, manualMoneyCategories, materialCostsCsv, salesByProduct, type FinanceSummary, type MaterialCosts } from "@/lib/bakery-finance";
 import { addDays, dateLabel, easternDate } from "@/lib/domain";
 import { Button, Field, message } from "./ui";
+import styles from "./bakery-operations.module.css";
 
 const formatted = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const usd = (value: number | null | undefined) => value == null ? "Unknown" : formatted.format(value / 100);
@@ -76,66 +77,94 @@ export function BakeryFinance({ client, workspace, back }: {
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
 
-  return <section className="stack" aria-labelledby="bakery-finance-title">
-    <div className="heading"><h1 id="bakery-finance-title">Sales and costs</h1><Button tone="secondary" onClick={back}>Back to Home</Button></div>
+  const today = easternDate();
+  const periods = [
+    { label: "7 days", from: addDays(today, -6), through: today },
+    { label: "30 days", from: addDays(today, -29), through: today },
+    { label: "This month", from: today.slice(0, 7) + "-01", through: today },
+  ];
+
+  function selectPeriod(next: typeof period) {
+    if (period.from === next.from && period.through === next.through) return;
+    setSummary(undefined);
+    setPeriod(next);
+  }
+
+  return <section className={`stack ${styles.operationalPage}`} aria-labelledby="bakery-finance-title">
+    <div className={`heading ${styles.operationHeading}`}><h1 id="bakery-finance-title">Money</h1><Button tone="ghost" onClick={back}>Back to Home</Button></div>
+    {!client && <p>Sign in to see sales and costs.</p>}
     {error && <p role="alert" className="notice error">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
-    <form className="actions" onSubmit={(event) => {
-      event.preventDefault();
-      const next = financePeriod.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
-      if (!next.success) { setError("Choose a date range of one year or less."); return; }
-      setSummary(undefined); setPeriod(next.data);
-    }}>
-      <Field label="From"><input type="date" name="from" defaultValue={period.from} required /></Field>
-      <Field label="Through"><input type="date" name="through" defaultValue={period.through} required /></Field>
-      <Button type="submit" disabled={busy || !client}>View period</Button>
-    </form>
+    <div className="actions" aria-label="Report period">{periods.map(({ label, from, through }) => {
+      const active = period.from === from && period.through === through;
+      return <Button key={label} tone={active ? "secondary" : "ghost"} aria-pressed={active} disabled={busy || !client}
+        onClick={() => selectPeriod({ from, through })}>{label}</Button>;
+    })}</div>
+    <details className={styles.disclosure}><summary>Choose dates</summary>
+      <form className="actions" key={period.from + period.through} onSubmit={(event) => {
+        event.preventDefault();
+        const next = financePeriod.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
+        if (!next.success) { setError("Choose a date range of one year or less."); return; }
+        selectPeriod(next.data);
+      }}>
+        <Field label="From"><input type="date" name="from" defaultValue={period.from} required /></Field>
+        <Field label="Through"><input type="date" name="through" defaultValue={period.through} required /></Field>
+        <Button type="submit" tone="secondary" disabled={busy || !client}>View period</Button>
+      </form>
+    </details>
     {busy && !summary && <p role="status">Loading financial records…</p>}
     {summary && <>
-      <div><Button tone="secondary" onClick={() => download(financeCsv(summary), "sales")}>Download CSV</Button></div>
+      <section className={`stack compact ${styles.financeSummary}`} aria-label="Square payments">
+        <p className="muted">{dateLabel(period.from, { month: "short", day: "numeric", year: "numeric" })}–{dateLabel(period.through, { month: "short", day: "numeric", year: "numeric" })}</p>
+        <dl className={styles.summaryMetrics}>
+          <div><dt>Charged through Square</dt><dd>{usd(summary.square.collected)}</dd></div>
+          <div><dt>Verified refunds</dt><dd>{usd(summary.refunds.refunded)}</dd></div>
+          <div><dt>Recorded fees</dt><dd>{usd(summary.square.fees)}</dd></div>
+          <div><dt>Recorded customer tax</dt><dd>{usd(summary.square.tax)}</dd></div>
+        </dl>
+      </section>
       {(summary.missingPaymentRecords > 0 || summary.undatedPayments > 0 || summary.unmatchedRefunds > 0 || summary.square.feeMissing > 0 ||
         summary.square.taxMissing > 0 || summary.inventoryPurchases.unpriced > 0) &&
-        <div className="notice warning"><strong>Some records still need reconciliation.</strong>
+        <details className="notice warning"><summary>Some records need review</summary>
           <ul>{summary.missingPaymentRecords > 0 && <li>{summary.missingPaymentRecords} imported orders lack financial snapshots.</li>}
             {summary.undatedPayments > 0 && <li>{summary.undatedPayments} payments have no recorded charge date.</li>}
             {summary.unmatchedRefunds > 0 && <li>{summary.unmatchedRefunds} payments have refunds without a complete record match.</li>}
             {summary.square.feeMissing > 0 && <li>Fees are missing for {summary.square.feeMissing} payments in this period.</li>}
             {summary.square.taxMissing > 0 && <li>Tax totals are missing for {summary.square.taxMissing} payments in this period.</li>}
             {summary.inventoryPurchases.unpriced > 0 && <li>{summary.inventoryPurchases.unpriced} inventory receipts are missing costs.</li>}</ul>
-        </div>}
-      <div className="cols">
-        <section className="panel stack"><h2>Square sales</h2><dl>
-          <dt>Total charged</dt><dd>{usd(summary.square.collected)}</dd>
-          <dt>Tax collected in matched records</dt><dd>{usd(summary.square.tax)}</dd>
+        </details>}
+      <section className="stack"><h2>Sales by product</h2>
+        {summary.productSalesTruncated && <p>Choose a shorter period to include all product sales.</p>}
+        {!products.length && <p className="muted">No matched product sales for these dates.</p>}
+        {products.length > 0 && <table className={styles.moneyTable}>
+          <thead><tr><th scope="col">Product</th><th scope="col">Sold</th><th scope="col">Item sales</th><th scope="col">Fees</th></tr></thead>
+          <tbody>{products.map((row) => <tr key={row.id}>
+            <th scope="row">{row.name}</th><td>{row.units}</td><td>{usd(row.gross)}</td>
+            <td>{row.incomplete ? "Incomplete" : usd(row.fees)}</td>
+          </tr>)}</tbody>
+        </table>}
+      </section>
+      <details className={styles.disclosure}><summary>Refunds, spending and other sales</summary>
+        <dl className={styles.dataList}>
+          <dt>Refund fee adjustments</dt><dd>{usd(summary.refunds.feeAdjustments)}</dd>
           <dt>Tips</dt><dd>{usd(summary.square.tips)}</dd>
           <dt>Discounts</dt><dd>{usd(summary.square.discounts)}</dd>
-          <dt>Processing fees in matched records</dt><dd>{usd(summary.square.fees)}</dd>
-        </dl></section>
-        <section className="panel stack"><h2>Refunds and spending</h2><dl>
-          <dt>Verified Square refunds in this period</dt><dd>{usd(summary.refunds.refunded)}</dd>
-          <dt>Refund fee adjustments reported</dt><dd>{usd(summary.refunds.feeAdjustments)}</dd>
           <dt>Inventory purchases at known prices</dt><dd>{usd(summary.inventoryPurchases.total)}</dd>
           {manualMoneyCategories.map(([category, label]) => summary.manual[category] != null &&
             <div key={category}><dt>{label}</dt><dd>{usd(summary.manual[category])}</dd></div>)}
-        </dl></section>
-      </div>
-      <section className="panel stack"><h2>Sales by product</h2>
-        {summary.productSalesTruncated && <p>Choose a shorter period to include all product sales.</p>}
-        {!products.length && <p>No matched product sales for these dates.</p>}
-        {products.length > 0 && <ul>{products.map((row) => <li key={row.id}>{row.name} · {row.units} units
-          · {usd(row.gross)} item sales · {usd(row.fees)} recorded fee share{row.incomplete && " · Fees incomplete"}</li>)}</ul>}
-      </section>
-      {summary.payouts && <section className="panel stack"><h2>Square deposits</h2>
-        {summary.payouts.length ? <ul>{summary.payouts.map((entry) => <li key={entry.id}>
-          {dateLabel(easternDate(new Date(entry.created_at)))} · {usd(entry.amount_cents)} · {entry.status}
-          {entry.entries_complete && entry.amount_cents === entry.entry_total ? " · Entries match" : " · Entries need reconciliation"}
-          {entry.unmatched_entries > 0 && ` · ${entry.unmatched_entries} entries without a linked sale`}
+        </dl>
+      </details>
+      {summary.payouts && <details className={styles.disclosure}><summary>Square deposits</summary>
+        {summary.payouts.length ? <ul className={styles.dividedList}>{summary.payouts.map((entry) => <li key={entry.id} className={styles.itemDetail}>
+          <div className="line"><span>{dateLabel(easternDate(new Date(entry.created_at)))}</span><strong>{usd(entry.amount_cents)}</strong></div>
+          <small>{entry.status.toLowerCase()} · {entry.entries_complete && entry.amount_cents === entry.entry_total ? "Entries match" : "Review entries"}
+            {entry.unmatched_entries > 0 && ` · ${entry.unmatched_entries} without a linked sale`}</small>
         </li>)}</ul> : <p>No imported deposits for these dates.</p>}
-      </section>}
-      {summary.costs && <section className="panel stack">
-        <h2>Production costs</h2>
+      </details>}
+      {summary.costs && <details className={styles.disclosure}>
+        <summary>Production costs</summary>
         {summary.costs.method ? <>
-          <dl>
+          <dl className={styles.dataList}>
             <dt>Ingredients used</dt><dd>{usd(summary.costs.ingredientUse)}</dd>
             <dt>Packaging used</dt><dd>{usd(summary.costs.packagingUse)}</dd>
             <dt>Recorded waste and expiration</dt><dd>{usd(summary.costs.waste)}</dd>
@@ -162,10 +191,10 @@ export function BakeryFinance({ client, workspace, back }: {
               void costChange({ action: "approve_costing", approved: true });
           }}>Approve costing method</Button></div>
         </>}
-      </section>}
+      </details>}
       {summary.materials && summary.costs?.method && <RecordedMaterials materials={summary.materials}
         download={() => download(materialCostsCsv(summary.materials!), "materials")} />}
-      <section className="panel stack"><h2>Record a cash sale or expense</h2>
+      <details className={styles.disclosure}><summary>Record a cash sale or expense</summary>
         <form className="stack" onSubmit={(event) => void record(event)}>
           <div className="cols">
             <Field label="Type"><select name="category">{manualMoneyCategories.map(([category, label]) => <option key={category} value={category}>{label}</option>)}</select></Field>
@@ -178,15 +207,16 @@ export function BakeryFinance({ client, workspace, back }: {
         </form>
         {summary.entries.length > 0 && <details><summary>Manual entries</summary><ul>{summary.entries.map((entry) =>
           <li key={entry.id}>{dateLabel(entry.occurred_on)} · {entry.memo} · {usd(entry.cents)}</li>)}</ul></details>}
-      </section>
+      </details>
+      <div><Button tone="secondary" onClick={() => download(financeCsv(summary), "sales")}>Download CSV</Button></div>
     </>}
   </section>;
 }
 
 function RecordedMaterials({ materials, download }: { materials: MaterialCosts; download: () => void }) {
-  return <section className="panel stack" aria-labelledby="recorded-materials-title">
-    <div className="line"><h2 id="recorded-materials-title">Recorded material costs</h2>
-      <Button tone="secondary" onClick={download}>Download material costs</Button></div>
+  return <details className={styles.disclosure}>
+    <summary>Recorded material costs</summary>
+    <div><Button tone="secondary" onClick={download}>Download material costs</Button></div>
     {(materials.batchesTruncated || materials.ordersTruncated) && <p>Choose a shorter date range to include every record.</p>}
     <details><summary>Batches by completion or usage date</summary>
       {materials.batches.length === 0 && <p>No batch costs recorded in this period.</p>}
@@ -203,5 +233,5 @@ function RecordedMaterials({ materials, download }: { materials: MaterialCosts; 
         {cost.issues.length > 0 && <small> · {cost.issues.join(" · ")}</small>}
       </li>)}</ul>
     </details>
-  </section>;
+  </details>;
 }

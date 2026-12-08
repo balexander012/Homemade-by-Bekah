@@ -1,7 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import { easternDate, addDays } from "../../lib/domain";
 
-const navigation = (page: Page, label: string) => page.getByRole("navigation").getByRole("button", { name: label, exact: true });
+const navigation = (page: Page, label: string) => label === "Planner" ? page.getByRole("button", { name: "Planner", exact: true }).filter({ visible: true })
+  : label === "Settings" ? page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true })
+    : page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: label, exact: true });
+
+const startForm = (page: Page) => page.getByRole("button", { name: "Start baking", exact: true })
+  .and(page.locator("button:not(.persistent-bake)"));
 
 async function createRecipe(page: Page, name: string, status = "Ready for Testing") {
   await navigation(page, "Recipes").click();
@@ -28,7 +33,7 @@ test("plans and reschedules batches, then resumes state and timers after an offl
   await expect(page.getByRole("heading", { name: "Today’s Plan" })).toBeVisible();
   const recipeNames = ["Test lemon cookies", "Test chocolate cookies", "Test vanilla cookies"];
   for (const name of recipeNames) await createRecipe(page, name);
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   await page.getByRole("button", { name: "Add event", exact: true }).click();
   await page.getByLabel("Event title").fill("Friday cookie test");
   for (const name of recipeNames) {
@@ -36,7 +41,7 @@ test("plans and reschedules batches, then resumes state and timers after an offl
     await page.getByLabel(`Target for ${name}`).fill("5");
   }
   await page.getByRole("button", { name: "Save event" }).click();
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   await expect(page.getByRole("heading", { name: "Friday cookie test", exact: true })).toBeVisible();
   await page.getByRole("heading", { name: "Friday cookie test", exact: true }).locator("..").getByRole("button", { name: "Edit event" }).click();
   await page.getByLabel("Event date").fill(addDays(today, 1));
@@ -79,7 +84,9 @@ test("uses real brand assets, persists theme and keeps the viewport free of hori
   expect(manifest.ok()).toBe(true);
   expect((await manifest.json()).display).toBe("standalone");
   expect((await page.request.get("/icon-180.png")).ok()).toBe(true);
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const menu = page.getByRole("button", { name: "More", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("button", { name: "Settings", exact: true }).filter({ visible: true }).click();
   await page.getByRole("combobox", { name: "Kitchen theme", exact: true }).selectOption("dark");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -163,12 +170,12 @@ test("carries separate batter and frosting quantities into guided cake baking", 
   await page.getByLabel("Weight of mixed batter (g)").fill("375");
   await page.getByLabel("Safe batter weight per pan (g)").fill("180");
   await expect(page.getByRole("alert").filter({ hasText: "exceeds the safe fill" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start baking" })).toBeDisabled();
+  await expect(startForm(page)).toBeDisabled();
   await page.getByLabel("Safe batter weight per pan (g)").fill("200");
   await expect(page.getByText("Divide evenly into 2 pans, 187.5 g per pan.")).toBeVisible();
   await expect(page.getByText("375 g · Unsalted butter", { exact: true })).toBeVisible();
   await expect(page.getByText("120 g · Powdered sugar", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await page.reload();
   await page.getByRole("button", { name: "Begin session" }).click();
   await expect(page.getByText("Planned pans · 2 × 10-inch pans", { exact: true })).toBeVisible();
@@ -196,7 +203,7 @@ test("scales a tested master dough into a flavor recipe and its guided prep", as
   await page.getByRole("textbox", { name: "Instruction", exact: true }).fill("Fold chocolate chips into the master dough.");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("button", { name: "View Master cookie dough fixture" })).toBeVisible();
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await page.getByRole("button", { name: "Begin session" }).click();
   await page.getByRole("navigation", { name: "Baking session sections" }).getByRole("button", { name: "Prep" }).click();
   await expect(page.getByRole("heading", { name: "Shared recipe batches" })).toBeVisible();
@@ -248,7 +255,7 @@ test("makes an untested, finalized recipe preferred without calling it tested", 
   await expect(page.getByText("Preferred", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Ready for Testing", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Tested", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Start baking" }).first().click();
+  await startForm(page).first().click();
   await expect(page.getByText("Test finalized rolls").first()).toBeVisible();
 });
 
@@ -299,7 +306,7 @@ test("adds recipe photos, sets and changes the main photo, and removes one witho
   expect(await page.getByRole("heading", { name: "Ingredients" }).locator("..").innerText()).toBe(ingredients);
   await expect(page.getByRole("heading", { name: "Version history" }).locator("..").locator(".row")).toHaveCount(1);
   // The main photo also shows when choosing recipes to bake.
-  await page.getByRole("button", { name: "Start baking" }).first().click();
+  await startForm(page).first().click();
   await expect(page.locator(".pick .recipe-thumb.has-photo img").first()).toBeVisible();
 });
 
@@ -319,7 +326,7 @@ test("deep-links to recipe and baking session screens and preserves browser hist
   const recipeUrl = page.url();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Deep link oatmeal cookies", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await expect(page).toHaveURL(/\/bake\/new\?/);
   await page.getByRole("button", { name: "Begin session" }).click();
   await expect(page).toHaveURL(/\/bake\/[a-f0-9-]+$/);
@@ -337,7 +344,7 @@ test("deep-links to recipe and baking session screens and preserves browser hist
 test("keeps active baking steps focused with accessible preparation and overview", async ({ page }) => {
   await page.goto("/");
   await createRecipe(page, "Baking workflow test");
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await page.getByRole("button", { name: "Begin session" }).click();
   await expect(page.locator(".bake-current-step")).toBeVisible();
   await expect(page.locator(".bake-current-step")).toContainText("Mix the butter until smooth.");
@@ -362,7 +369,7 @@ test("keeps active baking steps focused with accessible preparation and overview
 test("photo workspace shows one batch at a time and avoids oversized panels", async ({ page }) => {
   await page.goto("/");
   await createRecipe(page, "Product photo navigation test");
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await page.getByRole("button", { name: "Begin session" }).click();
   await page.getByRole("button", { name: "Complete step" }).click();
   await navigation(page, "Photos").click();
@@ -383,12 +390,12 @@ test("photo workspace shows one batch at a time and avoids oversized panels", as
 test("Today keeps a scheduled bake compact and resumes an existing session instead of starting another", async ({ page }) => {
   await page.goto("/");
   await createRecipe(page, "Home dashboard biscuits");
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   await page.getByRole("button", { name: "Add event", exact: true }).click();
   await page.getByLabel("Event title").fill("Saturday biscuits");
   await page.getByRole("checkbox", { name: "Home dashboard biscuits", exact: true }).check();
   await page.getByRole("button", { name: "Save event" }).click();
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   const scheduled = page.locator(".today-event-card").filter({ hasText: "Saturday biscuits" });
   await expect(scheduled).toBeVisible();
   await expect(page.locator(".next-action")).toHaveCount(0);
@@ -396,7 +403,7 @@ test("Today keeps a scheduled bake compact and resumes an existing session inste
   await expect(scheduled.locator("details.today-event-recipes")).not.toHaveAttribute("open");
   await scheduled.getByRole("button", { name: "Start baking" }).click();
   await page.getByRole("button", { name: "Begin session" }).click();
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   await expect(page.locator(".today-live-card")).toHaveCount(1);
   await expect(page.locator(".today-live-card")).toContainText("Saturday biscuits");
   await expect(page.locator(".today-progress-track")).toHaveAttribute("role", "progressbar");
@@ -449,7 +456,7 @@ test("Recipes library searches ingredients and uses compact grid and list layout
 test("recipe detail shows the exact version used in a recorded baking session", async ({ page }) => {
   await page.goto("/");
   await createRecipe(page, "Jumbo cookie batch record");
-  await page.getByRole("button", { name: "Start baking" }).click();
+  await startForm(page).click();
   await page.getByRole("button", { name: "Begin session" }).click();
   await page.getByRole("button", { name: "Complete step" }).click();
   await navigation(page, "Recipes").click();
@@ -462,7 +469,7 @@ test("draft recipe status does not falsely claim that the formula was tested", a
   await page.goto("/");
   await createRecipe(page, "Working cookie formula", "Draft");
   await expect(page.getByText("This is a working draft, not a published baking formula.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Start baking" })).toBeDisabled();
+  await expect(startForm(page)).toBeDisabled();
 });
 
 
@@ -470,14 +477,14 @@ test("Side-by-Side shows two equal step cards with independent progress, undo an
   await page.goto("/");
   await createRecipe(page, "Parallel butter cookies");
   await createRecipe(page, "Parallel cinnamon cookies");
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   await page.getByRole("button", { name: "Add event", exact: true }).click();
   await page.getByLabel("Event title").fill("Parallel baking session");
   for (const name of ["Parallel butter cookies", "Parallel cinnamon cookies"]) {
     await page.getByRole("checkbox", { name, exact: true }).check();
   }
   await page.getByRole("button", { name: "Save event" }).click();
-  await navigation(page, "Home").click();
+  await navigation(page, "Today").click();
   const event = page.locator(".today-event-card").filter({ hasText: "Parallel baking session" });
   await event.getByRole("button", { name: "Start baking" }).click();
   await page.getByRole("radio", { name: /^Side-by-Side/ }).check();
@@ -531,7 +538,7 @@ test("single recipe step cards keep the same height after advancing", async ({ p
     "Repeat the mixing action carefully before setting the dough aside.");
   await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("Ready for Testing");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await page.getByRole("button", { name: "Start baking" }).first().click();
+  await startForm(page).first().click();
   await page.getByRole("button", { name: "Begin session" }).click();
   const step = page.locator(".bake-current-step");
   const firstHeight = await step.evaluate((node) => node.getBoundingClientRect().height);
@@ -546,7 +553,7 @@ test("clears selected test baking sessions, preserves recipes, and allows restor
   await page.goto("/");
   for (const name of ["Practice bake cookies", "Practice bake cinnamon rolls"]) {
     await createRecipe(page, name);
-    await page.getByRole("button", { name: "Start baking" }).first().click();
+    await startForm(page).first().click();
     await page.getByText("Session details").click();
     await page.getByLabel("Session name").fill("Test session for " + name);
     await page.getByRole("button", { name: "Begin session" }).click();
@@ -571,7 +578,7 @@ test("clears selected test baking sessions, preserves recipes, and allows restor
   await expect(page.getByText("Cleared sessions (2)")).toBeVisible();
 
   await navigation(page, "Photos").click();
-  await expect(page.getByRole("heading", { name: "No batches ready for photos" })).toBeVisible();
+  await expect(page.getByText("No finished batches to photograph.", { exact: true })).toBeVisible();
   await navigation(page, "Recipes").click();
   await expect(page.locator(".recipe-card").filter({ hasText: "Practice bake cookies" })).toBeVisible();
   await expect(page.locator(".recipe-card").filter({ hasText: "Practice bake cinnamon rolls" })).toBeVisible();

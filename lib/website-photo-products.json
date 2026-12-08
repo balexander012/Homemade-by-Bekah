@@ -1,0 +1,59 @@
+[
+  {
+    "id": "jumbo-chocolate-chip",
+    "label": "Chocolate Chip",
+    "description": "Chocolate chip cookies with golden edges and soft centers."
+  },
+  {
+    "id": "chocolate-espresso-cookie",
+    "label": "Chocolate Espresso",
+    "description": "Rich chocolate with a roasty espresso finish."
+  },
+  {
+    "id": "birthday-cake-cookie",
+    "label": "Birthday Cake",
+    "description": "A cookie with the sweet flavor of classic birthday cake."
+  },
+  {
+    "id": "mm-cookie",
+    "label": "M&M",
+    "description": "Soft centers with a little crunch from the M&Ms."
+  },
+  {
+    "id": "classic-cinnamon-rolls",
+    "label": "Traditional Cinnamon Rolls",
+    "description": "Soft, homemade cinnamon rolls with layers of buttery cinnamon-sugar filling, finished with a sweet glaze.",
+    "priceCents": 1200
+  },
+  {
+    "id": "classic-sourdough",
+    "label": "Classic Sourdough Sandwich Loaf",
+    "priceCents": 1000
+  },
+  {
+    "id": "rosemary-sea-salt",
+    "label": "Rosemary Sea Salt Sourdough Sandwich Loaf",
+    "priceCents": 1000
+  },
+  {
+    "id": "jalapeno-cheddar",
+    "label": "Jalapeño Cheddar Sourdough Sandwich Loaf",
+    "priceCents": 1400
+  },
+  {
+    "id": "chocolate-espresso-sourdough",
+    "label": "Chocolate Espresso Sourdough Sandwich Loaf",
+    "priceCents": 1400
+  },
+  {
+    "id": "mini-cookie-jars",
+    "label": "16 oz Mini Cookie Jars",
+    "description": "Contains approximately 12 mini cookies in a 16 oz jar. Choose Chocolate Chip, Chocolate Espresso, Birthday Cake, or M&M.",
+    "priceCents": 1200
+  },
+  {
+    "id": "chocolate-strawberry-rolls",
+    "label": "Chocolate Strawberry Cinnamon Rolls",
+    "description": "Chocolate strawberry cinnamon rolls for Valentine’s Day."
+  }
+]

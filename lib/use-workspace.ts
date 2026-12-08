@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { type Doc, type Entry, type Kind, type Recipe, type Version, recipeSchema, canBake } from "./domain";
 import { approveVersion, ConflictError, emptyLibrary, loadWorkspace, saveRecord, saveVersion, validatedDocument } from "./store";
 import { sampleData } from "./sample";
+import { designWorkspace, kitchenPreview } from "./design-preview";
 import type { Receipt } from "@/components/recipe-review";
 
 type Pending = { base: number | null; entry: Entry; conflict?: boolean };
@@ -22,7 +23,7 @@ function readCache(key: string, demo: boolean): Snapshot {
   } catch {
     // An unreadable cache can be rebuilt from Supabase.
   }
-  return demo ? { ...sampleData(), queue: {} } : empty;
+  return demo ? { ...(kitchenPreview ? designWorkspace() : sampleData()), queue: {} } : empty;
 }
 
 export function useWorkspace(client: SupabaseClient | null, workspace: string, identity: string, demo: boolean) {

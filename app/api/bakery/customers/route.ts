@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
+import { smsSendEnabled } from "@/lib/bakery-sms";
 import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
-import { customerFilter, customerUpdate, type CustomerProfile, type CustomerRow } from "@/lib/bakery-customers";
+import { customerFilter, customerUpdate, type CustomerProfile, type CustomerRow, type CustomerSubscriberOverview } from "@/lib/bakery-customers";
 import { IntegrationError } from "@/lib/integration";
 
 async function authorize(request: Request) {
@@ -20,8 +22,12 @@ export async function GET(request: Request) {
       return Response.json({ customer }, { headers: privateHeaders });
     }
     const { query: search, page } = customerFilter.parse(Object.fromEntries(query));
-    const customers = await bakeryRpc<CustomerRow[]>("bakery_search_customers", { p_search: search, p_page: page });
-    return Response.json({ customers: customers.slice(0, 25), more: customers.length > 25 }, { headers: privateHeaders });
+    const [customers, counts] = await Promise.all([
+      bakeryRpc<CustomerRow[]>("bakery_search_customers", { p_search: search, p_page: page }),
+      bakeryFeatureEnabled("SUBSCRIBER_OVERVIEW") ? bakeryRpc<Pick<CustomerSubscriberOverview, "email" | "sms">>("bakery_subscriber_overview") : null,
+    ]);
+    const subscribers = counts ? { ...counts, emailSending: bakeryFeatureEnabled("BROADCASTS"), smsSending: smsSendEnabled() } : null;
+    return Response.json({ customers: customers.slice(0, 25), more: customers.length > 25, subscribers }, { headers: privateHeaders });
   } catch (error) { return bakeryFailure(error); }
 }
 

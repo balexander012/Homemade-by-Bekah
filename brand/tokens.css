@@ -65,12 +65,69 @@
   --touch-app: 64px;
   --content-max: 1200px;
   --measure: 68ch;
+  --size-kitchen-rail: 200px;
+  --size-kitchen-page: 1440px;
+  --size-kitchen-detail: 258px;
+  --size-step-copy: 26px;
+  --size-ingredient-number: 40px;
+  --size-timer-clock: 64px;
+  --size-overview-number: 28px;
+  --size-control-icon: 20px;
+  --size-note-copy: 15px;
+  --size-page-title: 48px;
+  --size-page-title-compact: 36px;
+  --size-dialog: 485px;
+  --size-rail-mark: 152px;
+  --size-splash-mark: 260px;
+  --duration-kitchen: 150ms;
   --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --font-sans: "Source Sans 3", "Source Sans Pro", -apple-system, "Segoe UI", system-ui, sans-serif;
   --font-body: "Source Sans 3", "Source Sans Pro", -apple-system, "Segoe UI", system-ui, sans-serif;
 }
 
-:root[data-theme="dark"] {
+[data-kitchen-theme="light"] {
+  --olive-700: #4A5530;
+  --olive-600: #5E6B3C;
+  --olive-300: #A7AF84;
+  --olive-100: #E3E5D2;
+  --walnut-600: #6B4A33;
+  --honey-500: #B88A3E;
+  --cream-50: #FAF6EC;
+  --linen-100: #F1EADB;
+  --paper-0: #FFFDF8;
+  --line-200: #DED3BE;
+  --ink-900: #2B2721;
+  --ink-600: #5F584D;
+  --on-brand: #FAF6EC;
+  --status-ready: #3F6B4A;
+  --status-warn: #8A5F14;
+  --status-danger: #9A3B26;
+  --status-info: #45606B;
+  --focus-ring: #4A5530;
+  --brand-primary: var(--olive-600);
+  --brand-primary-strong: var(--olive-700);
+  --brand-secondary: var(--walnut-600);
+  --background: var(--cream-50);
+  --background-sage: var(--olive-100);
+  --background-warm: var(--linen-100);
+  --surface: var(--paper-0);
+  --text-primary: var(--ink-900);
+  --text-secondary: var(--ink-600);
+  --border: var(--line-200);
+  --cal-baking: #5E6B3C;
+  --cal-testing: #8A5F14;
+  --cal-photo: #45606B;
+  --cal-order: #9A3B26;
+  --cal-shopping: #6B4A33;
+  --cal-packaging: #6E5A7E;
+  --cal-content: #2F6B6B;
+  --cal-business: #5F584D;
+  --shadow-1: 0 1px 2px rgba(43,39,33,0.08);
+  --shadow-2: 0 8px 24px rgba(43,39,33,0.10);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"], [data-kitchen-theme="dark"] {
   --olive-700: #C9D1A4;
   --olive-600: #B7C08F;
   --olive-300: #6E7A4C;

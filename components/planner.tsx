@@ -208,8 +208,8 @@ function TaskRow({ task, store }: { task: Entry<"task">; store: WorkspaceStore }
   </div>;
 }
 
-export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes }: {
-  today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
+export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes, embedded = false }: {
+  embedded?: boolean; today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
   start: (date: string, event?: Entry<"event">) => void; resume: (id: string) => void;
   showCalendar: (date: string) => void; showPhotos: () => void; showRecipes: () => void;
 }) {
@@ -253,15 +253,15 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
     <div className="actions"><Button type="submit">Save task</Button>
       <Button tone="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
   </form>;
-  return <div className="today-page">
-    <Heading title="Today’s Plan" detail={dateLabel(today)}>
-      <div className="actions today-page-actions">
-        <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
-        <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
-      </div>
-    </Heading>
+  const actions = <div className="actions today-page-actions">
+    <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
+    <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
+  </div>;
+  return <div className={embedded ? "today-page today-personal" : "today-page"}>
+    {embedded ? <header className="line"><h2>Today’s tasks</h2>{actions}</header>
+      : <Heading title="Today’s Plan" detail={dateLabel(today)}>{actions}</Heading>}
     {adding && <section className="panel stack compact today-task-add"><h2>New task</h2>{addTask}</section>}
-    {quiet ? <section className="today-quiet">
+    {quiet ? embedded ? null : <section className="today-quiet">
       <h2>Nothing urgent today</h2>
       <p className="muted">Plan a baking session or choose a recipe to work on.</p>
       <div className="actions"><Button onClick={() => edit(today)}>Plan a bake</Button>
@@ -279,7 +279,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
           const first = timers[0];
           return <article className="today-live-card" key={entry.id}>
             <div className="today-live-main">
-              <p className="eyebrow">Baking in progress</p>
+              {!embedded && <p className="eyebrow">Baking in progress</p>}
               <h3 title={entry.document.title}>{entry.document.title}</h3>
               <div className="today-live-progress">
                 <span>{completed} of {total} steps complete</span><span>{total ? Math.round(completed / total * 100) : 0}%</span>
@@ -287,7 +287,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
               <div className="today-progress-track" role="progressbar" aria-valuenow={completed}
                 aria-valuemin={0} aria-valuemax={total || 1} aria-label={"Progress for " + entry.document.title}>
                 <span style={{ width: (total ? completed / total * 100 : 0) + "%" }} /></div>
-              {step && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
+              {step && !embedded && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
               {first && <p className={"today-live-timer" + (first.deadline <= now ? " is-due" : "")}>
                 {first.deadline <= now ? "Timer overdue" : "Timer running"} · {first.label} · {timerTime(first.deadline - now)}
               </p>}
@@ -307,7 +307,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
                 edit={() => edit(day, entry)} start={() => start(day, entry)}
                 resume={running ? () => resume(running.id) : undefined} />;
             })}
-          </div> : <div className="today-schedule-empty">
+          </div> : embedded ? null : <div className="today-schedule-empty">
             <CalendarDays size={18}/><span>Nothing scheduled today.</span>
             <Button tone="ghost" onClick={() => edit(today)}>Add an event</Button>
           </div>}

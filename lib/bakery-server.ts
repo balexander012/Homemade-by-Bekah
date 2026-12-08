@@ -38,7 +38,7 @@ export function canViewMaterialCosts(actor: string) {
   return bakeryFeatureEnabled("INVENTORY_COSTING") && canViewBakeryFinance(actor);
 }
 
-function serverClient() {
+export function serverClient() {
   const edge = Boolean(process.env.DENO_DEPLOYMENT_ID);
   const url = edge ? process.env.SUPABASE_URL : supabaseUrl;
   const secret = edge ? edgeDatabaseSecret() : process.env.BAKERY_SUPABASE_SERVER_KEY;
