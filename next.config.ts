@@ -3,6 +3,7 @@ import { previewSupabaseAllowed } from "./lib/deployment-config";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  devIndicators: false,
   // Keep the public shell available, but never embed inherited production
   // credentials in a Preview bundle without an explicit staging match.
   ...(!previewSupabaseAllowed(process.env) && {

@@ -16,7 +16,7 @@ export function Money({ data }: { data: MoneyData }) {
   const shareOfSales = (amount: number) => summary.sales > 0 ? percent(new Decimal(amount).div(summary.sales).toNumber()) + " of sales" : undefined;
   const byId = new Map(ingredients.map((item) => [item.id,item]));
   const prices = purchases.filter(({ total_cents, pack_quantity }) => total_cents !== null && pack_quantity > 0);
-  return <div className="stack hb-page" aria-label="Operating results">
+  return <section className="stack hb-page" aria-label="Operating results">
     <div className="nb-money-top">
       <ProfitHero profit={summary.profit} kept={summary.kept} estimate={estimate} values={summary.days.map(({ sales, costs }) => new Decimal(sales).minus(costs).toNumber())}
         trend={change !== null ? `${change > 0 ? "+" : ""}${percent(change)} vs previous period` : undefined} />
@@ -80,5 +80,5 @@ export function Money({ data }: { data: MoneyData }) {
       })}</ul> : <p className="muted">No purchase prices have been recorded.</p>}
       <p className="nb-money-note">Tell the assistant the ingredient, quantity, unit and total you paid. Your prices update when you confirm the purchase.</p>
     </section>
-  </div>;
+  </section>;
 }

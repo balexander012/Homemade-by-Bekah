@@ -67,6 +67,8 @@ export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pi
   const [reloading, setReloading] = useState(0);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const lastOpened = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchDetails = useRef<HTMLDetailsElement>(null);
   const requestedOrder = useRef<string | undefined>(undefined);
 
   const request = useCallback(<T,>(query: URLSearchParams, update?: object, signal?: AbortSignal) =>
@@ -94,6 +96,21 @@ export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pi
       .finally(() => { if (!abort.signal.aborted) setListing(false); });
     return () => abort.abort();
   }, [client, filter, reloading, request]);
+
+  useEffect(() => {
+    function key(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (searchDetails.current) searchDetails.current.open = true;
+        searchInput.current?.focus();
+      } else if (event.key === "Escape" && document.activeElement === searchInput.current && searchInput.current) {
+        searchInput.current.value = "";
+        searchInput.current.form?.requestSubmit();
+      }
+    }
+    window.addEventListener("keydown",key);
+    return () => window.removeEventListener("keydown",key);
+  }, []);
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,10 +240,10 @@ export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pi
       <div className={`stack nb-order-index ${styles.orderIndex}`}>
         <SegmentedControl label="Orders" value={filter.view} options={[{ value: "upcoming", label: "Pickups" }, { value: "new", label: "New" }, { value: "all", label: "All" }] as const}
           onChange={(view) => { setBoard(false); setFilter({ ...filter, view, page: 0 }); }} />
-        <details className="nb-order-search" open={Boolean(filter.query || filter.date)}><summary>Search and filters</summary>
+        <details ref={searchDetails} className="nb-order-search" open={Boolean(filter.query || filter.date)}><summary>Search and filters <kbd>⌘K</kbd></summary>
         <form className="stack compact" key={JSON.stringify({ ...filter, page: 0 })} onSubmit={search}>
           <div className={styles.orderFilters}>
-            <Field label="Search orders"><input name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
+            <Field label="Search orders"><input ref={searchInput} name="query" type="search" maxLength={100} placeholder="Customer, reference or product" defaultValue={filter.query} /></Field>
             <Field label="Show"><select name="view" defaultValue={filter.view} onChange={(event) => event.currentTarget.form?.requestSubmit()}>
               {orderViews.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
           </div>
@@ -269,6 +286,13 @@ export function BakeryOrderHistory({ client, workspace, back, initialOrderId, pi
                   lastOpened.current = event.currentTarget;
                   openDetails(order.id);
                 }} aria-label={`View order for ${order.buyer}`} aria-current={selected?.id === order.id ? "true" : undefined}
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                    const selector = '.nb-order-line button[aria-describedby]';
+                    const list = Array.from(event.currentTarget.closest(".nb-order-index")?.querySelectorAll<HTMLButtonElement>(selector) ?? []);
+                    const target = list[list.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : -1)];
+                    if (target) { event.preventDefault(); target.focus(); }
+                  }}
                   aria-describedby={`pickup-time-${order.id} pickup-items-${order.id} pickup-status-${order.id}`}>
                   <time id={`pickup-time-${order.id}`} dateTime={order.pickup_at} className={styles.numeric}>{hour} <small>{meridiem}</small></time>
                   <span className={styles.orderSummary}><strong>{order.buyer}</strong>
@@ -329,12 +353,13 @@ function OrderDetails({ order, busy, back, step, completePickup, manualSave, ava
     <h3>Items</h3>
     <ul className={styles.dividedList}>{order.items.map((line) => {
       const extras = provider?.lines?.find((item) => item.id === line.id);
+      const gross = extras?.grossCents ?? (line.unitCents === undefined ? null : line.unitCents * line.quantity);
       const flavorCount = Object.entries(line.cookieAllocation ?? {});
       const flavorNote = flavorCount.length
         ? flavorCount.map(([flavor, count]) => `${count} × ${flavor}`).join(", ")
         : line.miniJarFlavor || extras?.note;
       return <li className={styles.itemDetail} key={line.id}>
-        <strong className="nb-order-item"><b>{line.quantity}</b> {line.label}</strong>
+        <strong className="nb-order-item"><b>{line.quantity}</b><span>{line.label}</span>{gross !== null && <span className="nb-order-line-price">{currency.format(gross / 100)}</span>}</strong>
         {remaining(order, line) < line.quantity && <small className="muted">{line.quantity - remaining(order, line)} canceled</small>}
         {flavorNote && !line.label.toLowerCase().includes(flavorNote.toLowerCase()) && <small>{flavorNote}</small>}
         {(extras?.modifiers?.length ?? 0) > 0 && <ul>{extras!.modifiers.map((modifier) =>
@@ -342,6 +367,8 @@ function OrderDetails({ order, busy, back, step, completePickup, manualSave, ava
       </li>;
     })}</ul>
     <p className="nb-order-total"><strong>Total</strong><strong>{currency.format(order.total / 100)}</strong></p>
+    <p className="muted">{paymentStatus(order)}{(provider?.paymentCreatedAt || manual?.received_at) &&
+      " · " + pickupLabel((provider?.paymentCreatedAt ?? manual?.received_at)!)}</p>
     {order.email && <a className="nb-pill hb-tap" data-tone="secondary" href={`mailto:${encodeURIComponent(order.email)}`}>Message</a>}
     {(provider?.instructions || manual?.instructions) && <p className="nb-order-note"><strong>Pickup instructions</strong> {provider?.instructions ?? manual?.instructions}</p>}
     <details className={styles.disclosure}><summary>Payment and contact</summary>

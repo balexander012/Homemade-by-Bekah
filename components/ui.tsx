@@ -1,7 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 export function Button({ tone = "primary", className = "", type = "button", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "primary" | "secondary" | "ghost" }) {
-  return <button type={type} className={`hb-btn hb-btn--app hb-btn--${tone} ${className}`} {...props} />;
+  return <button type={type} className={`hb-btn hb-btn--app hb-tap hb-btn--${tone} ${className}`} {...props} />;
 }
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field">{label}{children}</label>;

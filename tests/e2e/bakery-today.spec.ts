@@ -26,9 +26,10 @@ test("Today shows paid pickup details and completes a practice pickup without le
 test("desktop keeps the bake list and pickup schedule side by side", async ({ page }, info) => {
   test.skip(info.project.name !== "iPad viewport", "Desktop is checked once.");
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
   const bake = page.getByRole("heading", { name: "What to bake" });
-  const pickup = page.getByRole("heading", { name: "Pickup schedule" });
+  const pickup = page.getByRole("heading", { name: "Pickups", exact: true });
   await expect(bake).toBeVisible();
   await expect(pickup).toBeVisible();
   const first = await bake.boundingBox();
@@ -36,5 +37,5 @@ test("desktop keeps the bake list and pickup schedule side by side", async ({ pa
   expect(first).not.toBeNull();
   expect(second).not.toBeNull();
   expect(second!.x).toBeGreaterThan(first!.x);
-  expect(second!.y).toBe(first!.y);
+  expect(Math.abs(second!.y - first!.y)).toBeLessThan(1);
 });

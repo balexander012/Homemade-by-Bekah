@@ -39,7 +39,7 @@ const units: Record<string, [string, string]> = {
   count: ["each","1"], piece: ["each","1"], pieces: ["each","1"],
 };
 const normalizeUnit = (unit: string) => unit.toLowerCase().trim().replace(/\./g, "").replace(/\s+/g, " ");
-export const itemKey = (name: string) => name.toLowerCase().trim().normalize("NFKC").replace(/\b([a-z]{3,}[^s])s\b/g, "$1").replace(/\s+/g, " ");
+export const itemKey = (name: string) => name.toLowerCase().trim().normalize("NFKC").replace(/\b([a-z]+(?:ch|sh|ss|x|z))es\b/g, "$1").replace(/\b([a-z]{2,})ies\b/g, "$1y").replace(/\b([a-z]{3,}[^s])s\b/g, "$1").replace(/\s+/g, " ");
 const itemNames = (item: CostItem, input: CostInputs) => [item.name, ...item.aliases,
   ...input.conversions.filter((entry) => entry.item === item.id).map((entry) => entry.name)];
 
@@ -134,7 +134,7 @@ export type PaidCostOrder = { id: string; day: string; buyer: string; total: num
   paymentMethod: "cash" | "external" | null; collected: number | null;
   providerLines: { id: string; grossCents?: number | null }[] | null;
   manualLines: { unitCents?: number }[] | null;
-  lines: { id: string; label: string; quantity: number }[];
+  lines: { id: string; label: string; quantity: number; unitCents?: number }[];
   materials: OrderMaterialCost | null };
 export type MoneyDay = { date: string; sales: number; costs: number };
 export function moneyTotals(orders: PaidCostOrder[], from: string, through: string, products: ProductCost[]) {
@@ -164,7 +164,7 @@ export function moneyTotals(orders: PaidCostOrder[], from: string, through: stri
     day.sales = day.sales.plus(net);
     day.cost = day.cost.plus(ingredientCost).plus(packageCost).plus(orderFee);
     const lines = order.lines.map((line, index) => {
-      const manual = order.manualLines?.[index]?.unitCents;
+      const manual = line.unitCents ?? order.manualLines?.[index]?.unitCents;
       const gross = order.providerLines?.find(({ id }) => id === line.id)?.grossCents ??
         (manual != null ? new Decimal(manual).mul(line.quantity).toNumber() : null);
       return { ...line, gross };

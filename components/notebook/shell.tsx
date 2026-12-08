@@ -43,20 +43,21 @@ export function NotebookShell({ page, pageKey, open, badges, baking, session, ch
   const active = (tab: NotebookPage) => page === tab || (tab === "Recipes" && page === "Ideas")
     || (tab === "Menu" && more);
   const navButton = ({ tab, label, icon: Icon }: (typeof primaryPages)[number] | (typeof businessPages)[number] | (typeof phonePages)[number], mobile = false) =>
-    <button className="nb-nav-item hb-tap" type="button" key={tab} aria-current={active(tab) ? "page" : undefined} onClick={() => open(tab)}>
+    <button className="nb-nav-item hb-tap" type="button" key={tab} aria-label={label} aria-describedby={!mobile && badges[tab] ? `nb-badge-${tab}` : undefined} aria-current={active(tab) ? "page" : undefined} onClick={() => open(tab)}>
       <Icon size={mobile ? 22 : 20} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
-      {!mobile && Boolean(badges[tab]) && <small>{badges[tab]}</small>}
+      {!mobile && Boolean(badges[tab]) && <small id={`nb-badge-${tab}`}>{badges[tab]}</small>}
     </button>;
   const resume = baking && <button className="nb-resume hb-tap persistent-bake" data-done={baking.done} type="button" onClick={baking.open}>
     <span className="nb-resume-icon"><Timer size={18} aria-hidden="true" /></span>
     <span><strong>Resume baking</strong>{baking.label && <small>{baking.label}</small>}</span>
     {baking.clock && <span className="nb-resume-clock"><span>{baking.label} · </span>{baking.clock}</span>}
   </button>;
-  return <CompactProvider compact={compact}><div className="nb-shell" data-compact={compact} data-session={Boolean(session)} data-resume={Boolean(baking)}>
+  return <CompactProvider compact={compact}><div className="nb-shell" data-compact={compact} data-session={Boolean(session)} data-kitchen-theme={session ? "dark" : undefined} data-resume={Boolean(baking)}>
     <a href="#workspace" className="skip">Skip to content</a>
     {!session && <aside className="nb-sidebar">
       <div className="nb-brand"><Brand /></div>
       <nav className="nb-sidebar-list hb-scroll" aria-label="Main navigation">
+        <p className="nb-business-label nb-main-label">Main</p>
         {primaryPages.map((entry) => navButton(entry))}
         <p className="nb-business-label">Business</p>
         {businessPages.map((entry) => navButton(entry))}

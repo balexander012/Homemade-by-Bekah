@@ -39,6 +39,7 @@ beforeAll(async () => {
     create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
     create table public.workspaces(id uuid primary key);
+    create table public.baking_audit(workspace_id uuid,actor uuid,oauth_client text,relation_name text,row_id uuid,action text);
     create table public.workspace_members(workspace_id uuid references public.workspaces, user_id uuid references auth.users, role text not null default 'admin');
     create table public.recipe_versions(id uuid primary key,workspace_id uuid references public.workspaces, document jsonb);
     create table public.recipe_approvals(workspace_id uuid references public.workspaces,version_id uuid references public.recipe_versions);
@@ -80,6 +81,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070035_chronological_pickup_lists.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070036_subscriber_overview.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/20261208154819_finance_activity.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261208173900_notebook_purchase_costs.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -95,7 +97,7 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 49, total: 49 });
+  expect(protection.rows[0]).toEqual({ protected: 51, total: 51 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
@@ -1494,4 +1496,44 @@ it("shows only confirmed subscribers within the requested workspace and protects
   try {
     await expect(invoke("subscriber_overview", bakery)).rejects.toMatchObject({ code: "42501" });
   } finally { await db.exec("reset role"); }
+});
+
+it("adds a receipt once, maintains the weighted average through counts, and scopes costs to members", async () => {
+  const item = randomUUID();
+  const receipt = randomUUID();
+  await invoke("add_inventory_item", workspace, actor, item, { name: "Notebook test butter", unit: "g", kind: "ingredient" });
+  await invoke("move_inventory", workspace, actor, item, randomUUID(), 0, { kind: "count", quantity: 0 });
+  const purchase = { itemId: item, revision: 1, cents: "2196", baseQuantity: "1814.36948", quantity: 4,
+    unit: "lb", day: "2026-12-08", store: "Test store", source: "app" };
+  await invoke("log_notebook_purchase",workspace,actor,receipt,purchase);
+  await invoke("log_notebook_purchase",workspace,actor,receipt,purchase);
+  const results = await db.query<{ purchases: number; audit: number }>(`select
+    (select count(*)::int from bakery.notebook_purchases where id=$1) as purchases,
+    (select count(*)::int from public.baking_audit where row_id=$1) as audit`,[receipt]);
+  expect(results.rows[0]).toEqual({ purchases: 1, audit: 1 });
+  const before = await invoke<import("../lib/notebook-costs").CostInputs>("notebook_cost_inputs",workspace,actor);
+  expect(Number(before.items.find(({ id }) => id === item)?.average)).toBeCloseTo(.012103,6);
+  await invoke("move_inventory",workspace,actor,item,randomUUID(),2,{ kind: "count",quantity:2000 });
+  const after = await invoke<import("../lib/notebook-costs").CostInputs>("notebook_cost_inputs",workspace,actor);
+  expect(Number(after.items.find(({ id }) => id === item)?.average)).toBeCloseTo(.012103,6);
+  expect(await invoke("notebook_cost_inputs",workspace,outsider)).toBeNull();
+  await expect(invoke("log_notebook_purchase",workspace,outsider,randomUUID(),purchase)).rejects.toThrow("Workspace access");
+  await expect(invoke("log_notebook_purchase",workspace,actor,randomUUID(),purchase)).rejects.toThrow("Preview the purchase again");
+});
+
+it("freezes the historical material record at pickup rather than applying later receipt prices", async () => {
+  const frozen = randomUUID();
+  await db.query(`insert into bakery.orders(id,workspace,buyer,email,pickup_at,items,total,test,status)
+    values($1,$2,'Fixture Customer','fixture@example.test','2090-12-08T18:00:00Z',
+    '[{"id":"loaf","label":"Loaf","quantity":1,"mapping":null}]',2100,false,'paid')`,[frozen,workspace]);
+  await db.query("update bakery.orders set picked_up_at=now() where id=$1",[frozen]);
+  const initial = await db.query<{ snapshot: unknown }>("select snapshot from bakery.notebook_order_cost_snapshots where order_id=$1",[frozen]);
+  expect(initial.rows).toHaveLength(1);
+  const stock = randomUUID();
+  await invoke("add_inventory_item",workspace,actor,stock,{name:"Snapshot fixture flour",unit:"g",kind:"ingredient"});
+  await invoke("move_inventory",workspace,actor,stock,randomUUID(),0,{kind:"count",quantity:0});
+  await invoke("log_notebook_purchase",workspace,actor,randomUUID(),{ itemId:stock, revision:1, cents:"1000",
+    baseQuantity:"1000",quantity:1,unit:"kg",day:"2026-12-08",source:"app" });
+  const report = await invoke<import("../lib/notebook-costs").PaidCostOrder[]>("notebook_paid_orders",workspace,actor,"2090-12-08","2090-12-08");
+  expect(report.find(({ id }) => id === frozen)?.materials).toEqual(initial.rows[0].snapshot);
 });

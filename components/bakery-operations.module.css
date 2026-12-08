@@ -98,9 +98,15 @@
   border-radius: var(--radius-md);
 }
 
-.orderRow[aria-current="true"],
+.orderRow[aria-current="true"] {
+  background: var(--background-sage);
+}
+
+@media (hover: hover) {
+
 .orderRow:hover:not(:disabled) {
   background: var(--background-sage);
+}
 }
 
 .orderSummary {
@@ -274,6 +280,9 @@
   overflow-wrap: anywhere;
 }
 
+@media (hover: hover) {
+
 .customerRow:hover:not(:disabled) {
   background: var(--background-sage);
+}
 }

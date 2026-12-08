@@ -5,6 +5,7 @@ import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Package, 
 import { addDays, dateLabel, easternDate, zone } from "@/lib/domain";
 import { pickupLabel, remaining, type Dashboard, type Order, type productionPlan, type PublicAvailability, type SquareSyncStatus } from "@/lib/bakery-orders";
 import type { OrderingDisplay } from "@/lib/ordering-display";
+import { useCompact } from "./notebook/compact";
 import { StatStrip, StatusBanner, StatusDot } from "./notebook/primitives";
 import { Button, Status } from "./ui";
 
@@ -77,6 +78,10 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   openProduction?: (day: string, batch?: string) => void;
   markPickup: (id: string) => Promise<boolean>; orderTools: (order: Order) => ReactNode;
 }) {
+  const compact = useCompact();
+  const displayRevenue = revenue && new Intl.NumberFormat("en-US", { style: "currency", currency: "USD",
+    maximumFractionDigits: revenue.cents % 100 === 0 ? 0 : 2, notation: compact && revenue.cents >= 100_000 ? "compact" : "standard",
+  }).format(revenue.cents / 100);
   const [selection, setSelection] = useState<Selected | null>();
   const detail = useRef<HTMLElement>(null);
   const [allBakes, exposeBakes] = useState(false);
@@ -130,7 +135,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     </div>
     <StatStrip items={[
       { label: "Orders", value: confirmed.length },
-      { label: "Sales", value: revenue ? (revenue.partial ? "≈" : "") + usd.format(revenue.cents / 100) : "—" },
+      { label: "Sales", value: revenue ? <span title={usd.format(revenue.cents / 100)}>{revenue.partial ? "≈" : ""}{displayRevenue}</span> : "—" },
       { label: "To bake", value: toBake },
       { label: "Pickups", value: weekPickups.length },
     ]} />

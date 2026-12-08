@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { Switch } from "./notebook/primitives";
 import { Button, message } from "./ui";
 
 const key = process.env.NEXT_PUBLIC_BAKERY_VAPID_KEY;
 
-export function BakeryAlerts({ client }: { client: SupabaseClient }) {
+export function BakeryAlerts({ client, compact = false }: { client: SupabaseClient; compact?: boolean }) {
   const [subscribed, setSubscribed] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,6 +86,11 @@ export function BakeryAlerts({ client }: { client: SupabaseClient }) {
     } finally { setBusy(false); }
   }
 
+  if (compact) return <>
+    <div className="nb-setting-row"><span><strong>New orders</strong><small>{enabled ? "Push alerts on this device" : "Push alerts require a supported, configured device"}</small></span>
+      <Switch label="New order alerts" checked={subscribed} disabled={!enabled || busy} onChange={() => void change()} /></div>
+    {notice && <p role="status" className="nb-setting-row">{notice}</p>}
+  </>;
   if (!key) return <p className="muted">Owner order alerts are unavailable.</p>;
   return <div className="stack">{enabled ? <div className="line">
     <p>Order alerts {subscribed ? "on" : "off"} for this device</p>

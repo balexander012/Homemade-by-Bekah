@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { imageAccept, uploadPhoto } from "@/lib/images";
+import { BakeryAlerts } from "./bakery-alerts";
 import { Photo } from "./photos";
 import { categories, ideaStatuses, type Doc, type Entry } from "@/lib/domain";
 import { defaultPolicies } from "@/lib/sample";
@@ -14,9 +15,10 @@ import { Button, Field, Heading, Status, message } from "./ui";
 export type Theme = "system" | "light" | "dark";
 const emptyIdea: Doc<"idea"> = { name: "", description: "", category: "Cookies", link: "", notes: "", priority: "Normal", status: "Idea" };
 
-export function More({ store, theme, setTheme, signOut, demo, createRecipe, schedule, client, workspace, alerts, alertMessage, toggleAlerts, advanced, section = "settings" }: {
+export function More({ store, theme, setTheme, signOut, demo, createRecipe, schedule, client, workspace, alerts, alertMessage, toggleAlerts, pickupAlerts, togglePickupAlerts, advanced, section = "settings" }: {
   store: WorkspaceStore; client: SupabaseClient | null; workspace: string; theme: Theme; setTheme: (theme: Theme) => void; signOut: () => void; demo: boolean;
   alerts: boolean; alertMessage: string; toggleAlerts: () => void;
+  pickupAlerts: boolean; togglePickupAlerts: () => void;
   advanced?: { name: string; open: () => void }[];
   createRecipe: (name: string) => void; schedule: (name: string, date?: string) => void; section?: "settings" | "ideas";
 }) {
@@ -33,7 +35,7 @@ export function More({ store, theme, setTheme, signOut, demo, createRecipe, sche
     setImage(undefined);
   };
   const patch = (partial: Partial<Doc<"idea">>) => { if (editor) setEditor({ ...editor, document: { ...editor.document, ...partial } }); };
-  return <>{section === "ideas" ? <Heading title="Recipe ideas" /> : <PageHeader title="Settings" eyebrow="Make it yours" />}<div className="stack">
+  return <>{section === "ideas" ? <Heading title="Recipe ideas" /> : <PageHeader title="Settings" eyebrow="Preferences and account" />}<div className="stack">
     {section === "ideas" && <section className="panel stack"><div className="panel-head"><div><h2>Recipe ideas</h2><p className="muted" style={{ margin: 0 }}>Products to try, even before there is a recipe.</p></div><Button onClick={() => save()}>Add idea</Button></div>
       {editor && <form className="row stack" onSubmit={async (e) => {
         e.preventDefault();
@@ -82,13 +84,13 @@ export function More({ store, theme, setTheme, signOut, demo, createRecipe, sche
           </select></label>
       </Card></section>
       <section><SectionLabel>Notifications</SectionLabel><Card grouped>
-        <div className="nb-setting-row"><span><strong>New orders</strong><small>Managed through order alerts</small></span>
-          <button className="nb-text-action" type="button" onClick={advanced?.find(({ name }) => name === "Website settings")?.open}>Manage</button></div>
+        {client ? <BakeryAlerts client={client} compact /> : <div className="nb-setting-row"><span><strong>New orders</strong>
+          <small>Sign in to enable push alerts</small></span><Switch label="New order alerts" checked={false} disabled onChange={() => {}} /></div>}
         <div className="nb-setting-row"><span><strong>Baking timers</strong><small>Alerts on this device when allowed</small></span>
           <Switch label={alerts ? "Turn off timer notifications" : "Enable timer notifications"} checked={alerts} onChange={toggleAlerts} /></div>
         {alertMessage && <p role="status" className="nb-setting-row">{alertMessage}</p>}
-        <div className="nb-setting-row"><span><strong>Pickup reminders</strong><small>Managed through pickup and email settings</small></span>
-          <button className="nb-text-action" type="button" onClick={advanced?.find(({ name }) => name === "Website settings")?.open}>Manage</button></div>
+        <div className="nb-setting-row"><span><strong>Pickup reminders</strong><small>Same-day reminders while the kitchen is open</small></span>
+          <Switch label="Pickup reminders" checked={pickupAlerts} disabled={!client} onChange={togglePickupAlerts} /></div>
       </Card></section>
       <section><SectionLabel>Bakery</SectionLabel><Card grouped>
         <div className="nb-setting-row"><span><strong>Pickup location</strong><small>Shared privately after ordering</small></span><StatusDot>Private</StatusDot></div>

@@ -76,8 +76,11 @@ const categoryToken: Record<string, string> = {
 export const categoryColor = (category: string) => ({ "--cat": `var(--cal-${categoryToken[category] ?? "baking"})` }) as CSSProperties;
 function weekStart(day: string) { return addDays(day, -new Date(`${day}T12:00:00Z`).getUTCDay()); }
 
-export function Calendar({ day, setDay, today, store, edit, start }: {
-  day: string; setDay: (day: string) => void; today: string; store: WorkspaceStore;
+type GeneratedEvent = { id: string; date: string; time?: string; title: string; detail: string;
+  color: "bake" | "pickup" | "website"; open: () => void };
+
+export function Calendar({ day, setDay, today, store, edit, start, generated = [] }: {
+  generated?: GeneratedEvent[]; day: string; setDay: (day: string) => void; today: string; store: WorkspaceStore;
   edit: (date: string, event?: Entry<"event">) => void; start: (date: string, event: Entry<"event">) => void;
 }) {
   const [view, setView] = useState<typeof views[number]>("Week");
@@ -96,6 +99,10 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
   const title = view === "Month" ? dateLabel(day, { year: "numeric", month: "long" }) : view === "Week" ?
     `${dateLabel(days[0], { month: "short", day: "numeric" })} – ${dateLabel(days[6], { month: "short", day: "numeric" })}` : dateLabel(day, { weekday: "long", month: "long", day: "numeric" });
   const limit = view === "Week" ? 6 : 2;
+  const agenda = upcoming(events, day, 1);
+  const generatedToday = generated.filter(({ date }) => date === day)
+    .sort((a,b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const plannerClock = new Intl.DateTimeFormat("en-US",{ timeZone:"America/New_York", hour:"numeric", minute:"2-digit" });
   return <><header className="nb-page-header"><div><p>{dateLabel(day, { year: "numeric", month: "long" })}</p><h1>Planner</h1></div>
     <button className="nb-pill hb-tap" type="button" onClick={() => edit(day)}><Plus size={18} /> Add event</button></header>
     <div className="stack">
@@ -118,25 +125,33 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
               if (Math.abs(distance) > 55) move(distance > 0 ? -1 : 1);
             }
             swipe.current = null;
-          }}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
+          }}>{view === "Month" && ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
           {visible.map((date) => {
             const items = events.filter(({ document }) => occurs(document, date));
+            const generatedOnDay = generated.filter((entry) => entry.date === date);
             const outside = view === "Month" && date.slice(0, 7) !== day.slice(0, 7);
             const classes = [outside ? "muted" : "", date === today ? "is-today" : "", date < today ? "is-past" : ""].filter(Boolean).join(" ");
             return <button key={date} type="button" className={classes || undefined} aria-pressed={date === day}
-              aria-label={`${dateLabel(date)}${items.length ? `, ${items.length} events` : ""}`} onClick={() => setDay(date)}>
+              aria-label={`${dateLabel(date)}${items.length + generatedOnDay.length ? `, ${items.length + generatedOnDay.length} events` : ""}`} onClick={() => setDay(date)}>
+              {view === "Week" && <span className="nb-weekday">{dateLabel(date,{ weekday:"short" })}</span>}
               <span className="date-num">{Number(date.slice(8))}</span>
               {items.slice(0, limit).map(({ id, document }) => <span key={id} className={`cal-bar ${document.status === "Draft" ? "draft" : ""}`}
                 style={categoryColor(document.category)} aria-hidden="true">{document.start ? `${document.start} ` : ""}{document.title}</span>)}
               {items.length > limit && <span className="cal-more" aria-hidden="true">+{items.length - limit} more</span>}
-              {items.length > 0 && <span className="cal-dot" style={{ background: `var(--cal-${categoryToken[items[0].document.category] ?? "baking"})` }} aria-hidden="true" />}
+              <span className="nb-week-dots" aria-hidden="true">
+                {items.slice(0,3).map(({ id, document }) => <i key={id} style={categoryColor(document.category)} />)}
+                {generatedOnDay.slice(0,Math.max(0,3-items.length)).map((entry) => <i key={entry.id} data-kind={entry.color} />)}
+              </span>
             </button>;
           })}
         </div>}
       </section>
-      <section className="stack"><h2>{dateLabel(day)}</h2>
-        {upcoming(events, day, 1).map(({ entry }) => <EventCard key={entry.id} entry={entry} day={day} store={store} edit={() => edit(day, entry)} start={() => start(day, entry)} />)}
-        {!upcoming(events, day, 1).length && <div className="panel empty-state"><p className="muted">Nothing planned.</p>
+      <section className="stack"><h2>{day === today ? "Today, " + dateLabel(day,{ month:"short", day:"numeric" }) : dateLabel(day)}</h2>
+        {generatedToday.map((entry) => <button key={entry.id} className="nb-agenda-row hb-tap" type="button" data-kind={entry.color} onClick={entry.open}>
+          <span>{entry.time ? plannerClock.format(new Date(entry.time)) : "Any time"}</span><i aria-hidden="true"/><span><strong>{entry.title}</strong><small>{entry.detail}</small></span>
+        </button>)}
+        {agenda.map(({ entry }) => <EventCard key={entry.id} entry={entry} day={day} store={store} edit={() => edit(day, entry)} start={() => start(day, entry)} />)}
+        {!agenda.length && !generatedToday.length && <div className="panel empty-state"><p className="muted">Nothing planned.</p>
           <Button tone="secondary" onClick={() => edit(day)}><Plus size={20} /> Add event for this day</Button></div>}
       </section>
     </div>

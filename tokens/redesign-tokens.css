@@ -113,5 +113,21 @@
   --notebook-tint-3: #E6DCC8;
   --notebook-tint-4: #F1E3DA;
   --notebook-dashed-border: #B8AE9C;
-  --notebook-on-olive: #FAF6EC;
+  --notebook-cream: #FAF6EC;
+  --notebook-on-olive: var(--notebook-cream);
+}
+
+:root[data-theme="dark"], [data-kitchen-theme="dark"] {
+  --notebook-on-olive: var(--dark-bg);
+  --divider-soft: var(--dark-border);
+  --honey-100: color-mix(in srgb,var(--dark-warn) 16%,var(--dark-surface));
+  --slate-100: color-mix(in srgb,var(--status-info) 14%,var(--dark-surface));
+  --danger-100: color-mix(in srgb,var(--status-danger) 16%,var(--dark-surface));
+  --chart-1: var(--dark-olive);
+  --chart-2: var(--dark-warn);
+  --chart-3: var(--walnut-600);
+  --chart-4: var(--status-info);
+  --notebook-tint-2: color-mix(in srgb,var(--dark-warn) 10%,var(--dark-surface));
+  --notebook-tint-3: color-mix(in srgb,var(--walnut-600) 14%,var(--dark-surface));
+  --notebook-tint-4: color-mix(in srgb,var(--status-danger) 10%,var(--dark-surface));
 }

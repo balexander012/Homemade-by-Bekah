@@ -192,6 +192,7 @@ export function PhotographyStudio({ client, workspace, online }: {
     if (galleryHold.current !== null) clearTimeout(galleryHold.current);
     galleryHold.current = null;
   }
+  const [removePhoto, setRemovePhoto] = useState<string>();
   const [confirm, setConfirm] = useState<StudioAction>();
   const [visibleCount, setVisibleCount] = useState(18);
   const camera = useRef<HTMLInputElement>(null);
@@ -365,7 +366,7 @@ export function PhotographyStudio({ client, workspace, online }: {
   }
 
   return <section className={style.studio} aria-label="Photography library">
-    <div className={style.toolbar}>
+    <div className={style.toolbar + " nb-photo-capture"}>
       <input ref={camera} type="file" accept="image/*" capture="environment" hidden
         onChange={(event) => { void enqueue(event.currentTarget.files); event.currentTarget.value = ""; }} />
       <input ref={picker} type="file" accept={photoAccept} multiple hidden
@@ -391,35 +392,46 @@ export function PhotographyStudio({ client, workspace, online }: {
     </section>}
     {!canUpload && records && <p className="muted">Website photo publishing is awaiting setup.</p>}
     {!online && queue.length > 0 && <p className="muted">Reconnect to save the selected photos.</p>}
-    {canUpload && <div className={style.toolbar}>
+    {canUpload && product && <div className={style.toolbar}>
+      <Button tone="ghost" onClick={() => selectProduct("")}>Back to galleries</Button>
       <Field label="Website product"><select value={productId} disabled={busy || Boolean(progress)}
         onChange={(event) => selectProduct(event.currentTarget.value)}>
-        <option value="">Choose a product</option>
         {records?.products.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select></Field>
-      {product && !choosing && <Button tone="secondary" disabled={!availablePositions} onClick={() => beginChoosing()}>Add photos to gallery</Button>}
     </div>}
-    {canUpload && !choosing && <details className="website-photo-picker" open={!product}>
-      <summary>Browse website products</summary>
-      <Field label="Find a website product"><input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} /></Field>
-      {!matchingProducts.length && <p className="muted">No products match this search.</p>}
-      <ul className="website-product-grid">
-        {matchingProducts.map((candidate) => {
-          const record = records?.galleries.find(({ productId: linked }) => linked === candidate.id);
-          const cover = (drafts[candidate.id]?.entries ?? record?.draft ?? [])[0] ?? record?.live[0];
-          const photo = cover && photos.get(cover.photoId);
-          const fallback = !photo && storefrontProductImage(candidate.id);
-          return <li key={candidate.id}><button type="button" className="website-product-tile"
-            aria-pressed={productId === candidate.id} disabled={busy || Boolean(progress)} onClick={() => selectProduct(candidate.id)}>
-            {photo ? <StudioThumbnail client={client} photo={photo} /> : <span className="product-photo-placeholder">
-              {fallback ? <img src={fallback} alt="" loading="lazy" /> : <Images aria-hidden="true" />}
-            </span>}
-            <span className="website-product-caption"><strong>{candidate.label}</strong>
-              <small>{record?.liveRevision ? "Gallery published" : photo ? "Draft cover" : fallback ? "Storefront photo" : "Gallery not set"}</small></span>
-          </button></li>;
-        })}
-      </ul>
-    </details>}
+    {canUpload && !product && !choosing && <div className="nb-photo-galleries">
+      {records && records.products.length > 4 && <Field label="Find a website product">
+        <input type="search" value={productQuery} onChange={(event) => setProductQuery(event.target.value)} />
+      </Field>}
+      {!matchingProducts.length && <p className="muted">No product galleries to show.</p>}
+      {matchingProducts.map((candidate) => {
+        const record = records?.galleries.find(({ productId: linked }) => linked === candidate.id);
+        const local = drafts[candidate.id];
+        const photosInGallery = local?.entries ?? record?.draft ?? record?.live ?? [];
+        const changed = Boolean(local || record && JSON.stringify(record.draft) !== JSON.stringify(record.live));
+        return <section key={candidate.id} className="nb-photo-gallery">
+          <header className="line"><h2>{candidate.label}</h2><PublicationStatus state={changed ? "Draft" :
+            record?.verifiedAt && record?.liveRevision ? "Live" : "Private"}/></header>
+          <div className="nb-photo-tiles">
+            {photosInGallery.map((entry,index) => {
+              const photo = photos.get(entry.photoId);
+              function openPhoto() { selectProduct(candidate.id); setEditing(entry.photoId); }
+              return <button className="nb-photo-tile hb-tap" type="button" key={entry.photoId}
+                aria-label={`${candidate.label}, photo ${index + 1}`} onClick={openPhoto}
+                onContextMenu={(event) => { event.preventDefault(); openPhoto(); }}
+                onPointerDown={(event) => { if (event.pointerType === "touch") galleryHold.current = setTimeout(openPhoto,460); }}
+                onPointerUp={cancelGalleryHold} onPointerCancel={cancelGalleryHold} onPointerLeave={cancelGalleryHold}>
+                {photo && <StudioThumbnail client={client} photo={photo} />}
+                <span className="nb-photo-index">{index + 1}</span>
+                <span className="nb-photo-label">{index === 0 ? "Cover" : entry.alt || "Gallery photo"}</span>
+              </button>;
+            })}
+            <button className="nb-photo-tile nb-photo-add hb-tap" type="button" onClick={() => selectProduct(candidate.id)}
+              aria-label={`Add photo to ${candidate.label}`}><ImagePlus size={18} aria-hidden="true"/> Add photo</button>
+          </div>
+        </section>;
+      })}
+    </div>}
     {choosing && <div className={style.toolbar}>
       <strong>{replace ? "Choose a replacement" : `Choose up to ${availablePositions} photos`}</strong>
       <Button tone="secondary" disabled={busy || !online || !selected.length} onClick={() => void addSelected()}>
@@ -457,6 +469,7 @@ export function PhotographyStudio({ client, workspace, online }: {
       {problem && !queue.length && <p className="notice error" role="alert">{problem}</p>}
       {notice && !queue.length && <p className="muted" role="status">{notice}</p>}
       {choosing && !library.length && <p className="muted">Take or choose a photo to add to this gallery.</p>}
+      {!choosing && <Button tone="secondary" disabled={!availablePositions} onClick={() => beginChoosing()}>Add photos to gallery</Button>}
       {entries.length > 0 && <ol className={style.filmstrip} aria-label="Website gallery order">
         {entries.map((entry, index) => {
           const photo = photos.get(entry.photoId);
@@ -496,7 +509,7 @@ export function PhotographyStudio({ client, workspace, online }: {
         <div className={style.toolbar}>
           {entries[0]?.photoId !== editing && <Button tone="secondary" onClick={() => update(moveGalleryPhoto(entries, editingPhoto.id, 0))}>Set as cover</Button>}
           <Button tone="secondary" onClick={() => beginChoosing(editingPhoto.id)}>Choose replacement</Button>
-          <Button tone="ghost" onClick={() => { update(entries.filter((entry) => entry.photoId !== editing)); setEditing(undefined); }}>Remove from gallery</Button>
+          <Button tone="ghost" onClick={() => setRemovePhoto(editing)}>Hide from website</Button>
         </div>
       </section>}
       <div className={style.toolbar}>
@@ -522,6 +535,14 @@ export function PhotographyStudio({ client, workspace, online }: {
       {"thumbPath" in opened ? <CropPreview client={client} photo={opened} crop={defaultCrop} /> : <PhotoImg photo={opened} variant="full" alt={opened.caption || "Recipe photo"} />}
     </GalleryDialog>}
     {preview && product && <WebsitePhotoPreview client={client} product={product} entries={entries} photos={photos} close={() => setPreview(false)} />}
+    {removePhoto && <GalleryDialog title="Remove this photo from the gallery?" close={() => setRemovePhoto(undefined)}>
+      <p>The original stays in the private photo library. Publish the new gallery when you’re ready.</p>
+      <Button onClick={() => {
+        update(entries.filter((entry) => entry.photoId !== removePhoto));
+        setRemovePhoto(undefined);
+        setEditing(undefined);
+      }}>Remove from gallery</Button>
+    </GalleryDialog>}
     {confirm && product && <GalleryDialog title={confirm.action === "restore" ? "Restore this public gallery?" : "Publish photos to the website?"}
       close={() => setConfirm(undefined)}>
       <p>{confirm.action === "restore" ? `The selected gallery will go live again for ${product.label}.` : entries.length

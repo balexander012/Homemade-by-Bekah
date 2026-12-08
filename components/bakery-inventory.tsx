@@ -2,13 +2,14 @@
 
 import Decimal from "decimal.js";
 import { Check, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forecastInventory, type InventoryItem, type InventorySnapshot, type ShoppingItem } from "@/lib/bakery-inventory";
 import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
 import { designStock, kitchenPreview } from "@/lib/design-preview";
+import { itemKey, type CostReport } from "@/lib/notebook-costs";
 import { PurchaseForm, type PurchaseDefaults } from "./notebook/purchase-form";
 import { Checkbox, Chip, PageHeader, PageSkeleton, Pill, StatusDot } from "./notebook/primitives";
 import { Button, Field, message } from "./ui";
@@ -188,6 +189,8 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
         {ledger.items.length > 0 && stockItems?.length === 0 && <p>No stock matches this search.</p>}
         {Boolean(stockItems?.length) && <div className="nb-stock-columns nb-stock-header" aria-hidden="true"><span>Ingredient</span><span>Have</span><span>Needed</span><span>Status</span></div>}
         {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy || preview} save={save}
+          costDetails={client ? <StockCostDetails client={client} workspace={workspace} item={item} library={library}
+            linkedNames={ledger.conversions.filter(({ item_id }) => item_id === item.id).map(({ name }) => name)} /> : undefined}
           needed={demandByItem.get(item.id)} low={lowStock(item)} />)}
       </section>
       <details className={styles.disclosure}>
@@ -259,18 +262,52 @@ function GroceryNeeds({ forecast, busy, save }: {
   </div>;
 }
 
-function InventoryRow({ item, busy, save, needed, low }: {
+function StockCostDetails({ client, workspace, item, library, linkedNames }: {
+  client: SupabaseClient; workspace: string; item: InventoryItem; library: Library; linkedNames: string[];
+}) {
+  const [costs, setCosts] = useState<CostReport>();
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void bakeryRequest<CostReport>(client,workspace,"costs",undefined,controller.signal).then(setCosts)
+      .catch(() => { if (!controller.signal.aborted) setUnavailable(true); });
+    return () => controller.abort();
+  }, [client,workspace,item.revision]);
+  const entry = costs?.ingredients.find(({ id }) => id === item.id);
+  const names = new Set([item.name,...linkedNames,...(entry?.aliases ?? [])].map(itemKey));
+  const recipes = [...new Set(library.versions.filter((version) => library.approvals[version.recipe_id] === version.id &&
+    version.document.ingredients.some(({ name }) => names.has(itemKey(name)))).map(({ document }) => document.name))];
+  const price = (amount: string | null | undefined) => amount == null ? "Not recorded" :
+    new Intl.NumberFormat("en-US",{ style:"currency",currency:"USD",maximumFractionDigits:6 }).format(Number(amount)) + "/" + item.base_unit;
+  const purchases = costs?.purchases.filter(({ item_id }) => item_id === item.id).slice(0,6);
+  return <div className="stack compact nb-stock-cost">
+    {!costs && !unavailable && <PageSkeleton label="Loading ingredient costs" />}
+    {unavailable && <p className="muted">Purchase costs are available to bakery finance owners.</p>}
+    {entry && <dl className={styles.inlineMetrics}><div><dt>Average cost</dt><dd>{price(entry.average)}</dd></div>
+      <div><dt>Latest price</dt><dd>{price(entry.latest)}</dd></div></dl>}
+    {Boolean(purchases?.length) && <details><summary>Recent purchases</summary><ul>{purchases?.map((purchase) =>
+      <li key={purchase.id}>{dateLabel(purchase.purchased_on)} · {purchase.pack_quantity} {purchase.pack_unit}
+        {purchase.total_cents != null && " · " + usd.format(purchase.total_cents / 100)}{purchase.store && " · " + purchase.store}</li>)}</ul></details>}
+    {recipes.length > 0 && <details><summary>Used in {recipes.length} approved {recipes.length === 1 ? "recipe" : "recipes"}</summary>
+      <ul>{recipes.map((name) => <li key={name}>{name}</li>)}</ul></details>}
+  </div>;
+}
+
+function InventoryRow({ item, busy, save, needed, low, costDetails }: {
+  costDetails?: ReactNode;
   needed?: Decimal; low: boolean; item: InventoryItem; busy: boolean; save: (data: object) => Promise<boolean>;
 }) {
   const [movement, setMovement] = useState("count");
+  const [expanded, setExpanded] = useState(false);
   const available = item.quantity == null ? null : Math.max(0, item.quantity - item.reserved);
-  return <details className="nb-stock-details">
+  return <details className="nb-stock-details" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary className="nb-stock-columns">
       <strong title={item.name}>{item.name}</strong>
       <span>{available == null ? "—" : amountLabel(available, item.base_unit)}</span>
       <span>{needed ? amountLabel(needed, item.base_unit) : "—"}</span>
       <StatusDot tone={available == null ? "muted" : low ? "warn" : "ready"}>{available == null ? "Count" : low ? "Low" : "Good"}</StatusDot>
     </summary>
+    {expanded && costDetails}
     <form className={`actions ${styles.quickCount}`} onSubmit={(event) => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
