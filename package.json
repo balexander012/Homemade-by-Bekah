@@ -5,6 +5,8 @@
     "test": "vitest run",
     "dev": "next dev",
     "build": "next build",
+    "build:worker": "BAKERY_DEPLOYMENT_ENV=${BAKERY_DEPLOYMENT_ENV:-preview} opennextjs-cloudflare build",
+    "build:automation": "node scripts/build-bakery-automation.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit --incremental false",
     "test:e2e": "playwright test",
@@ -44,6 +46,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.17",
+    "@opennextjs/cloudflare": "1.20.20",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.6",
@@ -51,9 +54,12 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",
+    "esbuild": "0.28.2",
+    "rclone.js": "0.6.6",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "wrangler": "4.171.1"
   }
 }

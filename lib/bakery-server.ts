@@ -38,9 +38,11 @@ export function canViewMaterialCosts(actor: string) {
 }
 
 function serverClient() {
-  const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
-  if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);
-  return createClient(supabaseUrl, secret, {
+  const edge = Boolean(process.env.DENO_DEPLOYMENT_ID);
+  const url = edge ? process.env.SUPABASE_URL : supabaseUrl;
+  const secret = edge ? edgeDatabaseSecret() : process.env.BAKERY_SUPABASE_SERVER_KEY;
+  if (!url || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);
+  return createClient(url, secret, {
     auth: { persistSession: false, autoRefreshToken: false },
     ...(secret.startsWith("sb_secret_") ? { global: { fetch: (input, init) => {
       const headers = new Headers(init?.headers);
@@ -48,6 +50,15 @@ function serverClient() {
       return fetch(input, { ...init, headers });
     } } } : {}),
   });
+}
+
+function edgeDatabaseSecret() {
+  const namedKeys = process.env.SUPABASE_SECRET_KEYS;
+  if (namedKeys) {
+    const secret = z.string().startsWith("sb_secret_").safeParse(JSON.parse(namedKeys)?.default);
+    if (secret.success) return secret.data;
+  }
+  return process.env.SUPABASE_SERVICE_ROLE_KEY;
 }
 
 export async function bakeryRpc<T>(name: string, args: Record<string, unknown> = {}) {

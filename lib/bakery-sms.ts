@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv } from "./deployment-config";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { bakeryRpc, liveAvailability, sameSecret } from "./bakery-server";
@@ -16,7 +17,7 @@ const callback = z.url().refine((value) => {
 const quietHour = z.coerce.number().int().min(0).max(23);
 export const smsSignupEnabled = () => process.env.BAKERY_ENABLE_SMS_SIGNUP === "1";
 export const smsSendEnabled = () => process.env.BAKERY_ENABLE_SMS_MARKETING === "1" &&
-  process.env.BAKERY_SMS_SENDER_VERIFIED === "1" && process.env.VERCEL_ENV === "production";
+  process.env.BAKERY_SMS_SENDER_VERIFIED === "1" && bakeryDeploymentEnv() === "production";
 
 function webhookConfig() {
   const account = accountSid.safeParse(process.env.BAKERY_TWILIO_ACCOUNT);

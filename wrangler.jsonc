@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "homemade-by-bekah-kitchen-preview",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-25",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": {
+    "BAKERY_DEPLOYMENT_ENV": "preview",
+    "BAKERY_PREVIEW_SUPABASE_ORIGIN": "https://dhmlvkplcfnvqbelovjb.supabase.co"
+  },
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  }
+}

@@ -1,3 +1,4 @@
+import { bakeryDeploymentEnv } from "@/lib/deployment-config";
 import { smsSendEnabled } from "@/lib/bakery-sms";
 import { z } from "zod";
 import { IntegrationError } from "@/lib/integration";
@@ -9,12 +10,12 @@ import { drainSquareWork, reconcileSquare } from "@/lib/bakery-square";
 import { squareWorkEnabled } from "@/lib/bakery-square-work";
 
 function sandboxEnabled() {
-  return process.env.VERCEL_ENV === "preview" && process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
+  return bakeryDeploymentEnv() === "preview" && process.env.BAKERY_SHOW_SANDBOX_PICKUPS === "1" &&
     process.env.BAKERY_SQUARE_MODE === "sandbox";
 }
 
 function productionSyncEnabled() {
-  return process.env.VERCEL_ENV === "production" && process.env.BAKERY_ENABLE_SQUARE_SYNC === "1" &&
+  return bakeryDeploymentEnv() === "production" && process.env.BAKERY_ENABLE_SQUARE_SYNC === "1" &&
     process.env.BAKERY_SQUARE_MODE === "production";
 }
 

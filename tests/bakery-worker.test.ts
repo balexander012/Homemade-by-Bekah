@@ -38,6 +38,9 @@ it("reconciles a missed Square pickup event from an authorized worker call witho
     const url = new URL(address);
     expect(url.origin).toBe("https://connect.squareupsandbox.com");
     if (url.pathname === "/v2/payments") return Response.json({ payments: [payment] });
+    if (url.pathname === "/v2/orders/search") return Response.json({ order_entries: [
+      { order_id: order.id, location_id: order.location_id },
+    ] });
     if (url.pathname === "/v2/orders/order-1") return Response.json({ order });
     throw new Error("Unexpected Square fixture request");
   });
@@ -50,6 +53,7 @@ it("reconciles a missed Square pickup event from an authorized worker call witho
       case "bakery_pending_jobs": return [];
       case "bakery_claim_square_work":
       case "bakery_subscription_cleanup": return null;
+      case "bakery_queue_square_work": return "queued";
       case "bakery_reconcile_checkpoint":
         if (args?.p_until) checkpoint = args.p_until;
         return checkpoint;
