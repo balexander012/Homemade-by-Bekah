@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { IntegrationError } from "./integration";
+import { authenticate, IntegrationError } from "./integration";
 import { closedAvailability, type PublicAvailability } from "./bakery-orders";
 import { supabaseUrl } from "./store";
 
@@ -9,6 +9,14 @@ export function bakeryWorkspace() {
   const parsed = z.uuid().safeParse(process.env.BAKERY_WORKSPACE_ID);
   if (!parsed.success) throw new IntegrationError("Bakery order service is not configured.", 503);
   return parsed.data;
+}
+
+export async function requireBakeryMember(request: Request) {
+  const context = await authenticate(request, false);
+  const workspace = bakeryWorkspace();
+  if (request.headers.get("x-bakery-workspace") !== workspace || !context.workspaces.some(({ id }) => id === workspace))
+    throw new IntegrationError("Open the bakery workspace to manage paid orders.", 403);
+  return context.userId;
 }
 
 function serverClient() {

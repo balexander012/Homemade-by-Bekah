@@ -1,24 +1,34 @@
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { IntegrationError } from "./integration";
+import { squareSelection } from "./bakery-square-selections";
 import { bakeryRpc, sameSecret } from "./bakery-server";
+import { queueSquareWork, runSquareWork, squareWorkEnabled, type SquareEnvironment, type SquareWorkKind } from "./bakery-square-work";
 
 const paymentId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const money = z.object({ amount: z.number().int().nonnegative(), currency: z.literal("USD") });
+const signedMoney = z.object({ amount: z.number().int(), currency: z.literal("USD") });
+const iso = z.iso.datetime({ offset: true });
 const squarePayment = z.object({
   id: paymentId, location_id: z.string(), reference_id: z.string().optional(), order_id: paymentId.optional(),
   application_details: z.object({ application_id: z.string().optional() }).optional(),
-  updated_at: z.iso.datetime({ offset: true }), status: z.enum(["COMPLETED", "APPROVED", "PENDING", "FAILED", "CANCELED"]),
+  customer_id: paymentId.nullish(), created_at: iso.optional(), refund_ids: z.array(paymentId).max(100).optional(),
+  processing_fee: z.array(z.object({ effective_at: iso.optional(), type: z.string().max(40), amount_money: signedMoney })).max(100).optional(),
+  updated_at: iso, status: z.enum(["COMPLETED", "APPROVED", "PENDING", "FAILED", "CANCELED"]),
   amount_money: money, refunded_money: money.optional(),
 });
 type SquarePayment = z.infer<typeof squarePayment>;
 const squareEvent = z.object({
-  event_id: z.string().min(1).max(100), type: z.string(),
+  event_id: z.string().min(1).max(100), type: z.string(), merchant_id: paymentId.optional(),
   data: z.object({ id: z.string().optional(), object: z.object({ payment: z.object({ id: paymentId }).optional(),
-    refund: z.object({ payment_id: paymentId }).optional() }).optional() }),
+    refund: z.object({ payment_id: paymentId }).optional(),
+    order_created: z.object({ order_id: paymentId }).optional(),
+    order_updated: z.object({ order_id: paymentId }).optional(),
+    order_fulfillment_updated: z.object({ order_id: paymentId }).optional(),
+  }).optional() }),
 });
 
-function config() {
+function config(): { token: string; location: string; mode: SquareEnvironment; origin: string } {
   const mode = process.env.BAKERY_SQUARE_MODE;
   const token = process.env.BAKERY_SQUARE_ACCESS_TOKEN;
   const location = process.env.BAKERY_SQUARE_LOCATION_ID;
@@ -29,10 +39,14 @@ function config() {
   return { token, location, mode, origin: mode === "sandbox" ? "https://connect.squareupsandbox.com" : "https://connect.squareup.com" };
 }
 
-async function squareGet(path: string) {
+async function squareRequest(path: string, search?: object) {
   const { token, origin } = config();
   const response = await fetch(origin + path, {
-    headers: { Authorization: "Bearer " + token, "Square-Version": "2026-11-18" },
+    headers: {
+      Authorization: "Bearer " + token, "Square-Version": "2026-11-18",
+      ...(search ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(search ? { method: "POST", body: JSON.stringify(search) } : {}),
     cache: "no-store", signal: AbortSignal.timeout(8000), redirect: "error",
   });
   if (!response.ok) throw new IntegrationError("Square status is unavailable. The order is still held for review.", 503);
@@ -49,16 +63,27 @@ export function paymentSnapshot(payment: SquarePayment, location: string, expect
 
 const placedOrder = z.object({
   id: paymentId, location_id: z.string(), total_money: money,
+  version: z.number().int().positive().optional(), updated_at: iso.optional(), created_at: iso.optional(),
+  customer_id: paymentId.nullish(), state: z.string().optional(),
+  total_tax_money: money.optional(), total_discount_money: money.optional(), total_tip_money: money.optional(),
+  total_service_charge_money: money.optional(),
   line_items: z.array(z.object({
     uid: paymentId, name: z.string().trim().min(1).max(200), note: z.string().trim().max(1000).optional(),
     quantity: z.string().regex(/^[1-9][0-9]{0,3}$/),
+    catalog_object_id: paymentId.nullish(), gross_sales_money: money.optional(),
+    modifiers: z.array(z.object({
+      uid: paymentId, catalog_object_id: paymentId.nullish(), name: z.string().max(200).optional(),
+      quantity: z.string().max(20).optional(),
+    })).max(50).optional(),
   })).min(1).max(50),
   fulfillments: z.array(z.object({
-    type: z.string(),
+    type: z.string(), uid: paymentId.optional(),
+    state: z.enum(["PROPOSED", "RESERVED", "PREPARED", "COMPLETED", "CANCELED", "FAILED"]).optional(),
     pickup_details: z.object({
       pickup_at: z.iso.datetime({ offset: true }),
       recipient: z.object({ display_name: z.string().trim().min(1).max(120),
-        email_address: z.email().max(254).optional() }),
+        email_address: z.email().max(254).optional(), phone_number: z.string().max(50).optional() }),
+      note: z.string().max(1000).optional(),
     }).optional(),
   })).length(1),
   tenders: z.array(z.object({ payment_id: paymentId, amount_money: money })).length(1),
@@ -82,37 +107,96 @@ export function linkedPickup(payment: SquarePayment, rawOrder: unknown, location
   const pickup = fulfillment.pickup_details;
   const digest = createHash("sha256").update(JSON.stringify([location, order.id])).digest("hex");
   const id = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
-  return { id, order: {
+  const items = order.line_items.map((item) => ({
+    id: item.uid, label: item.note ? item.name + " · " + item.note : item.name,
+    quantity: Number(item.quantity), mapping: null,
+  }));
+  const fulfillmentState = order.state === "CANCELED" && fulfillment.state !== "COMPLETED" ? "CANCELED" : fulfillment.state;
+  const fulfillmentSnapshot = order.version && order.updated_at && fulfillment.uid && fulfillmentState ? {
+    uid: fulfillment.uid, state: fulfillmentState, version: order.version, updatedAt: order.updated_at,
+    pickup: pickup.pickup_at, lines: Object.fromEntries(items.map(({ id, label, quantity }) => [id, [label, quantity]])),
+  } : null;
+  const providerDetails = {
+    locationId: location, applicationId: application,
+    customerId: order.customer_id && payment.customer_id && order.customer_id !== payment.customer_id
+      ? null : order.customer_id ?? payment.customer_id ?? null,
+    placedAt: order.created_at ?? null, paymentCreatedAt: payment.created_at ?? null,
+    phone: pickup.recipient.phone_number ?? null, instructions: pickup.note ?? null, currency: "USD",
+    taxCents: order.total_tax_money?.amount ?? null, discountCents: order.total_discount_money?.amount ?? null,
+    tipCents: order.total_tip_money?.amount ?? null, serviceChargeCents: order.total_service_charge_money?.amount ?? null,
+    subtotalCents: order.line_items.every((item) => item.gross_sales_money)
+      ? order.line_items.reduce((sum, item) => sum + item.gross_sales_money!.amount, 0) : null,
+    refundIds: payment.refund_ids ?? [],
+    processingFees: payment.processing_fee?.map((fee) => ({
+      effectiveAt: fee.effective_at, type: fee.type, cents: fee.amount_money.amount,
+    })) ?? null,
+    lines: order.line_items.map((item) => ({
+      id: item.uid, variationId: item.catalog_object_id ?? null, note: item.note ?? null, selection: squareSelection(item),
+      modifiers: item.modifiers?.map((modifier) => ({
+        id: modifier.uid, catalogId: modifier.catalog_object_id ?? null, name: modifier.name ?? null, quantity: modifier.quantity ?? null,
+      })) ?? [],
+    })),
+  };
+  return { id, fulfillment: fulfillmentSnapshot, providerDetails, order: {
     squareOrderId: order.id, buyer: pickup.recipient.display_name, email: pickup.recipient.email_address ?? null,
     pickup: pickup.pickup_at, amount: payment.amount_money.amount, test,
-    items: order.line_items.map((item) => ({
-      id: item.uid, label: item.note ? item.name + " · " + item.note : item.name,
-      quantity: Number(item.quantity), mapping: null,
-    })),
+    items,
   } };
 }
 
-async function apply(payment: SquarePayment, event?: string, expected?: string) {
+type ReconciliationResult = "applied" | "ignored" | "stale" | "replayed" | "unlinked" | "order_conflict";
+
+async function apply(
+  payment: SquarePayment, event?: string, expected?: string, fetchedOrder?: unknown,
+): Promise<ReconciliationResult> {
   const { location, mode } = config();
   const snapshot = paymentSnapshot(payment, location, expected);
-  if (snapshot) return bakeryRpc<string>("bakery_apply_payment", {
+  if (snapshot) return bakeryRpc<ReconciliationResult>("bakery_apply_payment", {
     p_id: snapshot.reference, p_payment: snapshot.data, p_event: event ?? null,
   });
   if (expected) throw new IntegrationError("This Square payment is not linked to this checkout reference and location.", 409);
   const app = process.env.BAKERY_SQUARE_CHECKOUT_APP_ID;
   if (!app || !eligibleCheckout(payment, location, app)) return "ignored";
-  const { order } = z.object({ order: z.unknown() }).parse(await squareGet("/v2/orders/" + payment.order_id));
+  const order = fetchedOrder ?? await retrieveOrder(payment.order_id!);
   const linked = linkedPickup(payment, order, location, app, mode === "sandbox");
   if (!linked) return "unlinked";
   const canonical = paymentSnapshot({ ...payment, reference_id: linked.id }, location)!;
-  return bakeryRpc<string>("bakery_import_square_pickup", {
-    p_id: linked.id, p_data: linked.order, p_payment: canonical.data, p_event: event ?? null,
+  const args = { p_id: linked.id, p_data: linked.order, p_payment: canonical.data, p_event: event ?? null };
+  if (!squareWorkEnabled() || !linked.fulfillment)
+    return bakeryRpc<ReconciliationResult>("bakery_import_square_pickup", args);
+  return bakeryRpc<ReconciliationResult>("bakery_sync_square_pickup", {
+    ...args, p_fulfillment: linked.fulfillment, p_details: linked.providerDetails,
   });
 }
 
+async function retrieveOrder(id: string) {
+  return z.object({ order: z.unknown() }).parse(await squareRequest("/v2/orders/" + paymentId.parse(id))).order;
+}
+
+async function retrievePayment(id: string) {
+  const { payment } = z.object({ payment: squarePayment }).parse(await squareRequest("/v2/payments/" + paymentId.parse(id)));
+  if (payment.id !== id) throw new IntegrationError("Square payment did not match the requested record.", 409);
+  return payment;
+}
+
+async function reconcileOrder(id: string): Promise<ReconciliationResult> {
+  const order = await retrieveOrder(id);
+  const candidate = z.object({
+    id: paymentId, location_id: z.string(),
+    tenders: z.array(z.object({ payment_id: paymentId.optional() })).optional(),
+  }).parse(order);
+  if (candidate.id !== id || candidate.location_id !== config().location) return "ignored";
+  const tenders = candidate.tenders;
+  // A later payment event can link an order that was created before payment.
+  if (!tenders?.length) return "ignored";
+  if (tenders.length !== 1 || !tenders[0].payment_id) return "order_conflict";
+  const payment = await retrievePayment(tenders[0].payment_id);
+  if (payment.order_id !== id) return "order_conflict";
+  return apply(payment, undefined, undefined, order);
+}
+
 export async function reconcilePayment(id: string, event?: string, reference?: string) {
-  const data = z.object({ payment: squarePayment }).parse(await squareGet("/v2/payments/" + paymentId.parse(id)));
-  return apply(data.payment, event, reference);
+  return apply(await retrievePayment(id), event, reference);
 }
 
 export async function reconcilePayments({ deadline = Date.now() + 35_000, automatic = false }: {
@@ -126,18 +210,37 @@ export async function reconcilePayments({ deadline = Date.now() + 35_000, automa
   if (automatic && now - previousSync < 120_000) return 0;
   const until = new Date(now).toISOString();
   const from = new Date(previousSync - 3600000).toISOString();
-  const query = new URLSearchParams({ location_id: config().location, updated_at_begin_time: from, updated_at_end_time: until });
+  const { location, mode } = config();
+  const workEnabled = squareWorkEnabled();
+  const query = new URLSearchParams({
+    location_id: location, updated_at_begin_time: from, updated_at_end_time: until, sort_field: "UPDATED_AT", sort_order: "ASC",
+  });
   let applied = 0;
   for (;;) {
     if (Date.now() > deadline) throw new IntegrationError("Square reconciliation will resume from its last checkpoint.", 503);
     const page = z.object({ payments: z.array(z.unknown()).default([]), cursor: z.string().optional() })
-      .parse(await squareGet("/v2/payments?" + query));
+      .parse(await squareRequest("/v2/payments?" + query));
     for (const candidate of page.payments) {
       const payment = squarePayment.safeParse(candidate);
-      if (!payment.success || payment.data.location_id !== config().location) continue;
-      const result = await apply(payment.data);
-      if (result === "unlinked" && !payment.data.reference_id)
-        throw new IntegrationError("A paid checkout order needs reconciliation before advancing the checkpoint.", 503);
+      if (!payment.success) {
+        const id = z.object({ id: paymentId, location_id: z.literal(location) }).safeParse(candidate);
+        if (workEnabled && id.success) await queueSquareWork(mode, "payment", id.data.id, null, true);
+        continue;
+      }
+      if (payment.data.location_id !== location) continue;
+      let result: ReconciliationResult;
+      try {
+        result = await apply(payment.data);
+      } catch (error) {
+        if (!workEnabled) throw error;
+        await queueSquareWork(mode, "payment", payment.data.id, null, true);
+        continue;
+      }
+      if (result === "unlinked" || result === "order_conflict") {
+        if (workEnabled) await queueSquareWork(mode, "payment", payment.data.id, null, true);
+        else if (!payment.data.reference_id)
+          throw new IntegrationError("A paid checkout order needs reconciliation before advancing the checkpoint.", 503);
+      }
       if (result === "applied") applied++;
     }
     if (!page.cursor) break;
@@ -146,6 +249,62 @@ export async function reconcilePayments({ deadline = Date.now() + 35_000, automa
   }
   await bakeryRpc("bakery_reconcile_checkpoint", { p_until: until });
   return applied;
+}
+
+export const squareBackfill = z.object({
+  action: z.literal("backfill_future_pickups"),
+  from: iso, until: iso, cursor: z.string().min(1).max(4096).optional(),
+}).refine(({ from, until }) => {
+  const duration = Date.parse(until) - Date.parse(from);
+  return duration > 0 && duration <= 31 * 86400000 && Date.parse(until) <= Date.now();
+});
+
+export async function backfillSquarePickups({ from, until, cursor }: z.infer<typeof squareBackfill>) {
+  if (!squareWorkEnabled()) throw new IntegrationError("The Square reconciliation queue is disabled.", 503);
+  const { mode, location } = config();
+  const body = { location_ids: [location], limit: 25, cursor, query: {
+    filter: {
+      date_time_filter: { created_at: { start_at: from, end_at: until } },
+      fulfillment_filter: { fulfillment_types: ["PICKUP"] },
+    },
+    sort: { sort_field: "CREATED_AT", sort_order: "ASC" },
+  } };
+  const page = z.object({ orders: z.array(z.unknown()).default([]), cursor: z.string().optional() })
+    .parse(await squareRequest("/v2/orders/search", body));
+  if (page.cursor && page.cursor === cursor) throw new IntegrationError("Square backfill cursor did not advance.", 503);
+  let queued = 0;
+  for (const record of page.orders) {
+    const parsed = z.object({ id: paymentId, location_id: z.literal(location),
+      fulfillments: z.array(z.object({
+        type: z.string(), pickup_details: z.object({ pickup_at: iso.optional() }).optional(),
+      })),
+    }).safeParse(record);
+    if (parsed.success && parsed.data.fulfillments.some((item) =>
+      item.type === "PICKUP" && item.pickup_details?.pickup_at && Date.parse(item.pickup_details.pickup_at) >= Date.now(),
+    )) {
+      if (await queueSquareWork(mode, "order", parsed.data.id, null, true) === "queued") queued++;
+    }
+  }
+  return { queued, scanned: page.orders.length, cursor: page.cursor ?? null };
+}
+
+export function drainSquareWork(deadline = Date.now() + 35_000) {
+  return runSquareWork(config().mode, deadline, ({ kind, reference }) =>
+    kind === "payment" ? reconcilePayment(reference) : reconcileOrder(reference));
+}
+
+export async function reconcileSquare(options: { deadline?: number; automatic?: boolean } = {}) {
+  if (!squareWorkEnabled()) return reconcilePayments(options);
+  const deadline = options.deadline ?? Date.now() + 35_000;
+  const { mode } = config();
+  const recheck = await bakeryRpc<string[]>("bakery_square_pickup_recheck", { p_test: mode === "sandbox" });
+  for (const id of recheck) await queueSquareWork(mode, "order", id, null, true);
+  const sync = await Promise.allSettled([
+    reconcilePayments({ ...options, deadline }),
+    drainSquareWork(deadline),
+  ]);
+  for (const result of sync) if (result.status === "rejected") throw result.reason;
+  return sync.reduce((total, result) => result.status === "fulfilled" ? total + result.value : total, 0);
 }
 
 export function verifySquareEvent(raw: string, signature: string, url: string, key: string) {
@@ -159,11 +318,39 @@ export async function processSquareEvent(raw: string, signature: string) {
   if (!url || !key) throw new IntegrationError("Square webhooks are not configured.", 503);
   if (!verifySquareEvent(raw, signature, url, key)) throw new IntegrationError("Invalid Square signature.", 401);
   const event = squareEvent.parse(JSON.parse(raw));
-  if (!/^(payment|refund)\.(created|updated)$/.test(event.type)) return "ignored";
+  if (squareWorkEnabled()) {
+    const expectedMerchant = paymentId.safeParse(process.env.BAKERY_SQUARE_MERCHANT_ID);
+    if (!expectedMerchant.success) throw new IntegrationError("Square webhook merchant is not configured.", 503);
+    if (event.merchant_id !== expectedMerchant.data) return "ignored";
+  }
   const object = event.data.object;
-  const id = event.type.startsWith("refund.") ? object?.refund?.payment_id : object?.payment?.id ?? event.data.id;
-  if (!id) throw new IntegrationError("Square payment reference is missing.", 400);
-  const result = await reconcilePayment(id, event.event_id);
+  let kind: SquareWorkKind = "payment";
+  let id: string | undefined;
+  switch (event.type) {
+    case "payment.created":
+    case "payment.updated":
+      id = object?.payment?.id ?? event.data.id;
+      break;
+    case "refund.created":
+    case "refund.updated":
+      id = object?.refund?.payment_id;
+      break;
+    case "order.created":
+    case "order.updated":
+    case "order.fulfillment.updated":
+      if (!squareWorkEnabled()) return "ignored";
+      kind = "order";
+      id = object?.order_created?.order_id ?? object?.order_updated?.order_id ?? object?.order_fulfillment_updated?.order_id
+        ?? event.data.id;
+      break;
+    default:
+      return "ignored";
+  }
+  const reference = paymentId.safeParse(id);
+  if (!reference.success) throw new IntegrationError("Square record reference is missing.", 400);
+  if (squareWorkEnabled()) return queueSquareWork(config().mode, kind, reference.data, event.event_id);
+
+  const result = await reconcilePayment(reference.data, event.event_id);
   if (result === "unlinked") throw new IntegrationError("The storefront order has not been linked yet.", 503);
   return result;
 }
