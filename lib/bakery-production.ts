@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { InventorySnapshot } from "./bakery-inventory";
-import { addDays, easternDate, scale, type Recipe, type Version } from "./domain";
+import { addDays, easternDate, recipeInputs, type Recipe, type Version } from "./domain";
 import { testedProductionRecipe } from "./bakery-orders";
 
 const revision = z.number().int().min(0);
@@ -36,30 +36,36 @@ export function remainingProduction(requirement: ProductionRequirement) {
 }
 
 export function productionSchedule(requirements: ProductionRequirement[], versions: Version[]) {
-  const byVersion = new Map(versions.map((recipe) => [recipe.id, recipe]));
+  const byVersion = new Map(versions.map(({ id, document }) => [id, document]));
   return requirements.map((requirement) => {
     const pickupDay = easternDate(new Date(requirement.pickup_at));
-    const version = byVersion.get(requirement.version_id);
-    const recipe = version?.document;
+    const recipe = byVersion.get(requirement.version_id);
     const valid = Boolean(recipe && testedProductionRecipe(recipe));
     const prep = recipe?.prep.map((task) => ({ title: task.title, day: addDays(pickupDay, -task.daysBefore) })) ?? [];
+    if (recipe && valid) {
+      for (const component of recipeInputs(recipe, { target: requirement.units_required }, byVersion).components.values()) {
+        prep.push(...component.recipe.prep.map((task) => ({
+          title: `${task.title} · ${component.recipe.name}`, day: addDays(pickupDay, -(component.lead + task.daysBefore)),
+        })));
+      }
+      prep.sort((a, b) => a.day.localeCompare(b.day));
+    }
     return { requirement, pickupDay, prep, recipe, canPlan: valid, remaining: remainingProduction(requirement) };
   });
 }
 
-export function productionSupplies(recipe: Recipe, target: number, inventory: InventorySnapshot) {
+export function productionSupplies(recipe: Recipe, target: number, inventory: InventorySnapshot, linked: ReadonlyMap<string, Recipe> = new Map()) {
   const aliases = new Map(inventory.conversions.map((row) => [JSON.stringify([row.name, row.unit]), row]));
   const active = new Set(inventory.items.map((item) => item.id));
   const unknownSupplies = new Set<string>();
   const amounts = new Map<string, Decimal>();
-  for (const ingredient of recipe.ingredients) {
-    const measurement = scale(ingredient, recipe, target);
+  for (const { ingredient, measurement } of recipeInputs(recipe, { target }, linked).ingredients) {
     const normalized = measurement.unit.trim().toLowerCase();
     const kilograms = /^(kg|kilograms?)$/.test(normalized);
     const unit = kilograms || /^(g|grams?)$/.test(normalized) ? "g" : normalized;
     const alias = aliases.get(JSON.stringify([ingredient.name.trim().toLowerCase(), unit]));
     if (!measurement.upper || !alias || !active.has(alias.item_id)) {
-      unknownSupplies.add(ingredient.name + " (" + measurement.unit + ")");
+      unknownSupplies.add([ingredient.name + " (" + measurement.unit + ")", measurement.amount ? "" : measurement.warning].filter(Boolean).join(" · "));
       continue;
     }
     const quantity = measurement.upper.mul(kilograms ? 1000 : 1).mul(alias.base_per_unit);

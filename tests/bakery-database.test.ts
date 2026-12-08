@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { productionSupplies } from "../lib/bakery-production";
+import type { InventorySnapshot } from "../lib/bakery-inventory";
+import { blankRecipe, type Recipe } from "../lib/domain";
 
 const db = new PGlite();
 const workspace = randomUUID();
@@ -65,6 +68,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070024_square_checkout_binding.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070025_verified_cookie_recipe_mapping.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070026_measured_mini_jar_production.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070028_recipe_component_versions.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -466,6 +470,77 @@ it("tracks paid demand and cannot deduct stock twice when confirming an order-ba
   expect((await requirements()).find((row) => row.id === demand.id)?.batches).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: replacement, target: 1, status: "planned" }),
   ]));
+});
+
+it("preserves tested shared recipe links and charges actual raw ingredient use once", async () => {
+  const kitchen = randomUUID();
+  const otherKitchen = randomUUID();
+  const master = randomUUID();
+  const flavor = randomUUID();
+  const item = randomUUID();
+  const order = randomUUID();
+  const batch = randomUUID();
+  const ingredientId = randomUUID();
+  const child: Recipe = { ...blankRecipe("Master dough"), status: "Tested", yieldLow: 1, batchWeightGrams: 1006,
+    ingredients: [{ id: ingredientId, name: "Shared flour", quantity: 240, unit: "g", preparation: "" }],
+    steps: [{ id: randomUUID(), instruction: "Mix.", ingredients: [ingredientId], kind: "Work" }] };
+  const parent: Recipe = { ...child, name: "Chocolate chip cookies", yieldLow: 12, batchWeightGrams: undefined,
+    ingredients: [{ ...child.ingredients[0], name: "Master dough", quantity: 503, subrecipeVersionId: master }] };
+  const add = (id: string, workspaceId: string, document: Recipe) =>
+    db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [id, workspaceId, document]);
+  await db.query("insert into public.workspaces values ($1),($2)", [kitchen, otherKitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await add(master, kitchen, child);
+  await expect(add(flavor, kitchen, parent)).rejects.toMatchObject({ code: "23514" });
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [kitchen, master]);
+  await expect(add(flavor, otherKitchen, parent)).rejects.toMatchObject({ code: "23514" });
+  await add(flavor, kitchen, parent);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [kitchen, flavor]);
+  await db.query("delete from public.recipe_approvals where workspace_id=$1 and version_id=$2", [kitchen, master]);
+  await add(randomUUID(), kitchen, { ...parent, status: "Draft" });
+  await invoke("add_inventory_item", kitchen, actor, item, { name: "Shared flour", unit: "g", kind: "ingredient" });
+  await invoke("move_inventory", kitchen, actor, item, randomUUID(), 0, { kind: "count", quantity: 500 });
+  await invoke("approve_cost_policy", kitchen, actor);
+  await invoke("open_inventory_cost", kitchen, actor, randomUUID(), item, 1, 500, "Shared flour receipt");
+  await invoke("register_order", kitchen, order, {
+    buyer: "Shared Recipe Fixture", email: "shared@example.test", pickup: pickup2, amount: 1000, test: false,
+    items: [{ id: "shared-cookie", label: "Cookies", quantity: 1, mapping: { parts: [{ versionId: flavor, units: 6 }], packaging: [] } }],
+  });
+  await invoke("apply_payment", kitchen, order,
+    { id: "shared-recipe-test", status: "paid", amount: 1000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" }, null);
+  const requirement = (await invoke<{ id: string; revision: number; units_required: number }[]>("production_snapshot", kitchen))[0];
+  const getBundle = (workspaceId: string) => invoke<{ recipe: Recipe; versions: { id: string; document: Recipe }[] }>(
+    "production_recipe_bundle", workspaceId, requirement.id);
+  await db.exec("set role anon");
+  try {
+    await expect(getBundle(kitchen)).rejects.toMatchObject({ code: "42501" });
+  } finally {
+    await db.exec("reset role");
+  }
+  await db.exec("set role service_role");
+  let bundle;
+  try {
+    await expect(getBundle(otherKitchen)).resolves.toBeNull();
+    bundle = await getBundle(kitchen);
+  } finally {
+    await db.exec("reset role");
+  }
+  expect(bundle).toEqual({ recipe: JSON.parse(JSON.stringify(parent)), versions: [{ id: master, document: child }] });
+  const inventory = await invoke<InventorySnapshot>("inventory_snapshot", kitchen);
+  const ingredients = productionSupplies(bundle.recipe, requirement.units_required, inventory,
+    new Map(bundle.versions.map(({ id, document }) => [id, document])));
+  expect(ingredients).toEqual({ supplies: [{ item, quantity: "60.000000" }], unknownSupplies: [] });
+  await invoke("plan_batch", kitchen, actor, batch, { ...ingredients,
+    requirement: requirement.id, revision: requirement.revision, target: requirement.units_required, day: "2090-12-08" });
+  await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: [{ id: item, quantity: 500, reserved: 60 }] });
+  await invoke("change_batch", kitchen, actor, batch, 0, { action: "start" });
+  const usage = { action: "record_usage", usage: { [item]: 59 } };
+  await invoke("change_batch", kitchen, actor, batch, 1, usage);
+  await invoke("change_batch", kitchen, actor, batch, 1, usage);
+  await invoke("change_batch", kitchen, actor, batch, 2, { action: "complete", actual: 6, waste: 0 });
+  await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: [{ id: item, quantity: 441, reserved: 0 }] });
+  await expect(invoke("finance_cost_summary", kitchen, "2020-01-01", "2090-12-31"))
+    .resolves.toMatchObject({ ingredientUse: 59, unknownMovements: 0 });
 });
 
 it("freezes customer mail before sending and reconciles a verified event that arrives before the send response", async () => {

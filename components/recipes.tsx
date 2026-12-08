@@ -147,6 +147,7 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState(false);
   const approved = store.library.approvals[version.recipe_id];
+  const linkedVersions = new Map(store.library.versions.map((item) => [item.id, item.document]));
   const isFavorite = store.library.favorites.includes(version.recipe_id);
   const userPolicies = recordsOf(store.records, "policy");
   const policies = userPolicies.length ? userPolicies.map((row) => row.document) : defaultPolicies.map(([title, pattern]) => ({ title, pattern, enabled: true }));
@@ -216,6 +217,8 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
             split(policy.pattern).some((pattern) => ingredient.name.toLowerCase().includes(pattern.toLowerCase())));
           return <div className="row stack compact" key={ingredient.id}><strong>{formatAmount(result)} · {ingredient.name}</strong>
             {ingredient.preparation && <p>{ingredient.preparation}</p>}
+            {ingredient.subrecipeVersionId && linkedVersions.has(ingredient.subrecipeVersionId) && <Button tone="ghost"
+              onClick={() => show(ingredient.subrecipeVersionId!)}>View {linkedVersions.get(ingredient.subrecipeVersionId)?.name}</Button>}
             {[result.warning, ...alerts.map((policy) => policy.title)].filter(Boolean).map((text) => <p key={text} className="warning">{text}</p>)}
           </div>;
           })}
@@ -261,6 +264,8 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const choices = store.library.versions.filter((item) => item.document.status === "Tested" &&
+    canBake(item.document) && store.library.approvals[item.recipe_id] === item.id);
   const patch = (value: Partial<Recipe>) => setRecipe((previous) => ({ ...previous, ...value }));
   function setDoughWeight(field: "batchGrams" | "portionGrams", value: string) {
     const next = { batchGrams: 0, portionGrams: 0, ...recipe.doughYield, [field]: number(value) ?? 0 };
@@ -309,6 +314,8 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
             <Field label="Raw dough per piece (g)"><input type="number" min="0.01" max="100000" step="any"
               required={Boolean(recipe.doughYield?.batchGrams)} value={recipe.doughYield?.portionGrams || ""}
               onChange={(event) => setDoughWeight("portionGrams", event.target.value)} /></Field>
+            <Field label="Measured full batch weight for shared recipes (g)"><input type="number" min="0.01" max="100000" step="any"
+              value={recipe.batchWeightGrams ?? ""} onChange={(event) => patch({ batchWeightGrams: number(event.target.value) })} /></Field>
           </div>
           <p>Use weights measured for this exact recipe. Include all mix-ins in the full dough weight.</p>
         </details>
@@ -350,9 +357,19 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
             <Field label="Unit"><input value={item.unit} onChange={(event) => change({ unit: event.target.value })} placeholder="g, tsp, whole" /></Field>
             <Field label="Recipe component"><input maxLength={200} value={item.component ?? ""} placeholder="Dough, filling or frosting"
               onChange={(event) => change({ component: event.target.value })} /></Field>
+            {(choices.length > 0 || item.subrecipeVersionId) && <Field label="Use a linked recipe">
+              <select value={item.subrecipeVersionId ?? ""} onChange={(event) => change({ subrecipeVersionId: event.target.value || undefined })}>
+                <option value="">Ingredient measured from inventory</option>
+                {item.subrecipeVersionId && !choices.some((choice) => choice.id === item.subrecipeVersionId) &&
+                  <option value={item.subrecipeVersionId}>Previously linked recipe version</option>}
+                {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.document.name}</option>)}
+              </select>
+            </Field>}
             <Field label="Verified grams per unit"><input type="number" min="0.00001" step="any" value={item.gramsPerUnit ?? ""} onChange={(event) => change({ gramsPerUnit: number(event.target.value) })} /></Field>
             <Field label="Preparation"><input value={item.preparation} onChange={(event) => change({ preparation: event.target.value })} /></Field>
-          </div><Button tone="ghost" onClick={() => patch({ ingredients: recipe.ingredients.filter((ingredient) => ingredient.id !== item.id), steps: recipe.steps.map((step) => ({ ...step, ingredients: step.ingredients.filter((id) => id !== item.id) })) })}>Remove ingredient</Button></fieldset>;
+          </div>
+          {item.subrecipeVersionId && <p>Enter the amount as batches or grams. A gram amount uses the linked recipe's measured full batch weight.</p>}
+          <Button tone="ghost" onClick={() => patch({ ingredients: recipe.ingredients.filter((ingredient) => ingredient.id !== item.id), steps: recipe.steps.map((step) => ({ ...step, ingredients: step.ingredients.filter((id) => id !== item.id) })) })}>Remove ingredient</Button></fieldset>;
         })}
       </section>
       <section className="panel stack"><div className="line"><h2>Instructions</h2><Button tone="secondary" onClick={() => patch({ steps: [...recipe.steps, { id: crypto.randomUUID(), instruction: "", ingredients: [], kind: "Work" }] })}>Add step</Button></div>

@@ -83,6 +83,12 @@ Apply migration 026 in Staging. When the ordered jar flavor is verified, Today a
 
 In a recipe revision, use **Measured dough yield** to record the full raw dough weight with mix-ins and the raw dough weight per piece. Save and prefer the tested version. The recipe retains its observed finished-yield range. Ingredients for a target number of pieces scale from the measured weights. The shopping estimate, batch inventory and guided bake use the same calculation. Use the measured weight of the selected flavor's recipe when planning a single-flavor jar.
 
+## Share one dough recipe across flavors
+
+Apply migration 028 before deploying the shared-recipe workflow. Save a tested master dough and make it the preferred version. For flavors that use dough by weight, enter the measured full raw batch weight on the master recipe. In each flavor recipe, add a dough line and select the master under **Use a linked recipe**. Enter the required amount in grams or as a fraction of a batch. For example, four recipes using 251.5 g from a measured 1,006 g master require one batch. Check the master formula and weighed yield before linking recipes from the review queue.
+
+The shopping list and batch reservations expand the saved master recipe into raw ingredients. The prep schedule includes work for the master, and **Bake → Prep → Shared recipe batches** combines the amounts and shows the scaled instructions. Record actual consumption by raw ingredient when finishing a production batch. New edits keep using the linked historical version until you deliberately choose a newer one.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

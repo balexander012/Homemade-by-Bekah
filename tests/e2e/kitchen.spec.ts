@@ -177,6 +177,35 @@ test("carries separate batter and frosting quantities into guided cake baking", 
   await expect(page.getByText("120 g", { exact: true })).toBeVisible();
 });
 
+test("scales a tested master dough into a flavor recipe and its guided prep", async ({ page }) => {
+  await page.goto("/");
+  await createRecipe(page, "Master cookie dough fixture", "Tested");
+  await page.getByRole("button", { name: "New revision" }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("Tested");
+  await page.getByText("Measured dough yield", { exact: true }).click();
+  await page.getByLabel("Measured full batch weight for shared recipes (g)").fill("1006");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.getByRole("button", { name: "Make preferred version" }).click();
+  await page.getByRole("button", { name: "Make preferred", exact: true }).click();
+  await createRecipe(page, "Mini chocolate chip fixture", "Tested");
+  await page.getByRole("button", { name: "New revision" }).click();
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("Tested");
+  await page.getByLabel("Ingredient name").fill("Master dough");
+  await page.getByLabel("Quantity", { exact: true }).fill("251.5");
+  await page.getByLabel("Use a linked recipe").selectOption({ label: "Master cookie dough fixture" });
+  await page.getByRole("textbox", { name: "Instruction", exact: true }).fill("Fold chocolate chips into the master dough.");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("button", { name: "View Master cookie dough fixture" })).toBeVisible();
+  await page.getByRole("button", { name: "Start baking" }).click();
+  await page.getByRole("button", { name: "Begin session" }).click();
+  await page.getByRole("navigation", { name: "Baking session sections" }).getByRole("button", { name: "Prep" }).click();
+  await expect(page.getByRole("heading", { name: "Shared recipe batches" })).toBeVisible();
+  await expect(page.getByText("60 g", { exact: true })).toBeVisible();
+  await page.getByText("Master cookie dough fixture · 0.25 batches", { exact: true }).click();
+  await expect(page.getByText("60 g Unsalted butter", { exact: true })).toBeVisible();
+  await expect(page.getByText("5 min", { exact: true })).toBeVisible();
+});
+
 test("reviews recipe text extracted from Word, PDF and a screenshot", async ({ page }) => {
   test.setTimeout(90000);
   await page.goto("/");

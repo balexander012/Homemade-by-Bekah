@@ -24,6 +24,7 @@ export const modes = ["Sequential", "Smart Baking", "Side-by-Side"] as const;
 export const ingredientSchema = z.object({
   id: uuid, name: short, quantity: amount.nullable(), unit: z.string().max(60),
   preparation: z.string().max(200), gramsPerUnit: amount.optional(), component: z.string().trim().max(200).optional(),
+  subrecipeVersionId: uuid.optional(),
 });
 export const stepSchema = z.object({
   id: uuid, instruction: short.or(z.string().trim().min(1).max(3000)), ingredients: z.array(uuid).max(100),
@@ -34,6 +35,7 @@ export const recipeSchema = z.object({
   name: short, category: short, description: notes, source: notes, tags: z.array(short).max(30),
   yieldLow: amount.nullable(), yieldHigh: amount.optional(), yieldUnit: short,
   panDiameterInches: amount.optional(),
+  batchWeightGrams: amount.optional(),
   doughYield: z.object({ batchGrams: amount, portionGrams: amount })
     .refine(({ batchGrams, portionGrams }) => batchGrams >= portionGrams, "The batch must weigh at least as much as one portion.").optional(),
   status: z.enum(recipeStatuses), ingredients: z.array(ingredientSchema).max(100), steps: z.array(stepSchema).max(100),
@@ -42,6 +44,9 @@ export const recipeSchema = z.object({
 }).superRefine((value, context) => {
   if (value.yieldHigh !== undefined && (value.yieldLow === null || value.yieldHigh < value.yieldLow)) {
     context.addIssue({ code: "custom", path: ["yieldHigh"], message: "Enter a valid yield range." });
+  }
+  if (value.batchWeightGrams && value.doughYield && value.batchWeightGrams !== value.doughYield.batchGrams) {
+    context.addIssue({ code: "custom", path: ["batchWeightGrams"], message: "The measured full batch weights must agree." });
   }
   const ids = new Set(value.ingredients.map((item) => item.id));
   if (ids.size !== value.ingredients.length || new Set(value.steps.map((step) => step.id)).size !== value.steps.length ||
@@ -174,7 +179,7 @@ export function activeVersions(library: Library) {
     library.versions.find((item) => item.id === library.approvals[version.recipe_id]) ?? version);
 }
 
-export function measuredDoughTarget(doughYield: Recipe["doughYield"], target: number) {
+export function measuredDoughTarget(doughYield: Recipe["doughYield"], target: Decimal.Value) {
   return doughYield ? new Decimal(doughYield.portionGrams).mul(target) : null;
 }
 
@@ -185,7 +190,7 @@ export function scaleBakeIngredient(ingredient: Ingredient, recipe: Recipe, sele
   return scale(ingredient, recipe, target);
 }
 
-export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | "yieldHigh" | "doughYield">, target: number | null) {
+export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | "yieldHigh" | "doughYield">, target: Decimal.Value | null) {
   const { quantity, unit, gramsPerUnit } = ingredient;
   if (quantity === null || (target !== null && !recipe.yieldLow)) return { amount: null, upper: null, unit, warning: "Check the original measurement." };
   const doughTarget = target === null ? null : measuredDoughTarget(recipe.doughYield, target);
@@ -208,6 +213,57 @@ export function scale(ingredient: Ingredient, recipe: Pick<Recipe, "yieldLow" | 
     unit: gramsPerUnit ? "g" : unit,
     warning: warnings.join(" "),
   };
+}
+
+type RecipeMeasurement = ReturnType<typeof scale>;
+type RecipeInput = { ingredient: Ingredient; measurement: RecipeMeasurement; recipe: Recipe; daysBefore: number };
+type RecipeComponentBatch = { recipe: Recipe; batches: Decimal; lead: number };
+
+function subrecipeBatchFraction(measurement: RecipeMeasurement, source: Recipe) {
+  const { amount, upper } = measurement;
+  if (!amount || !upper || !amount.eq(upper)) return null;
+  const unit = measurement.unit.trim().toLowerCase();
+  if (/^batch(?:es)?$/.test(unit)) return amount;
+  if (!/^(g|grams?|kg|kilograms?)$/.test(unit)) return null;
+  const sourceWeight = source.batchWeightGrams ?? source.doughYield?.batchGrams ??
+    (source.yieldLow && /^g(rams?)?$/i.test(source.yieldUnit.trim()) &&
+      (source.yieldHigh === undefined || source.yieldHigh === source.yieldLow) ? source.yieldLow : null);
+  return sourceWeight ? amount.mul(/^(kg|kilograms?)$/.test(unit) ? 1000 : 1).div(sourceWeight) : null;
+}
+
+export function recipeInputs(recipe: Recipe, selection: Pick<Selection, "target" | "frostingTarget">, versions: ReadonlyMap<string, Recipe>) {
+  const ingredients: RecipeInput[] = [];
+  const components = new Map<string, RecipeComponentBatch>();
+  const equipment = new Set<string>();
+  function collect(document: Recipe, measure: (ingredient: Ingredient) => RecipeMeasurement, path: Set<string>, lead: number) {
+    const daysBefore = lead + Math.max(0, ...document.prep.map((task) => task.daysBefore));
+    for (const name of document.equipment) equipment.add(name);
+    for (const ingredient of recipeIngredientsWithComponents(document)) {
+      const measurement = measure(ingredient);
+      const reference = ingredient.subrecipeVersionId;
+      if (!reference) {
+        ingredients.push({ ingredient, measurement, recipe: document, daysBefore });
+        continue;
+      }
+      const source = versions.get(reference);
+      const fraction = source ? subrecipeBatchFraction(measurement, source) : null;
+      if (!source || source.status !== "Tested" || !canBake(source) || !fraction || path.has(reference)) {
+        const warning = path.has(reference) ? "Linked recipes contain a circular reference."
+          : !source || source.status !== "Tested" || !canBake(source) ? "The tested linked recipe version is unavailable."
+          : "Use a measured batch fraction or a weight with a verified full batch weight.";
+        ingredients.push({ ingredient, measurement: { ...measurement, amount: null, upper: null, warning }, recipe: document, daysBefore });
+        continue;
+      }
+      const existing = components.get(reference);
+      components.set(reference, { recipe: source, batches: (existing?.batches ?? new Decimal(0)).add(fraction),
+        lead: Math.max(daysBefore, existing?.lead ?? 0) });
+      path.add(reference);
+      collect(source, (item) => scale(item, { yieldLow: 1 }, fraction), path, daysBefore);
+      path.delete(reference);
+    }
+  }
+  collect(recipe, (ingredient) => scaleBakeIngredient(ingredient, recipe, selection), new Set(), 0);
+  return { ingredients, components, equipment: [...equipment] };
 }
 
 // Cooking units use readable fractions when the saved amount is genuinely close
@@ -246,19 +302,32 @@ export function formatAmount(value: ReturnType<typeof scale>) {
 }
 
 export function sharedIngredients(selections: Selection[], versions: Version[]) {
-  const result = new Map<string, { name: string; preparation: string; allocations: { recipe: string; measurement: ReturnType<typeof scale> }[] }>();
+  return sharedRecipePrep(selections, versions).ingredients;
+}
+
+export function sharedRecipePrep(selections: Selection[], versions: Version[]) {
+  const result = new Map<string, { name: string; preparation: string; allocations: { recipe: string; measurement: RecipeMeasurement }[] }>();
+  const components = new Map<string, RecipeComponentBatch>();
+  const equipment = new Set<string>();
+  const library = new Map(versions.map(({ id, document }) => [id, document]));
   for (const selection of selections) {
-    const version = versions.find((item) => item.id === selection.versionId);
-    if (!version) continue;
-    for (const ingredient of recipeIngredientsWithComponents(version.document)) {
-      const measurement = scaleBakeIngredient(ingredient, version.document, selection);
+    const recipe = library.get(selection.versionId);
+    if (!recipe) continue;
+    const inputs = recipeInputs(recipe, selection, library);
+    for (const name of inputs.equipment) equipment.add(name);
+    for (const [id, source] of inputs.components) {
+      const existing = components.get(id);
+      components.set(id, { ...source, batches: source.batches.add(existing?.batches ?? 0),
+        lead: Math.max(source.lead, existing?.lead ?? 0) });
+    }
+    for (const { ingredient, measurement, recipe: source } of inputs.ingredients) {
       const key = JSON.stringify([ingredient.name.trim().toLowerCase(), ingredient.preparation.trim().toLowerCase(), measurement.unit.trim().toLowerCase()]);
       const row = result.get(key) ?? { name: ingredient.name, preparation: ingredient.preparation, allocations: [] };
-      row.allocations.push({ recipe: version.document.name, measurement });
+      row.allocations.push({ recipe: source === recipe ? recipe.name : `${recipe.name} · ${source.name}`, measurement });
       result.set(key, row);
     }
   }
-  return [...result].map(([key, row]) => {
+  const ingredients = [...result].map(([key, row]) => {
     const known = row.allocations.every(({ measurement }) => measurement.amount && measurement.upper);
     const total = known ? {
       amount: Decimal.sum(...row.allocations.map(({ measurement }) => measurement.amount!)),
@@ -268,6 +337,7 @@ export function sharedIngredients(selections: Selection[], versions: Version[]) 
     } : null;
     return { key, ...row, total };
   });
+  return { ingredients, components, equipment: [...equipment] };
 }
 
 export function timerTime(ms: number) {

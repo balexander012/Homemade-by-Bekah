@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChefHat, Clock3, ListChecks, Play, RotateCcw, Timer, Volume2 } from "lucide-react";
-import { clearBakingSession, currentSteps, formatAmount, measuredDoughTarget, modes, nextStep, ovenBlocked, restoreBakingSession, scaleBakeIngredient, sharedIngredients, timerTime, type Entry, type Session } from "@/lib/domain";
+import { clearBakingSession, currentSteps, formatAmount, measuredDoughTarget, modes, nextStep, ovenBlocked, restoreBakingSession, scale, scaleBakeIngredient, sharedRecipePrep, timerTime, type Entry, type Session } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { cakePanLabel } from "@/lib/cake-scaling";
 import { Button, Field, Heading, message } from "./ui";
@@ -151,8 +151,7 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
   const allDone = total > 0 && completed >= total;
   const timers = session.timers.filter((timer) => !timer.cancelled).sort((a, b) => a.deadline - b.deadline);
   const expired = timers.filter((timer) => timer.deadline <= now);
-  const ingredients = sharedIngredients(session.recipes, versions);
-  const equipment = [...new Set(session.recipes.flatMap((item) => versions.find((v) => v.id === item.versionId)?.document.equipment ?? []))];
+  const { ingredients, equipment, components } = sharedRecipePrep(session.recipes, versions);
   const save = (patch: Partial<Session>) => {
     try { setError(""); store.put("session", { ...session, ...patch }, entry.id); }
     catch (cause) { setError(message(cause)); }
@@ -334,7 +333,19 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           <input type="checkbox" disabled={!active} checked={session.prepared.includes(row.key)} onChange={() => togglePrep(row.key)}/>
           <span><strong>{row.name}</strong><small>{row.total ? formatAmount(row.total) : "Check amount"}{row.preparation ? " · " + row.preparation : ""}</small></span>
         </label><details><summary>Recipe breakdown</summary>{row.allocations.map((item, index) =>
-          <p className="muted" key={index}>{item.recipe} · {formatAmount(item.measurement)}</p>)}</details></div>)}
+          <p className="muted" key={index}>{item.recipe} · {formatAmount(item.measurement)}{item.measurement.warning ? ` · ${item.measurement.warning}` : ""}</p>)}</details></div>)}
+        {components.size > 0 && <div className="stack compact"><h3>Shared recipe batches</h3>
+          {[...components].map(([id, { recipe, batches }]) => <details key={id}>
+            <summary>{recipe.name} · {batches.toSignificantDigits(5).toString()} {batches.eq(1) ? "batch" : "batches"}</summary>
+            <ol className="stack">{recipe.steps.map((step) => <li key={step.id}>
+              <p>{step.instruction}</p>
+              {(step.minutes || step.temperature) && <small>{[step.minutes ? `${step.minutes} min` : "",
+                step.temperature ? `${step.temperature} °F` : ""].filter(Boolean).join(" · ")}</small>}
+              {recipe.ingredients.filter((ingredient) => step.ingredients.includes(ingredient.id)).map((ingredient) =>
+                <p className="muted" key={ingredient.id}>{formatAmount(scale(ingredient, { yieldLow: 1 }, batches))} {ingredient.name}</p>)}
+            </li>)}</ol>
+          </details>)}
+        </div>}
       </section>
       <section className="panel stack compact"><h2>Equipment and oven</h2>
         {equipment.map((name) => <label className="check bake-prep-row" key={name}><input type="checkbox" disabled={!active}

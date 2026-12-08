@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addDays, blankRecipe, clearBakingSession, currentSteps, isLaunchCheckSession, easternDate, easternTimeExists, eventSchema, formatAmount, newSession, nextStep, occurs, recipeSchema, restoreBakingSession, scale, scaleBakeIngredient, sharedIngredients, sessionSchema, type Entry, type Ingredient, type Version } from "../lib/domain";
+import { addDays, blankRecipe, clearBakingSession, currentSteps, isLaunchCheckSession, easternDate, easternTimeExists, eventSchema, formatAmount, newSession, nextStep, occurs, recipeInputs, recipeSchema, restoreBakingSession, scale, scaleBakeIngredient, sharedIngredients, sharedRecipePrep, sessionSchema, type Entry, type Ingredient, type Version } from "../lib/domain";
 import { batterPerPan, roundCakeBatchFactor, roundCakeSource } from "../lib/cake-scaling";
-import { planTasks } from "../lib/plan";
+import { generatedTasks, planTasks } from "../lib/plan";
 
 const id = () => crypto.randomUUID();
 const butter = { id: id(), name: "Unsalted butter", quantity: 240, unit: "g", preparation: "softened" } satisfies Ingredient;
@@ -116,6 +116,34 @@ describe("guided baking", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0].allocations.map((item) => item.recipe)).toEqual(["A", "B"]);
     expect(formatAmount(rows[0].total!)).toBe("100 g");
+  });
+  it("combines four mini-cookie portions into one measured master batch", () => {
+    const master = cookie("Mini cookie dough");
+    master.document = { ...master.document, status: "Tested", batchWeightGrams: 1006, equipment: ["Mixing bowl"] };
+    const portion = { ...butter, name: "Master dough", preparation: "", quantity: 251.5, subrecipeVersionId: master.id };
+    const flavors = ["Chocolate chip", "M&M", "Chocolate espresso", "Birthday cake"].map((name) => {
+      const flavor = cookie(name);
+      return { ...flavor, document: { ...flavor.document, ingredients: [portion] } };
+    });
+    const selections = flavors.map((version) => ({ versionId: version.id, target: null }));
+    const prep = sharedRecipePrep(selections, [master, ...flavors]);
+    expect(prep.components.get(master.id)?.batches.toNumber()).toBe(1);
+    expect(prep.ingredients.map((item) => [item.name, item.total?.amount.toNumber()])).toEqual([["Unsalted butter", 240]]);
+    expect(prep.equipment).toContain("Mixing bowl");
+    const noMeasuredWeight = { ...master.document, batchWeightGrams: undefined };
+    const linked = new Map([[master.id, noMeasuredWeight]]);
+    const input = (unit: string, quantity: number) => recipeInputs({ ...flavors[0].document,
+      ingredients: [{ ...portion, unit, quantity }] }, { target: null }, linked);
+    expect(input("batch", 0.25).ingredients[0].measurement.amount?.toNumber()).toBe(60);
+    expect(input("g", 251.5).ingredients[0].measurement).toMatchObject({ amount: null, warning: expect.stringContaining("verified full batch weight") });
+    expect(input("batch", 0.25).ingredients[0].daysBefore).toBe(2);
+    const event: Entry<"event"> = { id: id(), kind: "event", revision: 0, document: {
+      title: "Mini cookie jars", date: "2026-12-12", category: "Recipe testing", status: "Scheduled",
+      recipes: selections, notes: "", recurrence: "None", excludedDates: [],
+    } };
+    const tasks = generatedTasks([event], [master, ...flavors], "2026-12-10", 3);
+    expect(tasks.filter((row) => row.document.title === "Prepare dough · Mini cookie dough").map((row) => row.document.date))
+      .toEqual(["2026-12-10"]);
   });
   it("coordinates rest timers and oven conflicts without completing steps automatically", () => {
     const versions = [cookie("A"), cookie("B", 400), cookie("C")];

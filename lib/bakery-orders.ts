@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
 import type { DatedDemand } from "./bakery-inventory";
-import { addDays, canBake, easternDate, scale, zone, type Library, type Recipe } from "./domain";
+import { addDays, canBake, easternDate, recipeInputs, zone, type Library, type Recipe } from "./domain";
 
 const label = z.string().trim().min(1).max(100);
 export const variantId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/);
@@ -150,6 +150,7 @@ export function productionPlan(data: Dashboard, library: Library) {
   const datedDemand: DatedDemand[] = [];
   const missing = new Set<string>();
   const versions = new Map(library.versions.map((version) => [version.id, version]));
+  const linkedRecipes = new Map(library.versions.map(({ id, document }) => [id, document]));
   function need(name: string, unit: string, amount: Decimal, day: string, source: string) {
     datedDemand.push({ day, name, unit, quantity: amount, source });
     const key = stockKey(name, unit);
@@ -197,18 +198,17 @@ export function productionPlan(data: Dashboard, library: Library) {
       continue;
     }
     bakes.push({ ...row, name: recipe.name, unit: recipe.yieldUnit });
-    const neededOn = addDays(row.day, -Math.max(0, ...recipe.prep.map((task) => task.daysBefore)));
-    for (const ingredient of recipe.ingredients) {
-      const measurement = scale(ingredient, recipe, row.target);
-      if (measurement.warning) missing.add(`${recipe.name} · ${ingredient.name}. ${measurement.warning}`);
+    for (const { ingredient, measurement, recipe: source, daysBefore } of recipeInputs(recipe, { target: row.target }, linkedRecipes).ingredients) {
+      if (measurement.warning) missing.add(`${source.name} · ${ingredient.name}. ${measurement.warning}`);
       if (!measurement.upper || !measurement.unit.trim()) {
-        missing.add(`${recipe.name} · ${ingredient.name} needs a measured unit.`);
+        if (!measurement.warning) missing.add(`${source.name} · ${ingredient.name} needs a measured unit.`);
         continue;
       }
+      const neededOn = addDays(row.day, -daysBefore);
       const unit = measurement.unit.trim().toLowerCase();
-      if (/^(g|grams?)$/.test(unit)) need(ingredient.name, "g", measurement.upper, neededOn, recipe.name);
-      else if (/^(kg|kilograms?)$/.test(unit)) need(ingredient.name, "g", measurement.upper.mul(1000), neededOn, recipe.name);
-      else need(ingredient.name, measurement.unit, measurement.upper, neededOn, recipe.name);
+      if (/^(g|grams?)$/.test(unit)) need(ingredient.name, "g", measurement.upper, neededOn, source.name);
+      else if (/^(kg|kilograms?)$/.test(unit)) need(ingredient.name, "g", measurement.upper.mul(1000), neededOn, source.name);
+      else need(ingredient.name, measurement.unit, measurement.upper, neededOn, source.name);
     }
   }
   const inventory = new Map(data.stock.map((row) => [row.key, row]));

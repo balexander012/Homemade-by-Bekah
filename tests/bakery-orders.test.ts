@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
 import * as bakeryServer from "../lib/bakery-server";
-import { productionSupplies } from "../lib/bakery-production";
+import { productionSchedule, productionSupplies } from "../lib/bakery-production";
 import { beginSquareCheckout, linkedPickup, paymentSnapshot, reconcilePayments, squareOrderBinding, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
@@ -117,6 +117,33 @@ it("forecasts jars from their confirmed packing count and one flavor's measured 
     conversions: [{ name: "flour", unit: "g", item_id: "flour", base_per_unit: 1 }], legacy: [],
   });
   expect(supplies.supplies).toEqual([{ item: "flour", quantity: "324.000000" }]);
+});
+
+it("uses the measured master in shopping, prep scheduling and batch reservations", () => {
+  const master: Recipe = { ...recipe, name: "Master dough", batchWeightGrams: 1006,
+    prep: [{ title: "Prepare base", daysBefore: 2 }],
+    ingredients: [{ ...recipe.ingredients[0], quantity: 330, unit: "g", gramsPerUnit: undefined }] };
+  const flavor: Recipe = { ...recipe, prep: [{ title: "Add chocolate", daysBefore: 1 }],
+    ingredients: [{ ...recipe.ingredients[0], name: "Master dough", quantity: 0.503, unit: "kg", gramsPerUnit: undefined,
+      subrecipeVersionId: "master" }] };
+  const versions = [{ ...version, document: flavor }, { ...version, id: "master", recipe_id: "dough", document: master }];
+  const plan = productionPlan({ orders: [paid], windows: [], stock: [] }, { ...library, versions });
+  expect(plan.shortages.map((item) => [item.name, item.amount.toNumber()])).toEqual(
+    expect.arrayContaining([["Flour", 82.5], ["Cookie box", 2]]));
+  expect(plan.shortages).toHaveLength(2);
+  const requirement = { id: "req", order_id: paid.id, line_id: "cookie", version_id: version.id,
+    pickup_at: paid.pickup_at, units_required: 12, needs_review: false, revision: 0, batches: [] };
+  expect(productionSchedule([requirement], versions)[0].prep).toEqual([
+    { title: "Prepare base · Master dough", day: "2026-12-09" },
+    { title: "Add chocolate", day: "2026-12-11" },
+  ]);
+  const supplies = productionSupplies(flavor, 12, {
+    items: [{ id: "flour", name: "Flour", kind: "ingredient", base_unit: "g", quantity: 1000, revision: 0,
+      minimum_quantity: 0, reserved: 0, preferred_brand: null, preferred_store: null, pack_base_quantity: null,
+      pack_label: null, last_counted_at: null, last_movement_at: null, legacy_key: null, last_purchase: null }],
+    conversions: [{ name: "flour", unit: "g", item_id: "flour", base_per_unit: 1 }], legacy: [],
+  }, new Map([["master", master]]));
+  expect(supplies).toEqual({ supplies: [{ item: "flour", quantity: "82.500000" }], unknownSupplies: [] });
 });
 
 it("uses Eastern Friday and Saturday times independently of device time zone", () => {

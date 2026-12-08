@@ -4,6 +4,9 @@ import { recipeSchema } from "@/lib/domain";
 import { testedProductionRecipe } from "@/lib/bakery-orders";
 import type { InventorySnapshot } from "@/lib/bakery-inventory";
 import { IntegrationError } from "@/lib/integration";
+import { z } from "zod";
+
+const recipeBundle = z.object({ recipe: recipeSchema, versions: z.array(z.object({ id: z.uuid(), document: recipeSchema })) });
 
 function enabled() {
   if (process.env.BAKERY_ENABLE_PRODUCTION_BATCHES !== "1") throw new IntegrationError("Production batches are unavailable.", 503);
@@ -27,14 +30,16 @@ export async function POST(request: Request) {
     if (input.action === "plan") {
       const { id, ...data } = input;
       const [raw, inventory] = await Promise.all([
-        bakeryRpc<unknown>("bakery_production_recipe", { p_id: data.requirement }),
+        bakeryRpc<unknown>("bakery_production_recipe_bundle", { p_id: data.requirement }),
         bakeryRpc<InventorySnapshot>("bakery_inventory_snapshot"),
       ]);
-      const recipe = recipeSchema.safeParse(raw);
-      if (!recipe.success || !testedProductionRecipe(recipe.data))
+      const parsed = recipeBundle.safeParse(raw);
+      if (!parsed.success || !testedProductionRecipe(parsed.data.recipe))
         throw new IntegrationError("Choose an approved, tested recipe with an exact yield.", 409);
+      const { recipe, versions } = parsed.data;
+      const linked = new Map(versions.map(({ id, document }) => [id, document]));
       await bakeryRpc("bakery_plan_batch", {
-        p_actor: actor, p_id: id, p_data: { ...data, ...productionSupplies(recipe.data, data.target, inventory) },
+        p_actor: actor, p_id: id, p_data: { ...data, ...productionSupplies(recipe, data.target, inventory, linked) },
       });
     } else {
       const { id, revision, ...data } = input;
