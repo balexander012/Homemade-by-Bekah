@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { BookOpen, CalendarDays, Camera, ChefHat, LayoutDashboard, Settings2, ArrowRight, Clock3, ReceiptText, Ellipsis, ShoppingBag, Package, Globe2, Wallet, PanelTop, UsersRound } from "lucide-react";
+import { CalendarDays, ArrowRight } from "lucide-react";
 import type { Session as AuthSession, SupabaseClient } from "@supabase/supabase-js";
 import { easternDate, isLaunchCheckSession, timerTime, type Entry, type Selection } from "@/lib/domain";
 import { authStorageKey, browserClient, recordsOf } from "@/lib/store";
@@ -24,6 +24,10 @@ import { Photos } from "./photos";
 import { More, type Theme } from "./more";
 import { clearPhotoQueueForUser } from "@/lib/product-photo-browser";
 import { kitchenPreview } from "@/lib/design-preview";
+import { NotebookShell, NotebookMenu, type NotebookPage, type NavBadge, type NavSummary } from "./notebook/shell";
+import { bakeryRequest } from "@/lib/bakery-client";
+import type { Dashboard, PublicAvailability } from "@/lib/bakery-orders";
+import type { InventorySnapshot } from "@/lib/bakery-inventory";
 
 const Styleguide = dynamic(() => import("./styleguide").then((module) => module.Styleguide));
 
@@ -35,20 +39,7 @@ const productionEnabled = process.env.NEXT_PUBLIC_BAKERY_PRODUCTION_BATCHES === 
 const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1" || (demoEnabled && kitchenPreview);
 const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
 const dashboardEnabled = process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1" || process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
-const nav = [
-  { label: "Today", icon: LayoutDashboard }, { label: "Orders", icon: ReceiptText },
-  { label: "Bake", icon: ChefHat }, { label: "Recipes", icon: BookOpen }, { label: "Photos", icon: Camera },
-] as const;
-const tools = [
-  { tab: "Calendar", label: "Planner", icon: CalendarDays },
-  { tab: "Shopping", label: "Shopping", icon: ShoppingBag, enabled: inventoryEnabled || dashboardEnabled },
-  { tab: "Inventory", label: "Inventory", icon: Package, enabled: inventoryEnabled },
-  { tab: "Website", label: "Website", icon: Globe2, enabled: dashboardEnabled },
-  { tab: "Customers", label: "Customers", icon: UsersRound, enabled: orderHistoryEnabled },
-  { tab: "Finance", label: "Money", icon: Wallet, enabled: financeEnabled },
-  { tab: "More", label: "Settings", icon: Settings2 },
-] as const;
-type Tab = typeof nav[number]["label"] | typeof tools[number]["tab"] | "Ideas" | "Styleguide" | "Menu";
+type Tab = NotebookPage | "Customers" | "Ideas" | "Styleguide";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
@@ -56,7 +47,7 @@ type Detail =
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
-  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/finance", More: "/settings", Ideas: "/ideas", Shopping: "/shopping", Website: "/website", Customers: "/customers", Styleguide: "/styleguide", Menu: "/more",
+  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/money", More: "/settings", Ideas: "/ideas", Shopping: "/shopping", Website: "/website", Customers: "/customers", Styleguide: "/styleguide", Menu: "/more",
 };
 function pathFor(tab: Tab, detail?: Detail) {
   if (!detail) return tabPaths[tab];
@@ -109,6 +100,7 @@ function locationState(): { tab: Tab; detail?: Detail } {
   if (pathname === "/planner/event") return { tab: "Calendar", detail: {
     screen: "event", date: params.get("date") ?? easternDate(),
     id: params.get("id") ?? undefined, title: params.get("title") ?? undefined } };
+  if (pathname === "/finance") return { tab: "Finance" };
   const current = (Object.keys(tabPaths) as Tab[]).find((tab) => tabPaths[tab] === pathname);
   const legacy = window.location.hash.slice(1).toLowerCase();
   const old = ({ today: "Today", recipes: "Recipes", calendar: "Calendar",
@@ -250,6 +242,29 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const [tab, setTab] = useState<Tab>("Today");
   const [detail, setDetail] = useState<Detail>();
   const [requestedOrder, setRequestedOrder] = useState<string>();
+  const [badges, setBadges] = useState<NavBadge>({});
+  const [summaries, setSummaries] = useState<NavSummary>({});
+  useEffect(() => {
+    if (!client) return;
+    const controller = new AbortController();
+    if (dashboardEnabled) void bakeryRequest<{ data: Dashboard; availability: PublicAvailability }>(client, workspace, "dashboard", undefined, controller.signal)
+      .then(({ data, availability }) => {
+        if (controller.signal.aborted) return;
+        setBadges((prior) => ({ ...prior, Orders: data.orders.filter((order) =>
+          !order.test && !order.picked_up_at && !order.cancelled_at && (order.status === "paid" || Boolean(order.manual_confirmed_at))).length }));
+        setSummaries((prior) => ({ ...prior, Website: availability.open ? "Ordering open" : "Ordering closed" }));
+      }).catch(() => {});
+    if (inventoryEnabled) void bakeryRequest<InventorySnapshot>(client, workspace, "inventory", undefined, controller.signal)
+      .then(({ items, shopping }) => {
+        if (controller.signal.aborted) return;
+        const buy = shopping?.filter(({ state }) => state === "planned").length;
+        const count = items.filter(({ quantity }) => quantity == null).length;
+        const low = items.filter(({ quantity, reserved, minimum_quantity }) => quantity != null && quantity - reserved < minimum_quantity).length;
+        setBadges((prior) => ({ ...prior, Inventory: count + low, Shopping: buy }));
+        setSummaries((prior) => ({ ...prior, Inventory: [low ? low + " low" : "", count ? count + " to count" : ""].filter(Boolean).join(", ") || "Stock counts", Shopping: buy != null ? buy + " to buy" : undefined }));
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [client, workspace, tab]);
   useEffect(() => {
     const sync = () => {
       const state = locationState();
@@ -371,7 +386,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     setRequestedOrder(orderId);
     const url = tabPaths[next] + (orderId ? "?order=" + encodeURIComponent(orderId) : "");
     if (window.location.pathname + window.location.search !== url || window.location.hash)
-      window.history.pushState(null, "", url);
+      window.history.pushState({ bekahFromMore: tab === "Menu" }, "", url);
   };
   const edit = (date: string, event?: Entry<"event">) => navigate({ screen: "event", date, id: event?.id });
   const resume = (id: string) => navigate({ screen: "session", id });
@@ -431,30 +446,22 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
           showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />
       </div>;
       case "Styleguide": return client ? <Styleguide /> : <section className="stack"><h1>Styleguide</h1><p>Sign in to view the styleguide.</p></section>;
-      case "Menu": return <section className="stack kitchen-menu"><h1>More</h1>
-        {tools.filter((item) => !("enabled" in item) || item.enabled).map(({ tab, label, icon: Icon }) =>
-          <button className="kitchen-summary" type="button" key={tab} onClick={() => open(tab)}>
-            <Icon aria-hidden="true" /><strong>{label}</strong><ArrowRight aria-hidden="true" />
-          </button>)}
-        {client && <button className="kitchen-summary" type="button" onClick={() => open("Styleguide")}>
-          <PanelTop aria-hidden="true" /><strong>Styleguide</strong><ArrowRight aria-hidden="true" />
-        </button>}
-      </section>;
+      case "Menu": return <NotebookMenu open={open} summaries={summaries} />;
       case "Website": return ordersPanel("website");
       case "Customers": return <BakeryCustomers client={client} workspace={workspace}
         showOrder={(id) => open("Orders", id)} back={() => open("Menu")} />;
       case "Finance": return financeEnabled
         ? <BakeryFinance client={client} workspace={workspace} back={() => open("Today")} />
-        : <div className="stack"><h1>Sales and costs</h1><p>Financial reporting is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
+        : <div className="stack"><h1>Money</h1><p>Financial reporting is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
       case "Inventory":
       case "Shopping": return inventoryEnabled
         ? <BakeryInventory key={tab} initialSection={tab === "Inventory" ? "stock" : "shopping"}
           client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
-        : ordersPanel("shopping");
+        : tab === "Inventory" ? <BakeryInventory key={tab} initialSection="stock" client={client} workspace={workspace} library={store.library} back={() => open("Today")} /> : ordersPanel("shopping");
       case "Orders": return orderHistoryEnabled && client && requestedOrder !== "pickups"
         ? <BakeryOrderHistory key={requestedOrder ?? "all"} initialOrderId={requestedOrder} client={client} workspace={workspace}
           back={() => open("Today")} pickups={() => open("Orders", "pickups")} />
-        : ordersPanel("pickups");
+        : dashboardEnabled ? ordersPanel("pickups") : <section className="stack"><h1>Orders</h1><p>Orders are unavailable on this connection.</p></section>;
       case "Bake": return <div className="stack">
         <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />
         {dashboardEnabled && ordersPanel("bake")}
@@ -486,38 +493,11 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     .filter((timer) => !timer.cancelled && timer.deadline > now).map((timer) => ({ timer, entry })))
     .sort((a, b) => a.timer.deadline - b.timer.deadline)[0];
   const resumeEntry = upcomingTimer?.entry ?? running[0];
-  const bakeLabel = resumeEntry ? "Resume baking" : "Start baking";
-  function bakingAction() {
-    return <button type="button" className="persistent-bake" onClick={() => resumeEntry ? resume(resumeEntry.id) : start(today)}>
-      {resumeEntry ? <Clock3 size={20} aria-hidden="true" /> : <ChefHat size={20} aria-hidden="true" />}
-      <span><strong>{bakeLabel}</strong>{upcomingTimer && <small>{upcomingTimer.timer.label} · {timerTime(upcomingTimer.timer.deadline - now)}</small>}</span>
-      <ArrowRight size={17} aria-hidden="true" />
-    </button>;
-  }
-  return <PhotoContext.Provider value={photoStore}><div className="shell kitchen-shell">
-    <a href="#workspace" className="skip">Skip to content</a>
-    <aside className="rail kitchen-rail">
-      <div className="rail-head"><Brand /></div>
-      <nav aria-label="Main navigation">
-        {nav.filter(({ label }) => label !== "Orders" || dashboardEnabled || orderHistoryEnabled).map(({ label, icon: Icon }) =>
-          <button type="button" key={label} aria-current={tab === label || (label === "Recipes" && tab === "Ideas") ? "page" : undefined} onClick={() => open(label)}>
-            <Icon size={21} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
-          </button>)}
-      </nav>
-      <nav aria-label="Workspace tools" className="kitchen-tools">
-        {tools.filter((item) => !("enabled" in item) || item.enabled).map(({ tab: destination, label, icon: Icon }) =>
-          <button type="button" key={destination} aria-current={tab === destination ? "page" : undefined} onClick={() => open(destination)}>
-            <Icon size={19} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
-          </button>)}
-      </nav>
-      <div className="rail-footer">{bakingAction()}</div>
-    </aside>
-    <main className="workspace" id="workspace">
-      <header className="mobile-topbar">
-        <button type="button" className="mobile-planner" onClick={() => planDay(today)} aria-label="Planner"><CalendarDays size={22} aria-hidden="true" /></button>
-        <button type="button" onClick={() => open("Menu")} aria-label="More"><Ellipsis size={24} aria-hidden="true" /></button>
-      </header>
-      <div className="mobile-baking-action">{bakingAction()}</div>
+  const endedTimer = !upcomingTimer && resumeEntry?.document.timers.find(({ cancelled, deadline }) => !cancelled && deadline <= now);
+  const baking = resumeEntry ? { open: () => resume(resumeEntry.id), label: upcomingTimer?.timer.label,
+    clock: upcomingTimer ? timerTime(upcomingTimer.timer.deadline - now) : endedTimer ? "Timer done" : undefined, done: Boolean(endedTimer) } : undefined;
+  return <PhotoContext.Provider value={photoStore}><NotebookShell page={tab} pageKey={tab + (detail ? ":" + detail.screen + ":" + detailId : "")}
+    open={open} badges={badges} baking={baking} session={detail?.screen === "session" && Boolean(active)}>
       <div className="statusbar">
         {demo && <span className="hb-sync hb-sync--pending">Local demo</span>}
         {!store.online && <span role="status" className="hb-sync hb-sync--offline">Offline</span>}
@@ -532,6 +512,5 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         </section>)}
       </div>
       {render()}
-    </main>
-  </div></PhotoContext.Provider>;
+  </NotebookShell></PhotoContext.Provider>;
 }
