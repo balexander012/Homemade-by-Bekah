@@ -21,6 +21,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 it("fits server feature flags in one binding while preserving explicit overrides", () => {
@@ -30,6 +31,25 @@ it("fits server feature flags in one binding while preserving explicit overrides
   expect(bakeryFeatureEnabled("ORDER_HISTORY", env)).toBe(false);
   expect(bakeryFeatureEnabled("SHARED_PICKUPS", env)).toBe(true);
   expect(bakeryFeatureEnabled("INVENTORY_COSTING", env)).toBe(false);
+});
+
+it("reconciles an existing reference on the Square-only Edge schema without a structured checkout lookup", async () => {
+  vi.stubEnv("BAKERY_DEPLOYMENT_ENV", "production");
+  vi.stubEnv("BAKERY_SQUARE_MODE", "production");
+  vi.stubEnv("BAKERY_SQUARE_ACCESS_TOKEN", "fixture-square");
+  vi.stubEnv("BAKERY_SQUARE_LOCATION_ID", "bakery");
+  vi.stubEnv("DENO_DEPLOYMENT_ID", "fixture-edge");
+  vi.stubEnv("BAKERY_AUTOMATION_CHECKOUT_SCHEMA", "legacy");
+  const reference = "6f9deb0e-d15e-48c6-8e32-8c7dd6a2dd73";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ payment: {
+    id: "old-payment", location_id: "bakery", reference_id: reference, status: "COMPLETED",
+    updated_at: "2026-12-07T12:00:00Z", amount_money: { amount: 1000, currency: "USD" },
+  } })));
+  const rpc = vi.spyOn(directory, "bakeryRpc").mockResolvedValue("applied");
+  await expect(square.reconcilePayment("old-payment")).resolves.toBe("applied");
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("bakery_apply_payment", {
+    p_id: reference, p_payment: expect.objectContaining({ status: "paid", amount: 1000 }), p_event: null,
+  });
 });
 
 it("refuses a preview targeting the production database before calling Square", async () => {

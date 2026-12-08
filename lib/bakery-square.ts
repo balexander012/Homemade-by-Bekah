@@ -205,7 +205,9 @@ async function apply(
   const { location, mode } = config();
   const snapshot = paymentSnapshot(payment, location, expected);
   if (snapshot) {
-    const binding = await bakeryRpc<{
+    // The Square-only Edge rollout can run before the structured checkout migration.
+    const legacyEdgeCheckout = process.env.DENO_DEPLOYMENT_ID && process.env.BAKERY_AUTOMATION_CHECKOUT_SCHEMA === "legacy";
+    const binding = legacyEdgeCheckout ? null : await bakeryRpc<{
       square_order_id: string; environment: SquareEnvironment; location_id: string; application_id: string;
     } | null>("bakery_square_checkout_link", { p_id: snapshot.reference });
     if (!binding) return bakeryRpc<ReconciliationResult>("bakery_apply_payment", {
