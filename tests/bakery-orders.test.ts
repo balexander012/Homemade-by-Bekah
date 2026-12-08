@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { dashboardAction, easternInput, easternInstant, productionPlan, type Dashboard, type Order } from "../lib/bakery-orders";
 import * as bakeryServer from "../lib/bakery-server";
+import { productionSupplies } from "../lib/bakery-production";
 import { beginSquareCheckout, linkedPickup, paymentSnapshot, reconcilePayments, squareOrderBinding, verifySquareEvent } from "../lib/bakery-square";
 import type { Library, Recipe } from "../lib/domain";
 
@@ -93,6 +94,29 @@ it("groups matching Square flavors by pickup day and accepts exact Square line I
   ]);
   expect(dashboardAction.safeParse({ action: "resolve_refund", orderId: "00000000-0000-4000-8000-000000000001",
     refund: 200, cancelled: { Square_A: 1 } }).success).toBe(true);
+});
+
+it("forecasts jars from their confirmed packing count and one flavor's measured dough basis", () => {
+  const mini = { ...version, document: { ...recipe, name: "Mini M&M fixture", yieldLow: 33, yieldHigh: 34,
+    doughYield: { batchGrams: 300, portionGrams: 9 } } };
+  const jar = { id: "sample-jar", label: "16 oz Mini Cookie Jars · Flavor: M&M", quantity: 3, miniJarFlavor: "m&m", mapping: {
+    parts: [{ versionId: version.id, units: 15, flavor: "m&m" }],
+    packaging: [{ name: "16 oz mason jar", quantity: 1, unit: "each" }],
+  } };
+  const plan = (line: Order["items"][number]) => productionPlan({ stock: [], windows: [],
+    orders: [{ ...paid, items: [line] }] }, { ...library, versions: [mini] });
+  expect(plan(jar).bakes[0].target).toBe(45);
+  expect(plan(jar).shortages.find(({ name }) => name === "Flour")?.amount.toNumber()).toBe(324);
+  expect(plan(jar).shortages.find(({ name }) => name === "16 oz mason jar")?.amount.toNumber()).toBe(3);
+  expect(plan({ ...jar, miniJarFlavor: "" }).shortages).toHaveLength(0);
+  expect(plan({ ...jar, miniJarFlavor: "chocolate chip" }).shortages).toHaveLength(0);
+  const supplies = productionSupplies(mini.document, 45, {
+    items: [{ id: "flour", name: "Flour", kind: "ingredient", base_unit: "g", quantity: 1000, revision: 0,
+      minimum_quantity: 0, reserved: 0, preferred_brand: null, preferred_store: null, pack_base_quantity: null,
+      pack_label: null, last_counted_at: null, last_movement_at: null, legacy_key: null, last_purchase: null }],
+    conversions: [{ name: "flour", unit: "g", item_id: "flour", base_per_unit: 1 }], legacy: [],
+  });
+  expect(supplies.supplies).toEqual([{ item: "flour", quantity: "324.000000" }]);
 });
 
 it("uses Eastern Friday and Saturday times independently of device time zone", () => {

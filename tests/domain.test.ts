@@ -79,6 +79,16 @@ describe("guided baking", () => {
     expect(amount(50, "g")).toBe("50 g");
     expect(amount(2.5, "tsp")).toBe("2½ tsp");
   });
+  it("uses measured dough for finished targets and retains the source batch measurements", () => {
+    const recipe = { ...cookie().document, yieldLow: 33, yieldHigh: 34, doughYield: { batchGrams: 300, portionGrams: 9 } };
+    expect(recipeSchema.safeParse(recipe).success).toBe(true);
+    expect(recipeSchema.safeParse({ ...recipe, doughYield: { batchGrams: 300, portionGrams: 301 } }).success).toBe(false);
+    expect(formatAmount(scale(butter, recipe, null))).toBe("240 g");
+    const scaled = scale(butter, recipe, 15);
+    expect(formatAmount(scaled)).toBe("108 g");
+    expect(scaled.amount?.eq(scaled.upper!)).toBe(true);
+    expect(scaled.warning).not.toContain("range");
+  });
   it("combines identical preparation and keeps different butter and preparations separate", () => {
     const a = cookie("A");
     const b = cookie("B");

@@ -225,10 +225,13 @@ function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
 }) {
   const [rows, setRows] = useState(1);
   const allocation = item.cookieAllocation ? Object.entries(item.cookieAllocation) : null;
+  const jarFlavor = item.miniJarFlavor;
+  const fixedPackage = allocation !== null || jarFlavor != null;
   const recipes = library.versions.filter((version) => library.approvals[version.recipe_id] === version.id && testedProductionRecipe(version.document));
   const flavorName = (flavor: string) => flavor.replaceAll("-", " ");
   return <details><summary>{item.mapping ? "Review recipe mapping" : "Assign recipes for this item"}</summary>
-    {allocation?.length === 0 ? <p>Sync Square orders to verify the cookie counts before mapping this box.</p> :
+    {jarFlavor === "" ? <p>Sync Square orders to verify the ordered jar flavor.</p> :
+    allocation?.length === 0 ? <p>Sync Square orders to verify the cookie counts before mapping this box.</p> :
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
       const values = new FormData(event.currentTarget);
@@ -236,31 +239,39 @@ function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
         flavor, units, versionId: String(values.get("recipe-" + index)),
       })) : Array.from({ length: rows }, (_, index) => ({
         versionId: String(values.get("recipe-" + index)), units: Number(values.get("units-" + index)),
+        ...(jarFlavor ? { flavor: jarFlavor } : {}),
       }));
       const packaging = String(values.get("package") ?? "").trim();
       void save({ action: "map_pickup_line", orderId, lineId: item.id, reusable: values.get("reusable") === "on", mapping: {
-        parts, packaging: packaging ? [{ name: packaging, quantity: allocation ? 1 : Number(values.get("packages")), unit: "each" }] : [],
+        parts, packaging: packaging ? [{ name: packaging, quantity: fixedPackage ? 1 : Number(values.get("packages")), unit: "each" }] : [],
       } });
     }}>
-      <p>{allocation ? "Choose a production recipe for each ordered flavor." : "Enter the amount for one item sold."}</p>
+      <p>{jarFlavor ? "Choose the recipe for this flavor and enter the number of cookies packed in each jar."
+        : allocation ? "Choose a production recipe for each ordered flavor." : "Enter the amount for one item sold."}</p>
       {!recipes.length && <p>Use Recipes to approve a tested version with an exact yield.</p>}
       {Array.from({ length: allocation?.length ?? rows }, (_, index) => {
         const selection = allocation?.[index];
+        const flavor = selection?.[0] ?? jarFlavor ?? undefined;
         return <div className="cols" key={selection?.[0] ?? index}>
-        <Field label={selection ? `Recipe for ${selection[1]} × ${flavorName(selection[0])}` : "Recipe " + (index + 1)}><select name={"recipe-" + index}
-          defaultValue={item.mapping?.parts.find((part) => part.flavor === selection?.[0] && recipes.some((recipe) => recipe.id === part.versionId))?.versionId ?? ""} required>
+        <Field label={selection ? `Recipe for ${selection[1]} × ${flavorName(selection[0])}` : jarFlavor ? `Recipe for ${flavorName(jarFlavor)}` : "Recipe " + (index + 1)}><select name={"recipe-" + index}
+          defaultValue={item.mapping?.parts.find((part) => part.flavor === flavor && recipes.some((recipe) => recipe.id === part.versionId))?.versionId ?? ""} required>
           <option value="" disabled>Select a tested recipe</option>
-          {recipes.map((version) => <option key={version.id} value={version.id}>{version.document.name} · {version.document.yieldLow} {version.document.yieldUnit}</option>)}
+          {recipes.map(({ id, document }) => <option key={id} value={id}>{document.name} · {
+            document.doughYield ? `${document.doughYield.portionGrams} g dough per piece` : `${document.yieldLow} ${document.yieldUnit}`
+          }</option>)}
         </select></Field>
-        {!selection && <Field label={"Bake units per item for recipe " + (index + 1)}><input name={"units-" + index} type="number" min="1" max="10000" required /></Field>}
+        {!selection && <Field label={jarFlavor ? "Cookies packed per jar" : "Bake units per item for recipe " + (index + 1)}>
+          <input name={"units-" + index} type="number" min="1" max="10000" required
+            defaultValue={jarFlavor ? item.mapping?.parts.find((part) => part.flavor === jarFlavor)?.units : undefined} />
+        </Field>}
       </div>;
       })}
-      {!allocation && <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add recipe</Button>
+      {!fixedPackage && <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add recipe</Button>
         {rows > 1 && <Button tone="secondary" onClick={() => setRows(rows - 1)}>Remove last recipe</Button>}</div>}
       <div className="cols">
-        <Field label={allocation ? "Box used for one item" : "Packaging name"}><input name="package" maxLength={100}
-          defaultValue={item.mapping?.packaging[0]?.name} required={Boolean(allocation)} /></Field>
-        {!allocation && <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>}
+        <Field label={jarFlavor ? "Jar used for one item" : allocation ? "Box used for one item" : "Packaging name"}><input name="package" maxLength={100}
+          defaultValue={item.mapping?.packaging[0]?.name} required={fixedPackage} /></Field>
+        {!fixedPackage && <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>}
       </div>
       {canReuse && <label className="line"><input name="reusable" type="checkbox" />Use for future orders with this exact product and flavor selection</label>}
       <div><Button type="submit" disabled={busy || !recipes.length}>Save recipe mapping</Button></div>

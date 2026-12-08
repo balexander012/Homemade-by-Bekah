@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { BookOpen, CheckCircle2, LayoutGrid, List, Plus, Star } from "lucide-react";
-import { activeVersions, blankRecipe, categories, canBake, dateLabel, formatAmount, recipeStatuses, scale, type Recipe, type Version } from "@/lib/domain";
+import { activeVersions, blankRecipe, categories, canBake, dateLabel, formatAmount, measuredDoughTarget, recipeStatuses, scale, type Recipe, type Version } from "@/lib/domain";
 import { readRecipeFile, sourceFileTypes } from "@/lib/read-recipe-file";
 import { parseRecipeImport } from "@/lib/recipe-import";
 import { defaultPolicies } from "@/lib/sample";
@@ -146,6 +146,7 @@ export function RecipeDetail({ store, version, show, edit, back, bake }: {
   const userPolicies = recordsOf(store.records, "policy");
   const policies = userPolicies.length ? userPolicies.map((row) => row.document) : defaultPolicies.map(([title, pattern]) => ({ title, pattern, enabled: true }));
   const quantity = Number(target) > 0 ? Number(target) : null;
+  const targetDough = quantity === null ? null : measuredDoughTarget(recipe.doughYield, quantity);
   const history = recordsOf(store.records, "session").filter((item) => !item.document.cleared).flatMap((session) =>
     session.document.recipes.flatMap((item) => {
       const used = store.library.versions.find((candidate) => candidate.id === item.versionId);
@@ -193,6 +194,7 @@ export function RecipeDetail({ store, version, show, edit, back, bake }: {
     <div className="cols">
       <section className="panel stack"><h2>Ingredients</h2>
         {recipe.yieldLow && <Field label={`Target ${recipe.yieldUnit}`}><input type="number" min="0.01" step="any" placeholder={String(recipe.yieldLow)} value={target} onChange={(event) => setTarget(event.target.value)} /></Field>}
+        {targetDough && recipe.doughYield && <p>{targetDough.toSignificantDigits(6).toString()} g of raw dough at {recipe.doughYield.portionGrams} g each.</p>}
         {quantity && recipe.steps.some((step) => step.kind === "Oven") && <p className="warning">Review pan size, mixing capacity and baking time before changing the batch size.</p>}
         {!recipe.ingredients.length && <p className="muted">Add verified ingredients in a revision.</p>}
         {recipe.ingredients.map((ingredient) => {
@@ -241,6 +243,10 @@ export function RecipeEditor({ store, version, initialName, complete, cancel }: 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const patch = (value: Partial<Recipe>) => setRecipe((previous) => ({ ...previous, ...value }));
+  function setDoughWeight(field: "batchGrams" | "portionGrams", value: string) {
+    const next = { batchGrams: 0, portionGrams: 0, ...recipe.doughYield, [field]: number(value) ?? 0 };
+    patch({ doughYield: next.batchGrams || next.portionGrams ? next : undefined });
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
@@ -273,6 +279,18 @@ export function RecipeEditor({ store, version, initialName, complete, cancel }: 
           <Field label="Yield unit"><input required value={recipe.yieldUnit} onChange={(event) => patch({ yieldUnit: event.target.value })} /></Field>
           <Field label="Status"><select value={recipe.status} onChange={(event) => patch({ status: event.target.value as Recipe["status"] })}>{recipeStatuses.map((name) => <option key={name}>{name}</option>)}</select></Field>
         </div>
+        <details>
+          <summary>Measured dough yield</summary>
+          <div className="cols">
+            <Field label="Weight of full raw dough batch (g)"><input type="number" min="0.01" max="100000" step="any"
+              required={Boolean(recipe.doughYield?.portionGrams)} value={recipe.doughYield?.batchGrams || ""}
+              onChange={(event) => setDoughWeight("batchGrams", event.target.value)} /></Field>
+            <Field label="Raw dough per piece (g)"><input type="number" min="0.01" max="100000" step="any"
+              required={Boolean(recipe.doughYield?.batchGrams)} value={recipe.doughYield?.portionGrams || ""}
+              onChange={(event) => setDoughWeight("portionGrams", event.target.value)} /></Field>
+          </div>
+          <p>Use weights measured for this exact recipe. Include all mix-ins in the full dough weight.</p>
+        </details>
         <Field label="Description"><textarea value={recipe.description} onChange={(event) => patch({ description: event.target.value })} /></Field>
         <Field label="Source or attribution"><input value={recipe.source} onChange={(event) => patch({ source: event.target.value })} /></Field>
         <details>

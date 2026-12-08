@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChefHat, Clock3, ListChecks, Play, RotateCcw, Timer, Volume2 } from "lucide-react";
-import { clearBakingSession, currentSteps, formatAmount, modes, nextStep, ovenBlocked, restoreBakingSession, scale, sharedIngredients, timerTime, type Entry, type Session } from "@/lib/domain";
+import { clearBakingSession, currentSteps, formatAmount, measuredDoughTarget, modes, nextStep, ovenBlocked, restoreBakingSession, scale, sharedIngredients, timerTime, type Entry, type Session } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { Button, Field, Heading, message } from "./ui";
 import { RecipeImage } from "./recipe-photos";
@@ -135,6 +135,8 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
   const recipeSteps = currentSteps(session, versions, now);
   const suggested = nextStep(session, versions, now);
   const focused = recipeSteps.find((item) => item.version.id === session.focusVersionId) ?? suggested ?? recipeSteps[0];
+  const measuredYield = focused?.version.document.doughYield;
+  const doughTarget = focused?.progress.target ? measuredDoughTarget(measuredYield, focused.progress.target) : null;
   const focusedStepKey = focused ? focused.version.id + ":" + focused.step.id : null;
   useEffect(() => {
     if (previousStepKey.current && focusedStepKey && previousStepKey.current !== focusedStepKey) {
@@ -277,6 +279,7 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           <span className="bake-kind">{focused.step.kind}</span>
         </div>
         <h2 className="bake-instruction">{focused.step.instruction}</h2>
+        {doughTarget && measuredYield && <p className="bake-step-specs">{doughTarget.toSignificantDigits(6).toString()} g of raw dough · {measuredYield.portionGrams} g per piece</p>}
         {(focused.step.temperature || focused.step.minutes) && <p className="bake-step-specs">
           {focused.step.temperature ? focused.step.temperature + " °F" : ""}
           {focused.step.temperature && focused.step.minutes ? " · " : ""}

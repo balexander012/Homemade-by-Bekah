@@ -41,7 +41,7 @@ export const orderLine = z.object({ id: variantId, label, quantity: count.min(1)
 export type CookieAllocation = Record<string, number>;
 type SavedMapping = z.infer<typeof mapping> & { productionApproved?: boolean };
 export type PickupLine = Omit<z.infer<typeof orderLine>, "mapping"> & {
-  mapping: SavedMapping | null; variantId?: string; cookieAllocation?: CookieAllocation | null;
+  mapping: SavedMapping | null; variantId?: string; cookieAllocation?: CookieAllocation | null; miniJarFlavor?: string | null;
 };
 const buyer = { buyer: z.string().trim().min(1).max(120), email: z.email().max(254), pickup: timestamp };
 const nonemptyItems = z.record(variantId, count.min(1).max(1000))
@@ -120,17 +120,22 @@ function stockKey(name: string, unit: string) {
 }
 
 export function completeCookieMapping(line: PickupLine) {
-  if (!line.cookieAllocation) return true;
+  if (!line.cookieAllocation && line.miniJarFlavor == null) return true;
   const parts = line.mapping?.parts ?? [];
-  const expected = Object.entries(line.cookieAllocation);
-  const carton = line.mapping?.packaging[0];
-  return expected.length > 0 && parts.length === expected.length && carton?.quantity === 1 && carton.unit === "each" &&
+  const packagePerItem = line.mapping?.packaging[0];
+  if (packagePerItem?.quantity !== 1 || packagePerItem.unit !== "each") return false;
+  if (line.miniJarFlavor != null) {
+    return Boolean(line.miniJarFlavor && parts.length === 1 && parts[0].flavor === line.miniJarFlavor &&
+      Number.isInteger(parts[0].units) && parts[0].units >= 1 && parts[0].units <= 10000);
+  }
+  const expected = Object.entries(line.cookieAllocation ?? {});
+  return expected.length > 0 && parts.length === expected.length &&
     expected.every(([flavor, units]) => parts.some((part) => part.flavor === flavor && part.units === units));
 }
 
 export function testedProductionRecipe(recipe: Recipe) {
   return recipe.status === "Tested" && canBake(recipe) &&
-    (recipe.yieldHigh === undefined || recipe.yieldHigh === recipe.yieldLow);
+    (Boolean(recipe.doughYield) || recipe.yieldHigh === undefined || recipe.yieldHigh === recipe.yieldLow);
 }
 
 export function productionPlan(data: Dashboard, library: Library) {
@@ -161,7 +166,10 @@ export function productionPlan(data: Dashboard, library: Library) {
       const key = JSON.stringify([day, line.label]);
       groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
       if (!completeCookieMapping(line)) {
-        missing.add(line.cookieAllocation && Object.keys(line.cookieAllocation).length
+        missing.add(line.miniJarFlavor != null
+          ? line.miniJarFlavor ? `${line.label} needs a flavor recipe, a confirmed cookie count and one jar per item sold.`
+            : `${line.label} needs a verified jar flavor before baking.`
+          : line.cookieAllocation && Object.keys(line.cookieAllocation).length
           ? `${line.label} needs a recipe for each ordered flavor and one box per item sold.`
           : `${line.label} needs verified cookie counts from Square before baking.`);
         continue;

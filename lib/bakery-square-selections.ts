@@ -8,10 +8,17 @@ function normalizedName(text: string) {
 }
 
 const cookieBoxName = /^Traditional Cookie Box \((\d+)\)$/i;
+const miniJarName = /^(?:16 oz )?Mini Cookie Jars?$/i;
 
 export function squareCookieAllocation(line: Pick<SquareSelection, "name" | "note">) {
   if (!cookieBoxName.test(line.name)) return undefined;
   return Object.fromEntries(flavors(line.name, line.note ?? "") ?? []);
+}
+
+export function squareMiniJarFlavor(line: Pick<SquareSelection, "name" | "note">) {
+  if (!miniJarName.test(line.name)) return undefined;
+  const selections = flavors(line.name, line.note ?? "");
+  return selections?.[0]?.[0] ?? "";
 }
 
 function flavors(name: string, note: string): [string, number][] | null {

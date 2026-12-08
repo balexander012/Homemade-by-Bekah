@@ -77,6 +77,12 @@ Apply migration 025 in Staging. The Square import records the verified cookie co
 
 When Square cannot verify the flavor counts, the order stays visible and the box waits for review without adding guessed ingredients. Correcting an incomplete old mapping records the earlier mapping in the private audit. Verify both recipes and a packaging definition before mapping a live box.
 
+## Plan mini jars with measured dough
+
+Apply migration 026 in Staging. When the ordered jar flavor is verified, Today asks the kitchen to select that flavor's production recipe, enter the actual cookies packed per jar and choose the jar used. It counts one jar for each sales unit. The packing count stays on the approved order mapping.
+
+In a recipe revision, use **Measured dough yield** to record the full raw dough weight with mix-ins and the raw dough weight per piece. Save and prefer the tested version. The recipe retains its observed finished-yield range. Ingredients for a target number of pieces scale from the measured weights. The shopping estimate, batch inventory and guided bake use the same calculation. Use the measured weight of the selected flavor's recipe when planning a single-flavor jar.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

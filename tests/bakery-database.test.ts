@@ -64,6 +64,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070023_shared_pickup_capacity.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070024_square_checkout_binding.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070025_verified_cookie_recipe_mapping.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070026_measured_mini_jar_production.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -614,6 +615,51 @@ it("validates each mixed box selection and counts stable variant capacity across
   await expect(invoke("reserve_structured", kitchen, first, salesWindow, details)).resolves.toEqual(quote);
   await expect(invoke("reserve_structured", kitchen, later, salesWindow, details)).rejects.toThrow("Item is sold out");
   await expect(invoke("availability", kitchen)).resolves.toMatchObject({ variants: [{ id: variant, available: false }] });
+});
+
+it("retains the jar flavor across checkout channels and stores the confirmed pack count and measured yield", async () => {
+  const version = randomUUID();
+  const legacy = randomUUID();
+  const salesWindow = randomUUID();
+  const catalogId = "mini-cookie-jars";
+  const line = { id: "mini-jar", label: "16 oz Mini Cookie Jars · Flavor: M&M", quantity: 3, mapping: null };
+  const order = { squareOrderId: "legacy-verified-jar", buyer: "Fixture", amount: 3000, pickup, test: false, items: [line] };
+  const payment = { id: "legacy-verified-jar-payment", status: "paid", amount: 3000, refund: 0, updatedAt: "2090-12-07T12:00:00Z" };
+  const mapping = { parts: [{ versionId: version, units: 15, flavor: "m&m" }],
+    packaging: [{ name: "16 oz mason jar", quantity: 1, unit: "each" }] };
+  const measured = { status: "Tested", yieldLow: 33, yieldHigh: 34, doughYield: { batchGrams: 300, portionGrams: 9 } };
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$2,$3)", [version, workspace,
+    { ...measured, doughYield: { batchGrams: 4, portionGrams: 9 } }]);
+  await db.query("insert into public.recipe_approvals values ($1,$2)", [workspace, version]);
+  const map = (data: object) => invoke("map_pickup_line", workspace, actor, legacy, line.id, data);
+  await invoke("import_square_pickup", workspace, legacy, order, payment, null);
+  await expect(map(mapping)).rejects.toThrow("Confirm the ordered flavor");
+  await invoke("import_square_pickup", workspace, legacy, { ...order, items: [{ ...line, miniJarFlavor: "m&m" }] }, payment, null);
+  await expect(map({ ...mapping, parts: [{ ...mapping.parts[0], flavor: "chocolate chip" }] })).rejects.toThrow("Confirm the ordered flavor");
+  await expect(map({ ...mapping, parts: [{ ...mapping.parts[0], units: 0 }] })).rejects.toThrow("Confirm the ordered flavor");
+  await expect(map({ ...mapping, packaging: [{ ...mapping.packaging[0], quantity: 3 }] })).rejects.toThrow("Confirm the ordered flavor");
+  await expect(map(mapping)).rejects.toThrow("exact yield");
+  await db.query("update public.recipe_versions set document=$1 where id=$2", [measured, version]);
+  await map(mapping);
+  const status = await invoke<{ orders: { id: string; items: unknown[] }[] }>("snapshot", workspace);
+  expect(status.orders.find(({ id }) => id === legacy)?.items).toMatchObject([{ miniJarFlavor: "m&m", mapping }]);
+  const requirement = (await db.query<{ id: string; units_required: number }>(
+    "select id,units_required from bakery.production_requirements where order_id=$1", [legacy])).rows[0];
+  expect(requirement.units_required).toBe(45);
+  await expect(invoke("production_recipe", workspace, requirement.id)).resolves.toEqual(measured);
+  await invoke("plan_batch", workspace, actor, randomUUID(), { requirement: requirement.id, revision: 0, target: 45, day: "2090-12-08" });
+
+  const kitchen = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen, actor]);
+  await db.query("insert into bakery.windows(id,workspace,label,opens_at,closes_at,state) values ($1,$2,'Mini jars',now()-interval '1 day','2090-12-09','open')", [salesWindow,kitchen]);
+  await db.query("insert into bakery.variants(window_id,id,label,price,capacity) values ($1,$2,'Mini jar',1000,3)", [salesWindow,catalogId]);
+  await db.query("insert into bakery.slots(window_id,pickup_at,capacity) values ($1,$2,1)", [salesWindow,pickup]);
+  await invoke("edit_checkout_variant", kitchen, actor, { id: catalogId, label: "Mini jars", variationId: "square-minis",
+    size: 1, flavors: { "m-and-m": "M&M" }, active: true, revision: -1 });
+  await expect(invoke("reserve_structured", kitchen, randomUUID(), salesWindow, { buyer: "Fixture", email: "minis@example.test",
+    pickup, items: { [catalogId]: 3 }, selections: [{ variantId: catalogId, catalogRevision: 0, quantity: 3, flavors: { "m-and-m": 1 } }],
+  })).resolves.toMatchObject({ amount: 3000, quotedItems: [{ providerNote: "Flavor: M&M", miniJarFlavor: "m&m", quantity: 3 }] });
 });
 
 it("keeps SMS separate from email and stops scheduled texts after a verified STOP", async () => {
