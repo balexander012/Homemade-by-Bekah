@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, canManageCustomers, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 import { historyFilter, kitchenStep, manualOrderAction, type ManualPickupWindow, type OrderHistoryDetail, type OrderHistoryRow } from "@/lib/bakery-order-history";
 import { IntegrationError } from "@/lib/integration";
 
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
     }
     if (parameters.has("id")) {
       const id = z.uuid().parse(parameters.get("id"));
-      const result = await bakeryRpc<OrderHistoryDetail | null>("bakery_order_details", { p_id: id });
+      const result = await bakeryRpc<OrderHistoryDetail | null>(packingEnabled() ? "bakery_packing_order_details" : "bakery_order_details", { p_id: id });
       if (!result) throw new IntegrationError("Order could not be found.", 404);
       return Response.json({ order: result }, { headers: privateHeaders });
     }

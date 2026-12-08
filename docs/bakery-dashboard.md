@@ -89,6 +89,12 @@ Apply migration 028 before deploying the shared-recipe workflow. Save a tested m
 
 The shopping list and batch reservations expand the saved master recipe into raw ingredients. The prep schedule includes work for the master, and **Bake → Prep → Shared recipe batches** combines the amounts and shows the scaled instructions. Record actual consumption by raw ingredient when finishing a production batch. New edits keep using the linked historical version until you deliberately choose a newer one.
 
+## Pack orders from counted supplies
+
+Apply migration 029 in Staging before enabling `BAKERY_ENABLE_ORDER_PACKING=1` with Inventory enabled. Set up each container, lid, label or ribbon as its own packaging item. Use the exact name and unit or an approved conversion in Inventory. In **Today → Pickup schedule → Edit packaging**, specify how much of each supply one sales unit uses. A mixed box or jar keeps one primary container for every unit sold. Existing orders keep their own mapping when a future sale uses a different configuration.
+
+After packing, open **Pack order** and confirm the actual quantities used. Recording deducts physical stock once per order and removes its supplies from the shopping forecast. With approved values, the inventory ledger records packaging cost at the time of use. **Orders** keeps the quantities and cost snapshot. If refunded quantities change after packing, review the recorded supplies and resulting stock in Inventory before making any physical adjustment.
+
 An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
 
 Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

@@ -24,6 +24,10 @@ export function canManageCustomers(actor: string) {
     (process.env.BAKERY_CUSTOMER_MANAGER_IDS ?? "").split(",").some((value) => value.trim() === actor);
 }
 
+export function packingEnabled() {
+  return process.env.BAKERY_ENABLE_ORDER_PACKING === "1" && process.env.BAKERY_ENABLE_INVENTORY === "1";
+}
+
 function serverClient() {
   const secret = process.env.BAKERY_SUPABASE_SERVER_KEY;
   if (!supabaseUrl || !secret) throw new IntegrationError("Bakery order service is not configured.", 503);

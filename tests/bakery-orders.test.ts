@@ -37,6 +37,16 @@ it("scales only open paid sales in recipe units, subtracts on-hand stock and kee
   expect(adjusted.refundReview).toHaveLength(0);
 });
 
+it("removes packing supplies already consumed from forecasts while keeping baking demand", () => {
+  const recorded: NonNullable<Order["packing"]> = { state: "packed", packedAt: "2026-12-11T20:00:00Z", costCents: 25, supplies: [] };
+  const plan = (packing: Order["packing"]) => productionPlan({ windows: [], stock: [],
+    orders: [{ ...paid, refund: 0, packing }] }, library);
+  expect(plan(undefined).datedDemand.filter((item) => item.kind === "packaging").map((item) => item.quantity.toNumber())).toEqual([2]);
+  expect(plan(recorded).datedDemand.map((item) => [item.kind, item.name])).toEqual([["ingredient", "Flour"]]);
+  expect(plan(recorded).bakes[0].target).toBe(12);
+  expect(plan({ ...recorded, state: "review" }).missing).toContainEqual(expect.stringContaining("Review packaging already used"));
+});
+
 it("includes only explicitly confirmed manual pickups in the unpaid bake plan", () => {
   const draft: Order = { ...paid, id: "unconfirmed-manual", status: "held", refund: 0 };
   const confirmed: Order = { ...draft, id: "confirmed-manual", manual_confirmed_at: "2026-12-07T12:00:00Z" };

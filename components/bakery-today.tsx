@@ -3,18 +3,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { closedAvailability, completeCookieMapping, pickupLabel, productionPlan, remaining, testedProductionRecipe, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PickupLine, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
+import { closedAvailability, completeCookieMapping, pickupLabel, productionPlan, remaining, testedProductionRecipe, type CheckoutCatalogItem, type Dashboard, type DashboardAction, type Order, type PackagingSupply, type PickupLine, type PublicAvailability, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
 import { dateLabel, type Library } from "@/lib/domain";
 import { BakeryAlerts } from "./bakery-alerts";
 import { BakeryControls } from "./bakery-controls";
 import { Button, Field, message } from "./ui";
 
-type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
+type DashboardResult = { data: Dashboard; availability: PublicAvailability; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; canRecordPacking?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
 const sampleOrders: Dashboard = {
   windows: [], stock: [], orders: [
     { id: "00000000-0000-4000-8000-000000000001", buyer: "Sample buyer", pickup_at: "2026-12-12T15:00:00Z",
       status: "paid", picked_up_at: null, test: false, total: 2400, refund: 0, refund_reviewed: 0, cancelled_lines: {},
-      items: [{ id: "sample-cookies", label: "Chocolate chip cookie box", quantity: 2, mapping: null }] },
+      items: [{ id: "sample-cookies", label: "Chocolate chip cookie box", quantity: 2, mapping: null }],
+      packing: { state: "ready", token: "00000000000000000000000000000000", issues: [],
+        supplies: [{ id: "00000000-0000-4000-8000-000000000002", name: "Six-cookie carton", unit: "each", expected: 2 }] } },
   ],
 };
 
@@ -69,9 +71,10 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
     pendingRequest.current = true;
     setBusy(true); setFailure(""); setNotice("");
     try {
-      if (demo && action.action === "pickup" && result) {
+      if (demo && result && (action.action === "pickup" || action.action === "record_packing")) {
         setResult({ ...result, data: { ...result.data, orders: result.data.orders.map((item) =>
-          item.id === action.orderId ? { ...item, picked_up_at: new Date().toISOString() } : item) } });
+          item.id !== action.orderId ? item : action.action === "pickup" ? { ...item, picked_up_at: new Date().toISOString() } :
+            { ...item, packing: { state: "packed", packedAt: new Date().toISOString(), costCents: null, supplies: [] } }) } });
       } else {
         const next = await request(action);
         setResult(next);
@@ -84,7 +87,8 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             const variant = window?.variants.find((item) => item.id === action.variantId);
             setNotice(`${variant?.label ?? "Item"} ${action.soldOut ? "marked sold out" : "reopened"} for ${window?.label ?? "this window"}.${verified}`);
           } else setNotice(`${window?.label ?? "Ordering window"} saved.${verified}`);
-        } else if (action.action === "retry_square_record") setNotice("Retry requested. Check Square sync issues for the result.");
+        } else if (action.action === "record_packing") setNotice("Packaging recorded and stock updated.");
+        else if (action.action === "retry_square_record") setNotice("Retry requested. Check Square sync issues for the result.");
         else if (action.action === "sync_square_pickups") setNotice(next.squareSync?.issues.length
           ? "Square sync finished. Some records still need review." : "Square orders checked.");
         else setNotice("Saved.");
@@ -140,7 +144,11 @@ export function BakeryToday({ client, workspace, library, showRecipe, startBake,
             <ul>{order.items.filter((item) => remaining(order, item) > 0).map((item) =>
               <li key={item.id}>{remaining(order, item)} × {item.label}
                 {!demo && (!item.mapping || !completeCookieMapping(item)) && <PickupRecipeForm library={library} orderId={order.id} item={item} save={save} busy={busy} canReuse={Boolean(result.canReuseMappings && !order.manual_confirmed_at)} />}
+                {result.canRecordPacking && item.mapping && completeCookieMapping(item) && order.packing &&
+                  (order.packing.state === "ready" || order.packing.state === "missing") &&
+                  <OrderPackagingEditor key={JSON.stringify(item.mapping.packaging)} orderId={order.id} item={item} busy={busy} save={save} />}
               </li>)}</ul>
+            {order.packing && <OrderPacking orderId={order.id} packing={order.packing} busy={busy} save={save} />}
             {order.status === "held"
               ? <p>Payment due. {openOrders && <Button tone="secondary" onClick={openOrders}>Open Orders to record payment</Button>}</p>
               : <div><Button tone="secondary" disabled={busy} onClick={() => void save({ action: "pickup", orderId: order.id })}>Mark pickup complete</Button></div>}
@@ -220,10 +228,87 @@ function RefundReview({ order, save, busy }: { order: Order; save: (action: Dash
   </form>;
 }
 
+function OrderPacking({ orderId, packing, busy, save }: {
+  orderId: string; packing: NonNullable<Order["packing"]>; busy: boolean; save: (action: DashboardAction) => Promise<boolean>;
+}) {
+  if ("packedAt" in packing) {
+    return <div className="stack compact">
+      {packing.state === "review" ? <p role="status">Order changed after packing. Review the supplies already used in Inventory.</p> : <p>Packaging complete</p>}
+      <small>{packing.costCents === null ? "Recorded packaging cost is unavailable." : `Packaging used · $${(packing.costCents / 100).toFixed(2)}`}</small>
+    </div>;
+  }
+  return <details key={packing.token}><summary>Pack order</summary>
+    {packing.issues.length > 0 && <ul>{packing.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+    {packing.state === "ready" && <form className="stack" onSubmit={(event) => {
+      event.preventDefault();
+      const values = new FormData(event.currentTarget);
+      const usage = Object.fromEntries(packing.supplies.map(({ id }) => [id, Number(values.get(id))]));
+      void save({ action: "record_packing", orderId, token: packing.token, usage });
+    }}>
+      <p>Check the quantities used. Saving deducts these supplies from inventory.</p>
+      <div className="cols">{packing.supplies.map(({ id, name, unit, expected }) =>
+        <Field label={`Used ${name} (${unit})`} key={id}><input type="number" name={id} min="0" max="100000000"
+          step="0.000001" defaultValue={expected} required /></Field>)}</div>
+      <div><Button type="submit" disabled={busy}>Record packaging used</Button></div>
+    </form>}
+  </details>;
+}
+
+function readPackaging(fields: FormData, count: number, fixed: boolean): PackagingSupply[] {
+  return Array.from({ length: count }, (_, index) => ({
+    name: String(fields.get(`packaging-name-${index}`) ?? "").trim(),
+    quantity: fixed && index === 0 ? 1 : Number(fields.get(`packaging-quantity-${index}`)),
+    unit: fixed && index === 0 ? "each" : String(fields.get(`packaging-unit-${index}`) ?? "").trim().toLowerCase(),
+  })).filter((row) => row.name);
+}
+
+function PackagingFields({ count, adjust, existing, primary, fixed, required }: {
+  count: number; adjust: (count: number) => void; existing: PackagingSupply[]; primary: string; fixed: boolean; required: boolean;
+}) {
+  return <>
+    {Array.from({ length: count }, (_, index) => <div className="cols" key={index}>
+      <Field label={index === 0 ? primary : `Additional supply ${index}`}>
+        <input name={`packaging-name-${index}`} maxLength={100} defaultValue={existing[index]?.name} required={required || index > 0} />
+      </Field>
+      {!(fixed && index === 0) && <>
+        <Field label={index === 0 ? "Packages per item" : `Additional supply ${index} per item`}>
+          <input name={`packaging-quantity-${index}`} type="number" min="1" max="10000" defaultValue={existing[index]?.quantity ?? 1} required />
+        </Field>
+        <Field label={index === 0 ? "Packaging unit" : `Additional supply ${index} unit`}>
+          <input name={`packaging-unit-${index}`} maxLength={30} defaultValue={existing[index]?.unit ?? "each"} required />
+        </Field>
+      </>}
+    </div>)}
+    <div className="actions">
+      <Button tone="secondary" onClick={() => adjust(count + 1)} disabled={count >= 10}>Add packaging supply</Button>
+      {count > 1 && <Button tone="secondary" onClick={() => adjust(count - 1)}>Remove last supply</Button>}
+    </div>
+  </>;
+}
+
+function OrderPackagingEditor({ orderId, item, busy, save }: {
+  orderId: string; item: PickupLine; busy: boolean; save: (action: DashboardAction) => Promise<boolean>;
+}) {
+  const existing = item.mapping?.packaging ?? [];
+  const [count, setCount] = useState(Math.max(existing.length, 1));
+  const jar = item.miniJarFlavor != null;
+  const box = item.cookieAllocation != null;
+  return <details><summary>Edit packaging</summary><form className="stack" onSubmit={(event) => {
+    event.preventDefault();
+    const supplies = readPackaging(new FormData(event.currentTarget), count, jar || box);
+    void save({ action: "set_packaging", orderId, lineId: item.id, supplies, expected: existing });
+  }}>
+    <PackagingFields count={count} adjust={setCount} existing={existing} required fixed={jar || box}
+      primary={jar ? "Jar used for one item" : box ? "Box used for one item" : "Packaging name"} />
+    <div><Button type="submit" disabled={busy}>Save packaging</Button></div>
+  </form></details>;
+}
+
 function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
   library: Library; orderId: string; item: PickupLine; save: (action: DashboardAction) => Promise<boolean>; busy: boolean; canReuse?: boolean;
 }) {
   const [rows, setRows] = useState(1);
+  const [packageCount, setPackageCount] = useState(Math.max(item.mapping?.packaging.length ?? 0, 1));
   const allocation = item.cookieAllocation ? Object.entries(item.cookieAllocation) : null;
   const jarFlavor = item.miniJarFlavor;
   const fixedPackage = allocation !== null || jarFlavor != null;
@@ -241,9 +326,9 @@ function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
         versionId: String(values.get("recipe-" + index)), units: Number(values.get("units-" + index)),
         ...(jarFlavor ? { flavor: jarFlavor } : {}),
       }));
-      const packaging = String(values.get("package") ?? "").trim();
+      const packaging = readPackaging(values, packageCount, fixedPackage);
       void save({ action: "map_pickup_line", orderId, lineId: item.id, reusable: values.get("reusable") === "on", mapping: {
-        parts, packaging: packaging ? [{ name: packaging, quantity: fixedPackage ? 1 : Number(values.get("packages")), unit: "each" }] : [],
+        parts, packaging,
       } });
     }}>
       <p>{jarFlavor ? "Choose the recipe for this flavor and enter the number of cookies packed in each jar."
@@ -268,11 +353,8 @@ function PickupRecipeForm({ library, orderId, item, save, busy, canReuse }: {
       })}
       {!fixedPackage && <div><Button tone="secondary" onClick={() => setRows(rows + 1)} disabled={rows >= 20}>Add recipe</Button>
         {rows > 1 && <Button tone="secondary" onClick={() => setRows(rows - 1)}>Remove last recipe</Button>}</div>}
-      <div className="cols">
-        <Field label={jarFlavor ? "Jar used for one item" : allocation ? "Box used for one item" : "Packaging name"}><input name="package" maxLength={100}
-          defaultValue={item.mapping?.packaging[0]?.name} required={fixedPackage} /></Field>
-        {!fixedPackage && <Field label="Packages per item"><input name="packages" type="number" min="1" max="10000" defaultValue="1" required /></Field>}
-      </div>
+      <PackagingFields count={packageCount} adjust={setPackageCount} existing={item.mapping?.packaging ?? []} fixed={fixedPackage}
+        required={fixedPackage || packageCount > 1} primary={jarFlavor ? "Jar used for one item" : allocation ? "Box used for one item" : "Packaging name"} />
       {canReuse && <label className="line"><input name="reusable" type="checkbox" />Use for future orders with this exact product and flavor selection</label>}
       <div><Button type="submit" disabled={busy || !recipes.length}>Save recipe mapping</Button></div>
     </form>}

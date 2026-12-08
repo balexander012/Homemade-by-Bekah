@@ -8,6 +8,10 @@ test("Today shows paid pickup details and completes a practice pickup without le
   await expect(bakery.getByText("Sample buyer", { exact: false })).toBeVisible();
   await expect(bakery.getByText("2 × Chocolate chip cookie box")).toHaveCount(2);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await bakery.getByText("Pack order", { exact: true }).click();
+  await expect(bakery.getByRole("spinbutton", { name: "Used Six-cookie carton (each)" })).toHaveValue("2");
+  await bakery.getByRole("button", { name: "Record packaging used" }).click();
+  await expect(bakery.getByText("Packaging complete", { exact: true })).toBeVisible();
   await bakery.getByRole("button", { name: "Mark pickup complete" }).click();
   await expect(bakery.getByText("No pickups waiting.")).toBeVisible();
   await expect(bakery.getByText("No open confirmed orders.")).toBeVisible();

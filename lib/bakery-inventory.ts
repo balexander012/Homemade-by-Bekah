@@ -43,7 +43,7 @@ export type InventorySnapshot = {
   conversions: { item_id: string; name: string; unit: string; base_per_unit: number }[];
   legacy: { key: string; quantity: number; revision: number }[];
 };
-export type DatedDemand = { day: string; name: string; unit: string; quantity: Decimal; source: string };
+export type DatedDemand = { day: string; name: string; unit: string; quantity: Decimal; source: string; kind?: InventoryItem["kind"] };
 type DatedSupply = { itemId: string; day: string; quantity: Decimal };
 type DatedCommitment = { itemId: string; day: string; quantity: Decimal };
 
@@ -58,7 +58,7 @@ export function forecastInventory(
   for (const row of demand) {
     const alias = aliases.get(JSON.stringify([row.name.trim().toLowerCase(), row.unit.trim().toLowerCase()]));
     const item = alias && items.get(alias.item_id);
-    if (!alias || !item) {
+    if (!alias || !item || row.kind && item.kind !== row.kind) {
       shortages.push(row);
       continue;
     }

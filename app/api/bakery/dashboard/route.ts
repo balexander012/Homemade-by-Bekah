@@ -2,7 +2,7 @@ import { smsSendEnabled } from "@/lib/bakery-sms";
 import { z } from "zod";
 import { IntegrationError } from "@/lib/integration";
 import { dashboardAction, type CheckoutCatalogItem, type Dashboard, type SandboxPickup, type ScheduledWindowEmail, type SquareSyncStatus } from "@/lib/bakery-orders";
-import { bakeryFailure, bakeryRpc, boundedBody, liveAvailability, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
+import { bakeryFailure, bakeryRpc, boundedBody, liveAvailability, packingEnabled, privateHeaders, requireBakeryMember } from "@/lib/bakery-server";
 
 import { drainSquareWork, reconcileSquare } from "@/lib/bakery-square";
 
@@ -29,13 +29,14 @@ async function dashboard() {
   const environment = syncEnvironment();
   const scheduleEmail = process.env.BAKERY_ENABLE_SCHEDULED_EMAILS === "1" && process.env.BAKERY_ENABLE_BROADCASTS === "1";
   const [data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail] = await Promise.all([
-    bakeryRpc<Dashboard>("bakery_snapshot"), liveAvailability(),
+    bakeryRpc<Dashboard>(packingEnabled() ? "bakery_packing_dashboard" : "bakery_snapshot"), liveAvailability(),
     sandboxEnabled() ? bakeryRpc<SandboxPickup[]>("bakery_sandbox_pickups") : null,
     environment ? bakeryRpc<SquareSyncStatus>("bakery_square_sync_status", { p_environment: environment }) : null,
     process.env.BAKERY_ENABLE_STRUCTURED_CHECKOUT === "1" ? bakeryRpc<CheckoutCatalogItem[]>("bakery_checkout_catalog") : null,
     scheduleEmail ? bakeryRpc<ScheduledWindowEmail[]>("bakery_scheduled_window_email") : null,
   ]);
   return Response.json({ data, availability, sandboxPickups, squareSync, checkoutCatalog, scheduledEmail, canScheduleSms: smsSendEnabled(),
+    canRecordPacking: packingEnabled(),
     canReuseMappings: process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1",
     canSyncSquare: productionSyncEnabled() }, { headers: privateHeaders });
 }
@@ -95,6 +96,17 @@ export async function POST(request: Request) {
       const reusable = input.reusable && process.env.BAKERY_ENABLE_REUSABLE_RECIPE_MAPPINGS === "1";
       if (input.reusable && !reusable) throw new IntegrationError("Reusable product mappings are unavailable.", 409);
       await bakeryRpc(reusable ? "bakery_map_pickup_line_reusable" : "bakery_map_pickup_line", { p_actor: actor, p_order: input.orderId, p_line: input.lineId, p_mapping: input.mapping });
+      return await dashboard();
+    }
+    if (input.action === "set_packaging" || input.action === "record_packing") {
+      if (!packingEnabled()) throw new IntegrationError("Order packing is unavailable.", 409);
+      if (input.action === "set_packaging") {
+        await bakeryRpc("bakery_set_line_packaging", { p_actor: actor, p_order: input.orderId,
+          p_line: input.lineId, p_expected: input.expected, p_supplies: input.supplies });
+      } else {
+        await bakeryRpc("bakery_record_order_packing", { p_actor: actor, p_order: input.orderId,
+          p_token: input.token, p_usage: input.usage });
+      }
       return await dashboard();
     }
     const { action, ...data } = input;

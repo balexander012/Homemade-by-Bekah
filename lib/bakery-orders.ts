@@ -11,6 +11,7 @@ const count = z.number().int().min(0).max(10000);
 const versionPart = z.object({ versionId: z.uuid(), units: count.min(1), flavor: label.optional() });
 const supply = z.object({ name: label, quantity: count.min(1), unit: label });
 export const mapping = z.object({ parts: z.array(versionPart).max(20), packaging: z.array(supply).max(10) });
+export type PackagingSupply = z.infer<typeof supply>;
 const windowIdentity = { windowId: z.uuid(), revision: count };
 const times = { label, opensAt: timestamp, closesAt: timestamp };
 const checkoutCatalogFields = {
@@ -33,6 +34,10 @@ export const dashboardAction = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pickup"), orderId: z.uuid() }),
   z.object({ action: z.literal("map_pickup_line"), orderId: z.uuid(),
     lineId: pickupLineId, reusable: z.boolean().optional(), mapping: mapping.refine((value) => value.parts.length > 0) }),
+  z.object({ action: z.literal("set_packaging"), orderId: z.uuid(), lineId: pickupLineId,
+    expected: z.array(supply).max(10), supplies: z.array(supply).min(1).max(10) }),
+  z.object({ action: z.literal("record_packing"), orderId: z.uuid(), token: z.string().regex(/^[0-9a-f]{32}$/),
+    usage: z.record(z.uuid(), z.number().min(0).max(100_000_000)).refine((value) => Object.keys(value).length <= 500) }),
   z.object({ action: z.literal("resolve_refund"), orderId: z.uuid(), refund: z.number().int().positive(), cancelled: z.record(pickupLineId, count) }),
   z.object({ action: z.literal("stock"), key: z.string().min(1).max(220), quantity: z.number().min(0).max(100000000), revision: z.number().int().min(-1) }),
 ]);
@@ -64,6 +69,11 @@ export type Order = {
   id: string; buyer: string; pickup_at: string; picked_up_at: string | null;
   status: "held" | "paid" | "cancelled" | "refunded" | "paying"; manual_confirmed_at?: string | null; cancelled_at?: string | null; test: boolean; total: number; refund: number;
   refund_reviewed: number; items: PickupLine[]; cancelled_lines: Record<string, number>;
+  packing?: {
+    state: "ready" | "missing"; token: string;
+    supplies: { id: string; name: string; unit: string; expected: number }[]; issues: string[];
+  } | { state: "packed" | "review"; packedAt: string; costCents: number | null;
+    supplies: { id: string; name: string; unit: string; expected: number; used: number }[] } | null;
 };
 export type Variant = {
   id: string; label: string; price: number; capacity: number; sold_out: boolean; mapping: z.infer<typeof mapping> | null;
@@ -151,14 +161,16 @@ export function productionPlan(data: Dashboard, library: Library) {
   const missing = new Set<string>();
   const versions = new Map(library.versions.map((version) => [version.id, version]));
   const linkedRecipes = new Map(library.versions.map(({ id, document }) => [id, document]));
-  function need(name: string, unit: string, amount: Decimal, day: string, source: string) {
-    datedDemand.push({ day, name, unit, quantity: amount, source });
+  function need(name: string, unit: string, amount: Decimal, day: string, source: string, kind: DatedDemand["kind"] = "ingredient") {
+    datedDemand.push({ day, name, unit, quantity: amount, source, kind });
     const key = stockKey(name, unit);
     const current = supply.get(key);
     supply.set(key, { name, unit, amount: (current?.amount ?? new Decimal(0)).add(amount) });
   }
   for (const order of orders) {
     const day = easternDate(new Date(order.pickup_at));
+    const packingRecorded = order.packing?.state === "packed" || order.packing?.state === "review";
+    if (order.packing?.state === "review") missing.add(`Review packaging already used for the ${pickupLabel(order.pickup_at)} pickup.`);
     for (const line of order.items) {
       const quantity = remaining(order, line);
       if (!quantity) continue;
@@ -177,7 +189,9 @@ export function productionPlan(data: Dashboard, library: Library) {
       }
       if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
       if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);
-      for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label);
+      if (!packingRecorded) {
+        for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label, "packaging");
+      }
       for (const part of line.mapping?.parts ?? []) {
         const version = versions.get(part.versionId);
         if (!version || !testedProductionRecipe(version.document) ||

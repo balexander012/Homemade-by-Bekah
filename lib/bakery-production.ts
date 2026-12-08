@@ -56,7 +56,7 @@ export function productionSchedule(requirements: ProductionRequirement[], versio
 
 export function productionSupplies(recipe: Recipe, target: number, inventory: InventorySnapshot, linked: ReadonlyMap<string, Recipe> = new Map()) {
   const aliases = new Map(inventory.conversions.map((row) => [JSON.stringify([row.name, row.unit]), row]));
-  const active = new Set(inventory.items.map((item) => item.id));
+  const active = new Set(inventory.items.filter((item) => item.kind === "ingredient").map((item) => item.id));
   const unknownSupplies = new Set<string>();
   const amounts = new Map<string, Decimal>();
   for (const { ingredient, measurement } of recipeInputs(recipe, { target }, linked).ingredients) {

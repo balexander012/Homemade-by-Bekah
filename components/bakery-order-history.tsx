@@ -154,6 +154,12 @@ function OrderDetails({ order, busy, back, step, manualSave, availability }: {
   return <article className="panel stack" aria-label={`Order for ${order.buyer}`}>
     <div className="heading"><h2>{order.buyer}</h2><Button tone="secondary" onClick={back}>Back to orders</Button></div>
     <p>{pickup} · {pickupLabel(order.pickup_at)}</p>
+    {order.packing && "packedAt" in order.packing && <details>
+      <summary>{order.packing.state === "review" ? "Review recorded packaging" : "Packaging complete"}</summary>
+      <p>{pickupLabel(order.packing.packedAt)} · {order.packing.costCents === null
+        ? "Cost unavailable" : currency.format(order.packing.costCents / 100)}</p>
+      <ul>{order.packing.supplies.map(({ id, name, used, unit }) => <li key={id}>{used} {unit} · {name}</li>)}</ul>
+    </details>}
     {(order.email || provider?.phone || manual?.phone) && <p>{[order.email, provider?.phone ?? manual?.phone].filter(Boolean).join(" · ")}</p>}
     <dl>
       <dt>Order reference</dt><dd>{order.id}</dd>

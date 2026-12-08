@@ -5,6 +5,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import { productionSupplies } from "../lib/bakery-production";
 import type { InventorySnapshot } from "../lib/bakery-inventory";
 import { blankRecipe, type Recipe } from "../lib/domain";
+import type { Dashboard } from "../lib/bakery-orders";
 
 const db = new PGlite();
 const workspace = randomUUID();
@@ -69,6 +70,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070025_verified_cookie_recipe_mapping.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070026_measured_mini_jar_production.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/202612070028_recipe_component_versions.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/202612070029_order_packaging.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -84,10 +86,13 @@ it("keeps the ledger and worker functions out of anonymous and signed-in client 
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'bakery' and c.relkind = 'r'
   `);
-  expect(protection.rows[0]).toEqual({ protected: 47, total: 47 });
+  expect(protection.rows[0]).toEqual({ protected: 48, total: 48 });
   for (const role of ["anon", "authenticated"]) {
     await db.exec(`set role ${role}`);
     await expect(invoke("snapshot", workspace)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("packing_dashboard", workspace)).rejects.toMatchObject({ code: "42501" });
+    await expect(invoke("record_order_packing", workspace, actor, orderId, "stale", {})).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query("select order_id from bakery.order_packing")).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("select email from bakery.orders")).rejects.toMatchObject({ code: "42501" });
   }
   await db.exec("set role service_role");
@@ -541,6 +546,86 @@ it("preserves tested shared recipe links and charges actual raw ingredient use o
   await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: [{ id: item, quantity: 441, reserved: 0 }] });
   await expect(invoke("finance_cost_summary", kitchen, "2020-01-01", "2090-12-31"))
     .resolves.toMatchObject({ ingredientUse: 59, unknownMovements: 0 });
+});
+
+it("packs a mixed-flavor order once with actual supplies and keeps its cost after an order change", async () => {
+  const kitchen = randomUUID();
+  const order = randomUUID();
+  const choc = randomUUID();
+  const candy = randomUUID();
+  const cartons = randomUUID();
+  const labels = randomUUID();
+  await db.query("insert into public.workspaces values ($1)", [kitchen]);
+  await db.query("insert into public.workspace_members values ($1,$2)", [kitchen,actor]);
+  await db.query("insert into public.recipe_versions(id,workspace_id,document) values ($1,$3,$4),($2,$3,$4)",
+    [choc, candy, kitchen, testedRecipe]);
+  await db.query("insert into public.recipe_approvals values ($1,$2),($1,$3)", [kitchen, choc, candy]);
+  const line = { id: "mixed-for-packing", label: "Traditional Cookie Box (6) · 3 × Chocolate Chip, 3 × M&M", quantity: 2,
+    mapping: null, cookieAllocation: { "chocolate chip": 3, "m&m": 3 } };
+  const payment = { id: "paid-verified-packing", status: "paid", amount: 2000, refund: 0, updatedAt: "2090-12-07T21:00:00Z" };
+  await invoke("import_square_pickup", kitchen, order,
+    { squareOrderId: "verified-packing", buyer: "Packing Fixture", pickup, amount: 2000, test: false, items: [line] },
+    payment, "packing-event");
+  const primary = { name: "Six-cookie carton", quantity: 1, unit: "each" };
+  const parts = [{ versionId: choc, units: 3, flavor: "chocolate chip" }, { versionId: candy, units: 3, flavor: "m&m" }];
+  await invoke("map_pickup_line", kitchen, actor, order, line.id, { parts, packaging: [primary] });
+  const packing = async () => (await invoke<Dashboard>("packing_dashboard", kitchen)).orders.find((row) => row.id === order)?.packing;
+  const noAlias = await packing();
+  expect(noAlias).toMatchObject({ state: "missing", issues: ["Link Six-cookie carton (each) to a packaging item in Inventory"] });
+  await invoke("approve_cost_policy", kitchen, actor);
+  for (const [id, kind, name, unit, quantity] of [
+    [cartons, "packaging", "Six-cookie carton", "each", 10],
+    [labels, "packaging", "Label", "each", 100],
+  ]) {
+    await invoke("add_inventory_item", kitchen, actor, id, { kind, name, unit });
+    await invoke("move_inventory", kitchen, actor, id, randomUUID(), 0, { kind: "count", quantity });
+    await invoke("open_inventory_cost", kitchen, actor, randomUUID(), id, 1, 1000, "Verified packaging receipt");
+  }
+  await invoke("add_inventory_conversion", kitchen, actor, labels, { name: "Label pair", unit: "pair", factor: 2 });
+  const before = await packing();
+  expect(before).toMatchObject({ state: "ready", supplies: [{ id: cartons, expected: 2 }] });
+  const edit = (supplies: unknown[]) => invoke("set_line_packaging", kitchen, actor, order, line.id, [primary], supplies);
+  await expect(edit([{ ...primary, quantity: 2 }])).rejects.toMatchObject({ code: "23514" });
+  await edit([primary, { name: "Label pair", quantity: 1, unit: "pair" }]);
+  await expect(edit([primary])).rejects.toMatchObject({ code: "40001" });
+  const ready = await packing();
+  expect(ready).toMatchObject({ state: "ready", supplies: expect.arrayContaining([
+    { id: cartons, name: "Six-cookie carton", unit: "each", expected: 2 }, { id: labels, name: "Label", unit: "each", expected: 4 },
+  ]) });
+  if (ready?.state !== "ready" || before?.state !== "ready") throw new Error("Packing fixture not ready");
+  const use = { [cartons]: 2, [labels]: 5 };
+  const record = (token: string, usage: Record<string, number>, member = actor) =>
+    invoke("record_order_packing", kitchen, member, order, token, usage);
+  await expect(record(ready.token, use, outsider)).rejects.toMatchObject({ code: "42501" });
+  await expect(record(before.token, use)).rejects.toMatchObject({ code: "40001" });
+  await expect(record(ready.token, { ...use, [labels]: 101 })).rejects.toThrow("physical stock negative");
+  const movements = () => db.query<{ count: number }>("select count(*)::int as count from bakery.inventory_movements where workspace=$1 and kind='pack'", [kitchen]);
+  expect((await movements()).rows[0].count).toBe(0);
+  await db.exec("set role service_role");
+  try {
+    await record(ready.token, use);
+    await record(ready.token, use);
+    await expect(record(ready.token, { ...use, [labels]: 6 })).rejects.toMatchObject({ code: "40001" });
+    await expect(invoke("packing_order_details", workspace, order)).resolves.toBeNull();
+    await expect(invoke("packing_order_details", kitchen, order)).resolves.toMatchObject({
+      packing: { state: "packed", costCents: 250, supplies: expect.arrayContaining([
+        expect.objectContaining({ id: labels, expected: 4, used: 5 }),
+      ]) },
+    });
+  } finally {
+    await db.exec("reset role");
+  }
+  expect((await movements()).rows[0].count).toBe(2);
+  await expect(invoke("inventory_snapshot", kitchen)).resolves.toMatchObject({ items: expect.arrayContaining([
+    expect.objectContaining({ id: cartons, quantity: 8 }), expect.objectContaining({ id: labels, quantity: 95 }),
+  ]) });
+  await expect(invoke("finance_cost_summary", kitchen, "2020-01-01", "2090-12-31"))
+    .resolves.toMatchObject({ packagingUse: 250, unknownMovements: 0 });
+  await invoke("apply_payment", kitchen, order, { ...payment, refund: 1000, updatedAt: "2090-12-07T22:00:00Z" }, null);
+  await expect(packing()).resolves.toMatchObject({ state: "review", costCents: 250 });
+  await invoke("manage", kitchen, actor, "resolve_refund", { orderId: order, refund: 1000, cancelled: { [line.id]: 1 } });
+  await expect(packing()).resolves.toMatchObject({ state: "review", costCents: 250 });
+  expect((await movements()).rows[0].count).toBe(2);
 });
 
 it("freezes customer mail before sending and reconciles a verified event that arrives before the send response", async () => {
