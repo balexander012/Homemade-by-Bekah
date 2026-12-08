@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "ae5c4cde-6c30-52b6-98f2-7d898dd094c3",
+  "recipeKey": "traditional-chocolate-chip-cookies",
+  "aliases": [
+    "Traditional Chocolate Chip Cookies",
+    "Regular Chocolate Chip Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "This formula is for 50 g regular cookies. The saved jumbo chocolate-chip records use a different portion and conflict on weight and yield. Keep those formulas and the regular version separate."
+  ],
+  "recipe": {
+    "name": "Chocolate Chip Cookies",
+    "category": "Cookies",
+    "description": "Traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "e1ff58ff-f32d-5fbf-a66f-b0647141bc51",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "b043d996-2a1c-52b8-a321-364bbe6ec764",
+        "name": "Chocolate chips",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "174b5e6a-452a-573c-b162-0709f5b2a19c",
+        "instruction": "Prepare one full master dough batch.",
+        "ingredients": [
+          "e1ff58ff-f32d-5fbf-a66f-b0647141bc51"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "fb581ac5-2882-5842-af14-6ecef26460ce",
+        "instruction": "Fold 240 g chocolate chips into the full master batch.",
+        "ingredients": [
+          "b043d996-2a1c-52b8-a321-364bbe6ec764"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "b954e28d-91a9-5817-9321-26dec445e7bd",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "b9e0e675-69dd-596e-9d6c-5a4c80ed3262",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "ca9810e6-90ac-5a22-a7dd-cf55c0e9dd4a",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "8bfa5fa2-d217-5ca7-8176-b0f4e0d5917d",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nTraditional sales use a six-cookie minimum with mixed flavors allowed. The actual menu and pack availability are recorded separately.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "c47fabd8-6b1e-5640-9801-1939a30e55b2",
+  "recipeKey": "traditional-chocolate-espresso-cookies",
+  "aliases": [
+    "Traditional Chocolate Espresso Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "Confirm the historical powder formula. A separate test may replace powder with about 20 g concentrated espresso and adjust flour or cocoa for consistency. Establish those adjustments through testing."
+  ],
+  "recipe": {
+    "name": "Chocolate Espresso Cookies",
+    "category": "Cookies",
+    "description": "Traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "6187fa8e-c386-55eb-9477-a6de7e7b0e45",
+        "name": "Master Cookie Base",
+        "quantity": 1,
+        "unit": "batch",
+        "preparation": "Shared dough"
+      },
+      {
+        "id": "e64ffd68-9cf6-5794-8656-b51de13ac240",
+        "name": "Unsweetened cocoa powder",
+        "quantity": 28,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      },
+      {
+        "id": "d2135f7b-03b3-5b50-9f4a-d9a5c79f43a0",
+        "name": "Espresso powder",
+        "quantity": 12,
+        "unit": "g",
+        "preparation": "Mix-ins · Historical dry formula"
+      },
+      {
+        "id": "f5844be7-21cf-52c8-a8be-5da8fc8cb903",
+        "name": "Chocolate chips",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "52b615fd-2293-56b4-b743-f914a7fedc2e",
+        "instruction": "Prepare one full master dough batch.",
+        "ingredients": [
+          "6187fa8e-c386-55eb-9477-a6de7e7b0e45"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "a725ef9b-1437-5b48-b2a4-c8d552805317",
+        "instruction": "Mix 28 g cocoa and 12 g espresso powder into the full master batch, then fold in 200 g chocolate chips.",
+        "ingredients": [
+          "e64ffd68-9cf6-5794-8656-b51de13ac240",
+          "d2135f7b-03b3-5b50-9f4a-d9a5c79f43a0",
+          "f5844be7-21cf-52c8-a8be-5da8fc8cb903"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "af246eae-a6c9-5bcb-b6e0-6cc4966e5e0e",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "3c44fd04-0851-5144-9797-dde6315117ba",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "d48d327b-2d4f-58a0-9b75-108211ce43e1",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "a787b801-e8da-5a43-9b46-5447efde5228",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nTraditional sales use a six-cookie minimum with mixed flavors allowed. The actual menu and pack availability are recorded separately.\n\nIngredient standards for review · The historical espresso powder is an exception to the preference for brewed espresso.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

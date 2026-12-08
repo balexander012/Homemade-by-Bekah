@@ -1,0 +1,303 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "11de1120-bfd4-50ff-b1ff-d29a583318f2",
+  "recipeKey": "chocolate-peanut-butter-cake",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7."
+  ],
+  "issues": [
+    "Reconstructed two-layer version. Verify against any saved peanut butter cake formula and confirm finished storage."
+  ],
+  "recipe": {
+    "name": "Chocolate Peanut Butter Cake",
+    "category": "Cakes",
+    "description": "Internal cake recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "tags": [
+      "Internal cake",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 2,
+    "yieldUnit": "8-inch layers",
+    "ingredients": [
+      {
+        "id": "d65c91bb-5e0a-5587-b688-9d58f13b4c09",
+        "name": "All-purpose flour",
+        "quantity": 250,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "09900330-9ad1-5e3e-9941-f701596e9ad0",
+        "name": "Granulated cane sugar",
+        "quantity": 350,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "7b3a4a8b-16ff-59db-b66c-98f17dc594b3",
+        "name": "Unsweetened cocoa",
+        "quantity": 75,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "f5218486-b8db-5c9c-bd07-b276c0665601",
+        "name": "Baking soda",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "4f229f06-1c3d-5e3d-87cb-ec4966b497e0",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "088874a8-0450-529f-9b49-e4a21247dfc9",
+        "name": "Sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "8f341e46-f778-55e8-9a04-17cb028c104c",
+        "name": "Eggs",
+        "quantity": 2,
+        "unit": "each",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "7c10d53a-720b-58f1-91a4-b3ae7465061f",
+        "name": "Whole milk",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "4a2f90b1-8a35-5c5b-bba7-a37dcecf7138",
+        "name": "Refined coconut oil",
+        "quantity": 110,
+        "unit": "g",
+        "preparation": "Chocolate cake layers · Melted"
+      },
+      {
+        "id": "3f1877af-6381-52af-86a0-a320efd1a25a",
+        "name": "Vanilla extract",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "51d15004-5362-5252-af61-8b447d9770c2",
+        "name": "Hot brewed coffee",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Chocolate cake layers"
+      },
+      {
+        "id": "d3b0165b-affc-51ae-9b9c-43ff0920b73d",
+        "name": "Unsalted butter",
+        "quantity": 454,
+        "unit": "g",
+        "preparation": "Peanut butter buttercream · Four sticks; softened"
+      },
+      {
+        "id": "446ec385-8ff5-5127-8477-c8887c6fd442",
+        "name": "Creamy peanut butter",
+        "quantity": 250,
+        "unit": "g",
+        "preparation": "Peanut butter buttercream"
+      },
+      {
+        "id": "4afe29f0-5390-5ea4-a4ff-acad3284695b",
+        "name": "Powdered sugar",
+        "quantity": 500,
+        "unit": "g",
+        "preparation": "Peanut butter buttercream · Add up to 100 g more as needed"
+      },
+      {
+        "id": "3bd62ad4-a4e6-5c5f-a05d-ed966d4e218a",
+        "name": "Vanilla extract",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Peanut butter buttercream"
+      },
+      {
+        "id": "adab2ea6-ed59-5dad-b7a6-bbe7061caced",
+        "name": "Sea salt",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Peanut butter buttercream"
+      },
+      {
+        "id": "c2996612-af08-54bb-b5af-0305488f3b80",
+        "name": "Heavy cream",
+        "quantity": 15,
+        "unit": "g",
+        "preparation": "Peanut butter buttercream · Add up to 45 g total as needed"
+      },
+      {
+        "id": "35579e74-32a4-5564-a68b-2160a1e1dcd4",
+        "name": "Dark chocolate",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Ganache · Finely chopped"
+      },
+      {
+        "id": "380bb495-4e4a-5440-a57e-4227a273d0fc",
+        "name": "Heavy cream",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Ganache"
+      }
+    ],
+    "steps": [
+      {
+        "id": "1b251442-491d-560c-8928-c885ea2c3e6e",
+        "instruction": "Preheat to 350°F. Grease and line two 8-inch round pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "53c88bd2-acc5-5b98-a863-aaa9ec834ba5",
+        "instruction": "Combine 250 g flour, 350 g sugar, 75 g cocoa, 2 tsp baking soda, 1 tsp baking powder and 1 tsp salt.",
+        "ingredients": [
+          "d65c91bb-5e0a-5587-b688-9d58f13b4c09",
+          "09900330-9ad1-5e3e-9941-f701596e9ad0",
+          "7b3a4a8b-16ff-59db-b66c-98f17dc594b3",
+          "f5218486-b8db-5c9c-bd07-b276c0665601",
+          "4f229f06-1c3d-5e3d-87cb-ec4966b497e0",
+          "088874a8-0450-529f-9b49-e4a21247dfc9"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "a9261b14-432a-5c9e-8432-382ab5614ec5",
+        "instruction": "Add 2 eggs, 240 g milk, 110 g melted coconut oil and 2 tsp vanilla. Mix until incorporated.",
+        "ingredients": [
+          "8f341e46-f778-55e8-9a04-17cb028c104c",
+          "7c10d53a-720b-58f1-91a4-b3ae7465061f",
+          "4a2f90b1-8a35-5c5b-bba7-a37dcecf7138",
+          "3f1877af-6381-52af-86a0-a320efd1a25a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "c972ede7-cba4-5914-9628-7c832395bfa2",
+        "instruction": "Gradually add 240 g hot brewed coffee.",
+        "ingredients": [
+          "51d15004-5362-5252-af61-8b447d9770c2"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f7dae4ea-8934-5a93-b88f-9ba710618235",
+        "instruction": "Divide evenly between two pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "c6e08fd6-3fa8-5dc9-bdf8-f5a674976731",
+        "instruction": "Bake at 350°F for 30–40 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 30,
+        "temperature": 350
+      },
+      {
+        "id": "be44275d-1bd8-51c1-a952-ab603e69df99",
+        "instruction": "Cool in the pans 10–15 minutes, then transfer to racks and cool completely.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 10
+      },
+      {
+        "id": "0359db4b-b46d-5cf0-ae04-a701a86d31bf",
+        "instruction": "Beat 454 g softened butter until light. Add 250 g creamy peanut butter and gradually add 500 g powdered sugar.",
+        "ingredients": [
+          "d3b0165b-affc-51ae-9b9c-43ff0920b73d",
+          "446ec385-8ff5-5127-8477-c8887c6fd442",
+          "4afe29f0-5390-5ea4-a4ff-acad3284695b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f6549250-714c-5a69-ac46-2ad27e547917",
+        "instruction": "Add 2 tsp vanilla and ¼ tsp salt. Adjust with up to 100 g more powdered sugar. If too thick, add 15–45 g cream as needed. Omit the cream initially if the peanut butter is runny.",
+        "ingredients": [
+          "3bd62ad4-a4e6-5c5f-a05d-ed966d4e218a",
+          "adab2ea6-ed59-5dad-b7a6-bbe7061caced",
+          "4afe29f0-5390-5ea4-a4ff-acad3284695b",
+          "c2996612-af08-54bb-b5af-0305488f3b80"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "a17c32ea-b686-5f3e-b839-510b49627e79",
+        "instruction": "Chop 150 g dark chocolate. Heat 120 g heavy cream until steaming and pour over the chocolate.",
+        "ingredients": [
+          "35579e74-32a4-5564-a68b-2160a1e1dcd4",
+          "380bb495-4e4a-5440-a57e-4227a273d0fc"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "3815b41d-08d5-5252-9576-879f15fac565",
+        "instruction": "Let the ganache stand for 3 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 3
+      },
+      {
+        "id": "1187fab5-6fa4-543e-9047-e7ca52b108f0",
+        "instruction": "Stir until smooth. Cool to a spreadable or dripping consistency.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "52398f86-e678-5b66-9817-e9ef8136c060",
+        "instruction": "Level the two layers. Place the first on a cake board, spread with peanut butter frosting, add the second and apply a thin crumb coat.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "030c87d0-2773-5da4-991d-e69e10e05151",
+        "instruction": "Refrigerate for 20–30 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 20
+      },
+      {
+        "id": "7f67429f-675a-59a2-9415-9da4ceccdb8b",
+        "instruction": "Apply the final frosting, then ganache and optional peanut butter decorations.",
+        "ingredients": [],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowls",
+      "Mixer",
+      "Kitchen scale",
+      "8-inch round cake pans",
+      "Parchment",
+      "Wire racks",
+      "Offset spatula",
+      "Cake board"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal cake\n\nAllergens indicated by the formula · Wheat, Milk, Eggs, Peanuts. Verify packaged-ingredient labels and cross-contact.\n\nInternal recipe for personal baking and management.\n\nAbout 12–15 servings. The four-stick butter amount is the previously discussed frosting quantity.\n\nIngredient standards for review · Review peanut butter and chocolate labels.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

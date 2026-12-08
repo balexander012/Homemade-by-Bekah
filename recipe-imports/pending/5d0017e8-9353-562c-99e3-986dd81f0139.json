@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "5d0017e8-9353-562c-99e3-986dd81f0139",
+  "recipeKey": "jalapeno-cheddar-sourdough",
+  "aliases": [
+    "Jalapeno Cheddar Sourdough",
+    "Jalapeño Cheddar Sourdough Loaf"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2."
+  ],
+  "issues": [
+    "Review the proposed cheddar and jalapeño quantities and verify storage and cottage-food eligibility before sale."
+  ],
+  "recipe": {
+    "name": "Jalapeño Cheddar Sourdough",
+    "category": "Sourdough",
+    "description": "Specialty bread recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2.",
+    "tags": [
+      "Specialty bread",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 1,
+    "yieldUnit": "loaves",
+    "ingredients": [
+      {
+        "id": "f024ac54-f7e3-5006-84da-f96e52986ab8",
+        "name": "Water",
+        "quantity": 345,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "80c14a00-242d-5964-acb2-41cebec9e659",
+        "name": "Active sourdough starter",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Dough · Bubbly"
+      },
+      {
+        "id": "b77db03a-1221-5849-b2dd-b7229e50d7c8",
+        "name": "Bread flour",
+        "quantity": 480,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "2bc536ee-0c6c-5a27-a240-d67fcd72d249",
+        "name": "Sea salt",
+        "quantity": 10,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "e0000438-0cdd-5df2-9f0d-406090e8f1ae",
+        "name": "Sharp cheddar",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Inclusions · Cubed"
+      },
+      {
+        "id": "e163f7a0-b132-5c9b-8c45-f89dda3beceb",
+        "name": "Fresh jalapeños",
+        "quantity": 50,
+        "unit": "g",
+        "preparation": "Inclusions · Chopped and blotted dry"
+      }
+    ],
+    "steps": [
+      {
+        "id": "ea01c60a-717b-5582-8290-6ebf2072fe10",
+        "instruction": "Mix 345 g water with 100 g active, bubbly starter.",
+        "ingredients": [
+          "f024ac54-f7e3-5006-84da-f96e52986ab8",
+          "80c14a00-242d-5964-acb2-41cebec9e659"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "82eb3dc5-66fe-5278-b871-6b02eaf6f9a3",
+        "instruction": "Add 480 g bread flour and 10 g sea salt. Mix until no dry flour remains.",
+        "ingredients": [
+          "b77db03a-1221-5849-b2dd-b7229e50d7c8",
+          "2bc536ee-0c6c-5a27-a240-d67fcd72d249"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "5c6703cb-1427-5f72-bbc9-3e798402719e",
+        "instruction": "Cover and rest for 30 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "201442c4-adf1-5a8b-b7aa-f3f8ea28ffba",
+        "instruction": "Incorporate 120 g cubed cheddar and 50 g chopped, blotted jalapeños during the first or second fold. Distribute them carefully in the remaining folds.",
+        "ingredients": [
+          "e0000438-0cdd-5df2-9f0d-406090e8f1ae",
+          "e163f7a0-b132-5c9b-8c45-f89dda3beceb"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "fa818626-bf48-5149-a6de-62f69812aa6c",
+        "instruction": "Perform four sets of stretch and folds approximately 30 minutes apart. Count the first fold with any inclusions as one of the four.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "9571e9ce-7767-55f8-ac80-3141093435b5",
+        "instruction": "Continue bulk fermentation until aerated and slightly domed. Around 72°F dough temperature, start assessing at about 50% volume increase for an overnight cold proof.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "c351bcbf-3b94-5cba-974f-c6f9add848e5",
+        "instruction": "Divide by actual dough weight if making multiple loaves. Gently preshape.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "545c4a25-194e-5f79-8ef5-1b5257854c33",
+        "instruction": "Rest the preshaped dough for 15–20 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 15
+      },
+      {
+        "id": "b1b06ba6-198e-5b23-9481-4cb57cc3bef0",
+        "instruction": "Shape and transfer into a prepared 9 × 5-inch loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "329b5ed3-503c-5d95-afe1-a32cdfe8e363",
+        "instruction": "Cover and refrigerate for approximately 8–14 hours.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 480
+      },
+      {
+        "id": "91b69c93-0313-5eee-a019-8eba1e397843",
+        "instruction": "Preheat the oven to 425°F. Score and cover with a second oven-safe loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "796a98c5-3279-5392-b694-53182def07ab",
+        "instruction": "Bake covered at 425°F for 35–40 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 35,
+        "temperature": 425
+      },
+      {
+        "id": "a5159c29-97af-5f53-b417-8416948884d5",
+        "instruction": "Uncover for 5–15 minutes at 425°F. Watch exposed cheese and check for an internal temperature around 205–210°F.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 5,
+        "temperature": 425
+      },
+      {
+        "id": "2cedef3d-f906-5e5d-86db-9039573f4fd8",
+        "instruction": "Remove from the pan and cool on a wire rack for at least two hours before slicing or packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 120
+      }
+    ],
+    "equipment": [
+      "9 × 5-inch loaf pan",
+      "Second oven-safe loaf pan",
+      "Kitchen scale",
+      "Wire rack",
+      "Instant-read thermometer"
+    ],
+    "prep": [
+      {
+        "title": "Cold proof the shaped loaf",
+        "daysBefore": 1
+      }
+    ],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Specialty bread\n\nAllergens indicated by the formula · Wheat, Milk. Verify packaged-ingredient labels and cross-contact.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

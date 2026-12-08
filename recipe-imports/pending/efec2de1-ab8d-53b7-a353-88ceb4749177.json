@@ -1,0 +1,205 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "efec2de1-ab8d-53b7-a353-88ceb4749177",
+  "recipeKey": "chocolate-espresso-sourdough",
+  "aliases": [
+    "Chocolate Espresso Sourdough Loaf"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2."
+  ],
+  "issues": [
+    "Confirm the flour range in the saved formula, the exact cold-proof duration and storage. Espresso powder is an optional historical ingredient."
+  ],
+  "recipe": {
+    "name": "Chocolate Espresso Sourdough",
+    "category": "Sourdough",
+    "description": "Specialty bread recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2.",
+    "tags": [
+      "Specialty bread",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 1,
+    "yieldUnit": "loaves",
+    "ingredients": [
+      {
+        "id": "80d98966-c358-5b5b-90cf-76eb6a0178a6",
+        "name": "Freshly brewed espresso",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Dough and chocolate · Cooled"
+      },
+      {
+        "id": "c038f4d5-8c23-537b-9fff-ccbbb7320b01",
+        "name": "Water",
+        "quantity": 210,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "04fc3bd0-8d03-5535-bfba-883ada055391",
+        "name": "Active sourdough starter",
+        "quantity": 125,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "a16a80d1-f595-5300-9895-b0e2185af6e7",
+        "name": "Bread flour",
+        "quantity": 400,
+        "unit": "g",
+        "preparation": "Dough and chocolate · Add up to 25 g more for dough consistency"
+      },
+      {
+        "id": "91edf552-3143-5036-a380-bd50188be682",
+        "name": "Unsweetened cocoa",
+        "quantity": 25,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "51795bb5-2c1e-5681-98af-97cf9ee51192",
+        "name": "Brown sugar",
+        "quantity": 40,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "b5d68231-4c41-5788-b431-4eecc90cab6a",
+        "name": "Sea salt",
+        "quantity": 10,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "a5294a2d-3fe1-5c84-8fc2-4ccc193fc86f",
+        "name": "Dark chocolate chunks",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Dough and chocolate"
+      },
+      {
+        "id": "0f103419-0311-5c9d-b026-e5ff57de4da4",
+        "name": "Espresso powder",
+        "quantity": 0.5,
+        "unit": "tsp",
+        "preparation": "Optional historical ingredient · Optional historical ingredient"
+      }
+    ],
+    "steps": [
+      {
+        "id": "f142ed8d-1623-57e7-bc6f-a286b480fa89",
+        "instruction": "Combine 100 g cooled espresso, 210 g water and 125 g starter.",
+        "ingredients": [
+          "80d98966-c358-5b5b-90cf-76eb6a0178a6",
+          "c038f4d5-8c23-537b-9fff-ccbbb7320b01",
+          "04fc3bd0-8d03-5535-bfba-883ada055391"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "84bfce75-8f01-5000-b58a-af7963bf66bd",
+        "instruction": "Add 400 g bread flour, 25 g cocoa, 40 g brown sugar and 10 g sea salt. Add up to 25 g more flour if needed. Historical variation only: ½ tsp espresso powder.",
+        "ingredients": [
+          "a16a80d1-f595-5300-9895-b0e2185af6e7",
+          "91edf552-3143-5036-a380-bd50188be682",
+          "51795bb5-2c1e-5681-98af-97cf9ee51192",
+          "b5d68231-4c41-5788-b431-4eecc90cab6a",
+          "0f103419-0311-5c9d-b026-e5ff57de4da4"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "70b5ff6c-44d1-5f82-a397-6d0b567465ee",
+        "instruction": "Cover and rest for one hour.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 60
+      },
+      {
+        "id": "97a168fa-2f50-581f-a795-fe614b089d91",
+        "instruction": "Fold in 150 g dark chocolate chunks at the first fold.",
+        "ingredients": [
+          "a5294a2d-3fe1-5c84-8fc2-4ccc193fc86f"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "0c344d9b-ec0f-5988-8a00-0c275a523ed8",
+        "instruction": "Perform two additional coil folds approximately 30 minutes apart.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "262777e4-5387-5480-9d89-f0acee8e200e",
+        "instruction": "Continue bulk fermentation to approximately 50–60% rise, adjusting for dough temperature and the subsequent cold proof.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "018ba7a0-8316-52b8-9929-4e30a2a61091",
+        "instruction": "Shape and transfer into a prepared sandwich-loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "0454ef9f-8112-575e-b652-ed8f1f7bbcf7",
+        "instruction": "Cover and cold proof overnight.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "3ed87fb3-6cb1-534d-b5c1-17c504cfca8c",
+        "instruction": "Preheat to 425°F.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "e190a6bb-5dac-52be-af85-a10449fe8da0",
+        "instruction": "Bake covered at 425°F for approximately 40 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 40,
+        "temperature": 425
+      },
+      {
+        "id": "2c0d331d-4dc9-56e6-a5fb-51aad18f4ddf",
+        "instruction": "Uncover and bake another 5 minutes or until fully baked.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 5,
+        "temperature": 425
+      },
+      {
+        "id": "1abd0691-faf8-5881-a792-236b2b0bf24f",
+        "instruction": "Cool completely before slicing.",
+        "ingredients": [],
+        "kind": "Cool"
+      }
+    ],
+    "equipment": [
+      "9 × 5-inch loaf pan",
+      "Second oven-safe loaf pan",
+      "Kitchen scale",
+      "Wire rack",
+      "Instant-read thermometer"
+    ],
+    "prep": [
+      {
+        "title": "Cold proof the shaped loaf",
+        "daysBefore": 1
+      }
+    ],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Specialty bread\n\nAllergens indicated by the formula · Wheat. Verify packaged-ingredient labels and cross-contact.\n\nIngredient standards for review · Use real brewed espresso for the primary version. Keep the optional historical powder visible for review.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

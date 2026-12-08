@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "16fe485b-d6ba-5ce6-af02-8b4dd5d52c78",
+  "recipeKey": "mini-mm-cookie-jar",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 6.",
+    "Mini Cookie Base Recipe.md, December 5 bakery batch log."
+  ],
+  "issues": [
+    "Use the confirmed December 5 base recipe with its recorded vanilla and kosher salt. Verify which version to link before production. Confirm the packaging record for the live product."
+  ],
+  "recipe": {
+    "name": "Mini M&M Cookie Jar",
+    "category": "Cookies",
+    "description": "Mini cookie jar recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 6.",
+    "tags": [
+      "Mini cookie jar",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 34,
+    "yieldUnit": "mini cookies",
+    "ingredients": [
+      {
+        "id": "d0925dc8-917f-5d3c-a113-92bc45b85e11",
+        "name": "Master Cookie Base",
+        "quantity": 251.5,
+        "unit": "g",
+        "preparation": "Shared dough · One quarter of the measured 1,006 g batch"
+      },
+      {
+        "id": "e7705b21-091c-53a5-9375-01ce25e36270",
+        "name": "Mini M&M’s",
+        "quantity": 60,
+        "unit": "g",
+        "preparation": "Mix-ins"
+      }
+    ],
+    "steps": [
+      {
+        "id": "e603493e-b16d-56db-92ac-3d8bd6687c14",
+        "instruction": "Weigh 251.5 g of the measured December 5 base dough. Divide by actual weight when scaling the base.",
+        "ingredients": [
+          "d0925dc8-917f-5d3c-a113-92bc45b85e11"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "d59bda2e-44ad-506a-a27a-3092dd415e62",
+        "instruction": "Incorporate 60 g mini M&M’s into the portion. Recorded dough after mix-ins: 311.5 g.",
+        "ingredients": [
+          "e7705b21-091c-53a5-9375-01ce25e36270"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "c29cbee6-c310-5c0e-a740-69bf36123cda",
+        "instruction": "Scoop into 9 g dough balls and set out parchment-lined baking sheets.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "f7988367-ef56-5059-a2d9-fa48ad35adac",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "480e1262-0f89-57a8-bba4-5abf37adb5b3",
+        "instruction": "Bake on the middle rack using conventional bake at 350°F for 6–9 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 6,
+        "temperature": 350
+      },
+      {
+        "id": "c05c3192-86af-5470-be0b-a739b591f9f2",
+        "instruction": "Cool on the sheet for 5 minutes and transfer to a wire rack. Cool completely.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      },
+      {
+        "id": "c7bdcd87-85f4-51d2-a1f0-ad3d12464849",
+        "instruction": "Pack 15 cookies per 16 oz mason jar.",
+        "ingredients": [],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack",
+      "16 oz mason jars"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Mini cookie jar\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nDecember 5 batch evidence: 311.5 g dough and expected 34–35 minis. Pack 15 per jar; track jars, lids, labels and any ribbon separately.\n\nIngredient standards for review · Review packaged candy, chocolate and coloring. Preserve the espresso powder used in the December 5 formula.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": [],
+    "yieldHigh": 35,
+    "doughYield": {
+      "batchGrams": 311.5,
+      "portionGrams": 9
+    }
+  },
+  "portionWeightGrams": 9
+}

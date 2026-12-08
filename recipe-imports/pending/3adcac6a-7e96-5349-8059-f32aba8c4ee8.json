@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "3adcac6a-7e96-5349-8059-f32aba8c4ee8",
+  "recipeKey": "homemade-cinnamon-rolls",
+  "aliases": [
+    "Homemade Cinnamon Rolls",
+    "Cinnamon rolls"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3."
+  ],
+  "issues": [
+    "The existing Homemade Cinnamon Rolls record has an 8–12 roll yield, ¾ cup milk, 540 g bread flour, 113 g salted butter in the dough and a butter–vanilla icing. This draft uses 180 g whole milk, 540 g all-purpose flour, 113 g unsalted butter, cream cheese frosting and a 12-roll target. Preserve the preferred version and review these differences.",
+    "Verify the original frosting storage and cottage-food eligibility before any sale."
+  ],
+  "recipe": {
+    "name": "Traditional Cinnamon Rolls",
+    "category": "Cinnamon rolls and sweet rolls",
+    "description": "Cinnamon rolls recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 3.",
+    "tags": [
+      "Cinnamon rolls",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 12,
+    "yieldUnit": "rolls",
+    "ingredients": [
+      {
+        "id": "fb6453a8-ce17-5481-b36e-e1e27c32a1d7",
+        "name": "Whole milk",
+        "quantity": 180,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "cee34eed-023f-595f-ac74-ad6d36d3f6a0",
+        "name": "Granulated cane sugar",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "f459dfc6-c273-5f80-9404-3bd28ffcd38f",
+        "name": "Yeast",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "9991d877-8c23-5803-89d9-4fe7e90cfc98",
+        "name": "Plain yogurt or sour cream",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "37940d74-ca5b-564c-9b93-32e2c0f4b408",
+        "name": "Unsalted butter",
+        "quantity": 113,
+        "unit": "g",
+        "preparation": "Dough · Melted and cooled"
+      },
+      {
+        "id": "df04dcf7-4a5b-591f-a4c8-554e1fdc37c2",
+        "name": "Eggs",
+        "quantity": 2,
+        "unit": "each",
+        "preparation": "Dough"
+      },
+      {
+        "id": "506cb285-4e0d-5b33-8726-e1b171466e22",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "aac78f3a-1ce4-5837-b3da-846f7e115ceb",
+        "name": "All-purpose flour",
+        "quantity": 540,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "3e3bd00f-bc85-5718-ac77-81e858007e0b",
+        "name": "Sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Dough"
+      },
+      {
+        "id": "34413eba-f2b1-5243-a47d-c10b9c56ffee",
+        "name": "Unsalted butter",
+        "quantity": 113,
+        "unit": "g",
+        "preparation": "Cinnamon filling · Softened"
+      },
+      {
+        "id": "aa508898-3a2a-5f41-9b76-c19f929122b7",
+        "name": "Brown sugar",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Cinnamon filling"
+      },
+      {
+        "id": "adba5a08-e4a5-573a-b394-2c2ad2107d1f",
+        "name": "Ground cinnamon",
+        "quantity": 2,
+        "unit": "tbsp",
+        "preparation": "Cinnamon filling"
+      },
+      {
+        "id": "4929c1a7-a9d4-5d7a-bcc8-08673a02291c",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Cinnamon filling"
+      },
+      {
+        "id": "c387840d-dbde-5fde-bce6-9dc942d91d1a",
+        "name": "Heavy cream",
+        "quantity": 120,
+        "unit": "g",
+        "preparation": "Optional cream addition · Warmed; original version"
+      },
+      {
+        "id": "044d3bbf-f169-55bb-80eb-91467b4b6aed",
+        "name": "Cream cheese",
+        "quantity": 227,
+        "unit": "g",
+        "preparation": "Cream cheese frosting"
+      },
+      {
+        "id": "b7d89326-8239-59d2-83b5-bde85f065f2c",
+        "name": "Unsalted butter",
+        "quantity": 58,
+        "unit": "g",
+        "preparation": "Cream cheese frosting · Softened"
+      },
+      {
+        "id": "b1d762d2-599d-5d71-8eaa-b9e48d8c37b9",
+        "name": "Powdered sugar",
+        "quantity": 210,
+        "unit": "g",
+        "preparation": "Cream cheese frosting"
+      },
+      {
+        "id": "c26519ec-7b85-5537-b346-c28e2084a099",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Cream cheese frosting"
+      }
+    ],
+    "steps": [
+      {
+        "id": "d6bcecb0-db1e-565c-8e76-05e1f215da4b",
+        "instruction": "Warm 180 g whole milk to 105–110°F, then add 2½ tsp yeast and a small portion of the 100 g sugar.",
+        "ingredients": [
+          "fb6453a8-ce17-5481-b36e-e1e27c32a1d7",
+          "f459dfc6-c273-5f80-9404-3bd28ffcd38f",
+          "cee34eed-023f-595f-ac74-ad6d36d3f6a0"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "35d584f2-6b2c-58e7-a097-4f18a6fdafe3",
+        "instruction": "If using active dry yeast, rest for 5–10 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 5
+      },
+      {
+        "id": "797a44cc-6d55-5bea-819d-e88d8d40afe4",
+        "instruction": "Add the remaining sugar, 120 g plain yogurt or sour cream, 113 g melted and cooled butter, 2 eggs and 1 tsp vanilla.",
+        "ingredients": [
+          "cee34eed-023f-595f-ac74-ad6d36d3f6a0",
+          "9991d877-8c23-5803-89d9-4fe7e90cfc98",
+          "37940d74-ca5b-564c-9b93-32e2c0f4b408",
+          "df04dcf7-4a5b-591f-a4c8-554e1fdc37c2",
+          "506cb285-4e0d-5b33-8726-e1b171466e22"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "5fc85800-e15b-53f9-a60d-dd68acf81db1",
+        "instruction": "Gradually mix in 540 g all-purpose flour and 1 tsp sea salt.",
+        "ingredients": [
+          "aac78f3a-1ce4-5837-b3da-846f7e115ceb",
+          "3e3bd00f-bc85-5718-ac77-81e858007e0b"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "ad9c2a79-d550-5bfa-9a8a-a03d54bba180",
+        "instruction": "Knead 8–12 minutes until smooth and elastic.",
+        "ingredients": [],
+        "kind": "Work",
+        "minutes": 8
+      },
+      {
+        "id": "8d129291-e5a5-57fb-af14-12e14d8a68f4",
+        "instruction": "Cover and rise until approximately doubled, usually 60–120 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 60
+      },
+      {
+        "id": "1e053887-64e0-55c0-b2b0-220c3b197072",
+        "instruction": "Combine 240 g brown sugar, 2 tbsp cinnamon and 1 tsp vanilla.",
+        "ingredients": [
+          "aa508898-3a2a-5f41-9b76-c19f929122b7",
+          "adba5a08-e4a5-573a-b394-2c2ad2107d1f",
+          "4929c1a7-a9d4-5d7a-bcc8-08673a02291c"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "7db3ccc3-c259-531f-af45-cf95528f7b2e",
+        "instruction": "Roll the dough to about 18 × 14 inches. Spread 113 g softened butter, then the cinnamon-sugar mixture.",
+        "ingredients": [
+          "34413eba-f2b1-5243-a47d-c10b9c56ffee",
+          "aa508898-3a2a-5f41-9b76-c19f929122b7",
+          "adba5a08-e4a5-573a-b394-2c2ad2107d1f",
+          "4929c1a7-a9d4-5d7a-bcc8-08673a02291c"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f73f1391-7d6a-53b7-b3bf-5954990cf6ff",
+        "instruction": "Roll tightly and divide into 12 equal portions. Place four rolls in each prepared 8 × 8-inch pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "78368dc9-6e30-5cd1-9598-a2e82fd1ab60",
+        "instruction": "Cover and proof until noticeably expanded and puffy, about 45–75 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 45
+      },
+      {
+        "id": "7e93216a-67f5-5d1e-9563-d7ff47783998",
+        "instruction": "Preheat to 350°F. For the original cream addition, distribute 120 g warmed heavy cream across all three pans.",
+        "ingredients": [
+          "c387840d-dbde-5fde-bce6-9dc942d91d1a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "430ec9c4-6c6c-5cbc-b4ac-75572065a62d",
+        "instruction": "Bake at 350°F for 20–24 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 20,
+        "temperature": 350
+      },
+      {
+        "id": "7635d6ab-c9e6-536e-b611-2a4ada469bc6",
+        "instruction": "The historical version raises the oven to 375°F for another 5–7 minutes. If browning too quickly, tent with foil and finish at 350°F. Check center dough for 190–195°F.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 5,
+        "temperature": 375
+      },
+      {
+        "id": "00aef362-2f24-5adb-9f73-fc8606bc6cec",
+        "instruction": "Cool for 10–15 minutes before frosting.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 10
+      },
+      {
+        "id": "2c414ced-8aae-5493-ac50-df74e7f83888",
+        "instruction": "Beat 227 g cream cheese with 58 g softened butter. Gradually add 210 g powdered sugar, then 1 tsp vanilla. Spread evenly over the rolls.",
+        "ingredients": [
+          "044d3bbf-f169-55bb-80eb-91467b4b6aed",
+          "b7d89326-8239-59d2-83b5-bde85f065f2c",
+          "b1d762d2-599d-5d71-8eaa-b9e48d8c37b9",
+          "c26519ec-7b85-5537-b346-c28e2084a099"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowl",
+      "Rolling pin",
+      "Three 8 × 8-inch pans",
+      "Mixer or whisk",
+      "Instant-read thermometer"
+    ],
+    "prep": [],
+    "storage": "Refrigerate the rolls with original cream cheese frosting.",
+    "freezer": "",
+    "notes": "Classification · Cinnamon rolls\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nCommercial pan target: four rolls per 8 × 8-inch aluminum pan. The 12-roll target makes three pans. Alternate glaze is a separate recipe for review.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

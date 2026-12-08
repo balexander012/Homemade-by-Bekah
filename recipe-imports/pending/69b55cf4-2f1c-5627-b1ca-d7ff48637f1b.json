@@ -1,0 +1,293 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "69b55cf4-2f1c-5627-b1ca-d7ff48637f1b",
+  "recipeKey": "biscoff-cake",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7."
+  ],
+  "issues": [
+    "Reconstructed formula. Verify actual brand ingredients, final storage, timing and formula before approval."
+  ],
+  "recipe": {
+    "name": "Biscoff Cake",
+    "category": "Cakes",
+    "description": "Internal cake recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "tags": [
+      "Internal cake",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 3,
+    "yieldUnit": "8-inch layers",
+    "ingredients": [
+      {
+        "id": "a60b0af0-2721-5be0-9fc4-2adab06d8d80",
+        "name": "All-purpose flour",
+        "quantity": 360,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "ef11997e-cc9e-5cf7-8968-a91350791d9d",
+        "name": "Aluminum-free baking powder",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "446e8fc3-e3a5-509b-9f2b-357942051cdb",
+        "name": "Baking soda",
+        "quantity": 0.5,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "379a8eea-5d77-5845-92e4-25047de74850",
+        "name": "Sea salt",
+        "quantity": 0.75,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "41310b44-63e4-5a87-a311-cbea6c3e36ad",
+        "name": "Ground cinnamon",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "33041347-c4d4-5974-aa96-c600863a41ee",
+        "name": "Unsalted butter",
+        "quantity": 170,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "d5ebd9cf-b860-5606-8be9-6d1f0c45501a",
+        "name": "Refined coconut oil",
+        "quantity": 75,
+        "unit": "g",
+        "preparation": "Cake layers · Melted and cooled"
+      },
+      {
+        "id": "0ebb25d6-caf6-5178-ba9d-b9c6cda65b93",
+        "name": "Brown sugar",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "6ac0efa7-2516-58a6-a4bb-c3e443bbf55b",
+        "name": "Granulated cane sugar",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "564e3854-6e41-5801-bcd5-e91f98e2d11c",
+        "name": "Eggs",
+        "quantity": 3,
+        "unit": "each",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "de24f23a-a389-5cee-b2ef-0739792795b2",
+        "name": "Buttermilk",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "24509aed-aa10-5380-8b63-66b0e5c62bef",
+        "name": "Vanilla extract",
+        "quantity": 2,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "c80738a8-40f5-55b7-bcd8-6a7a4db45ccc",
+        "name": "Finely crushed Biscoff cookies",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "06e837a6-3ae1-55a2-951a-1ecd27cd6150",
+        "name": "Unsalted butter",
+        "quantity": 340,
+        "unit": "g",
+        "preparation": "Biscoff buttercream"
+      },
+      {
+        "id": "fe96e7d6-cb7b-5e0a-aadb-8dc5fc81aacd",
+        "name": "Powdered sugar",
+        "quantity": 550,
+        "unit": "g",
+        "preparation": "Biscoff buttercream"
+      },
+      {
+        "id": "51dc17a5-f775-55f7-acd1-2cdd840f4341",
+        "name": "Biscoff cookie butter",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Biscoff buttercream"
+      },
+      {
+        "id": "8accd289-bad2-59c4-8928-4bebb04e4d21",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Biscoff buttercream"
+      },
+      {
+        "id": "20d51933-e0fb-5899-af9d-3031a8489657",
+        "name": "Sea salt",
+        "quantity": 0.25,
+        "unit": "tsp",
+        "preparation": "Biscoff buttercream"
+      },
+      {
+        "id": "15913f95-fadd-5b76-ab98-d84749369a70",
+        "name": "Heavy cream",
+        "quantity": 15,
+        "unit": "g",
+        "preparation": "Biscoff buttercream · Add up to 45 g total as needed"
+      },
+      {
+        "id": "ec672ac9-aaa9-5cf0-b728-344b315707f6",
+        "name": "Biscoff cookie butter",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Filling and decoration · Softened"
+      },
+      {
+        "id": "b1f55631-8426-55e9-80f2-7a57a9121fb7",
+        "name": "Crushed Biscoff cookies",
+        "quantity": 75,
+        "unit": "g",
+        "preparation": "Filling and decoration"
+      },
+      {
+        "id": "ed9899b7-9c16-5810-9ff2-b38d9f11a0b7",
+        "name": "Whole Biscoff cookies",
+        "quantity": null,
+        "unit": "each",
+        "preparation": "Filling and decoration · Optional"
+      }
+    ],
+    "steps": [
+      {
+        "id": "6cfe01ce-3f32-53fa-b69d-30a51c0ff977",
+        "instruction": "Preheat to 350°F and grease and line three 8-inch round pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "05e4cea3-8fff-5652-b367-8d670fc4ba87",
+        "instruction": "Combine 360 g flour, 2½ tsp baking powder, ½ tsp baking soda, ¾ tsp salt and 2 tsp cinnamon.",
+        "ingredients": [
+          "a60b0af0-2721-5be0-9fc4-2adab06d8d80",
+          "ef11997e-cc9e-5cf7-8968-a91350791d9d",
+          "446e8fc3-e3a5-509b-9f2b-357942051cdb",
+          "379a8eea-5d77-5845-92e4-25047de74850",
+          "41310b44-63e4-5a87-a311-cbea6c3e36ad"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "001620f7-7bae-5de9-ac8b-80a02e6849a2",
+        "instruction": "Beat 170 g butter with 200 g brown sugar and 100 g cane sugar until fluffy; mix in 75 g melted and cooled oil.",
+        "ingredients": [
+          "33041347-c4d4-5974-aa96-c600863a41ee",
+          "0ebb25d6-caf6-5178-ba9d-b9c6cda65b93",
+          "6ac0efa7-2516-58a6-a4bb-c3e443bbf55b",
+          "d5ebd9cf-b860-5606-8be9-6d1f0c45501a"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "d38a3671-1757-546c-81b1-c88602530672",
+        "instruction": "Add 3 eggs individually and then 2 tsp vanilla. Alternate additions of dry ingredients with 240 g buttermilk.",
+        "ingredients": [
+          "564e3854-6e41-5801-bcd5-e91f98e2d11c",
+          "24509aed-aa10-5380-8b63-66b0e5c62bef",
+          "de24f23a-a389-5cee-b2ef-0739792795b2"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "00720cf4-6f31-5ba8-8e20-1817ffb6a292",
+        "instruction": "Fold in 100 g finely crushed Biscoff cookies and divide evenly among the three pans.",
+        "ingredients": [
+          "c80738a8-40f5-55b7-bcd8-6a7a4db45ccc"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "59342acb-c54e-57d7-9047-cea05705a66e",
+        "instruction": "Bake at 350°F for approximately 24–30 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 24,
+        "temperature": 350
+      },
+      {
+        "id": "84e5abf5-059b-55f9-9385-cbe8d2195c23",
+        "instruction": "Cool completely.",
+        "ingredients": [],
+        "kind": "Cool"
+      },
+      {
+        "id": "16a909ce-95e5-5313-8599-f7c95760d6dd",
+        "instruction": "Beat 340 g butter until fluffy. Add 200 g cookie butter, then 550 g powdered sugar, 1 tsp vanilla and ¼ tsp salt. Add 15–45 g cream as needed.",
+        "ingredients": [
+          "06e837a6-3ae1-55a2-951a-1ecd27cd6150",
+          "51dc17a5-f775-55f7-acd1-2cdd840f4341",
+          "fe96e7d6-cb7b-5e0a-aadb-8dc5fc81aacd",
+          "8accd289-bad2-59c4-8928-4bebb04e4d21",
+          "20d51933-e0fb-5899-af9d-3031a8489657",
+          "15913f95-fadd-5b76-ab98-d84749369a70"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "f03784cc-bd99-5aa8-9785-9de2280b3837",
+        "instruction": "Stack with buttercream, softened 150 g cookie butter and 75 g crushed Biscoff. Crumb coat and chill 20–30 minutes.",
+        "ingredients": [
+          "ec672ac9-aaa9-5cf0-b728-344b315707f6",
+          "b1f55631-8426-55e9-80f2-7a57a9121fb7"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "b9c0ba89-b6d7-5dbf-a652-2d66797d219b",
+        "instruction": "Finish frosting and decorate, optionally with whole Biscoff cookies.",
+        "ingredients": [
+          "ed9899b7-9c16-5810-9ff2-b38d9f11a0b7"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowls",
+      "Mixer",
+      "Kitchen scale",
+      "8-inch round cake pans",
+      "Parchment",
+      "Wire racks",
+      "Offset spatula"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal cake\n\nAllergens indicated by the formula · Wheat, Milk, Eggs, Check Biscoff ingredients. Verify packaged-ingredient labels and cross-contact.\n\nInternal recipe for personal baking and management.\n\nAbout 15–20 servings.\n\nIngredient standards for review · Biscoff cookies and spread are potential ingredient-standard exceptions. Preserve the listed products for comparison.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

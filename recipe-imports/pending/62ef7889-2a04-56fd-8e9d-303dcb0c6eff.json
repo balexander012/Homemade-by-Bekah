@@ -1,0 +1,201 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "62ef7889-2a04-56fd-8e9d-303dcb0c6eff",
+  "recipeKey": "double-chocolate-cookies",
+  "aliases": [
+    "Double Chocolate Chip Cookies"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4."
+  ],
+  "issues": [
+    "Keep as an internal working formula. Confirm the flour substitution, inclusion and yield against any saved double-chocolate recipe."
+  ],
+  "recipe": {
+    "name": "Double Chocolate Cookies",
+    "category": "Cookies",
+    "description": "Internal traditional cookie recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 4.",
+    "tags": [
+      "Internal traditional cookie",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": null,
+    "yieldUnit": "cookies",
+    "ingredients": [
+      {
+        "id": "aba5712c-179e-5c4e-bf66-2db56caf1bb2",
+        "name": "Unsalted butter",
+        "quantity": 224,
+        "unit": "g",
+        "preparation": "Adjusted master dough · Melted and cooled until lukewarm"
+      },
+      {
+        "id": "72dd0251-100d-557c-b362-baf4d06e4bbe",
+        "name": "Brown sugar",
+        "quantity": 200,
+        "unit": "g",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "d3186d24-f126-5208-94df-ac7bfb3df891",
+        "name": "Granulated cane sugar",
+        "quantity": 150,
+        "unit": "g",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "b151b3f4-d8c6-542a-9db0-dd05c4195770",
+        "name": "Eggs",
+        "quantity": 2,
+        "unit": "each",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "03183a24-ab84-5649-871e-774a0ab9e504",
+        "name": "Vanilla extract",
+        "quantity": 4,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "e48dc087-d3e5-5184-bcc8-656f8b0dc822",
+        "name": "All-purpose flour",
+        "quantity": 300,
+        "unit": "g",
+        "preparation": "Adjusted master dough · 30 g less than the standard base"
+      },
+      {
+        "id": "806743e5-2ab4-5bab-88c3-8ff311a2e032",
+        "name": "Baking soda",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "ff3256ec-b499-5d47-b4bf-b5bf3f166c89",
+        "name": "Aluminum-free baking powder",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough"
+      },
+      {
+        "id": "fa01f919-46b8-5915-b14b-e1a08df4d588",
+        "name": "Fine sea salt",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Adjusted master dough · Proposed; historical batch used kosher salt"
+      },
+      {
+        "id": "950fe2c0-824c-5a1c-812b-6aa36b431273",
+        "name": "Unsweetened cocoa",
+        "quantity": 30,
+        "unit": "g",
+        "preparation": "Chocolate · Replaces 30 g flour"
+      },
+      {
+        "id": "a2b8bb18-c595-5a69-bae3-201e84fd8aac",
+        "name": "Dark chocolate chips",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Chocolate"
+      }
+    ],
+    "steps": [
+      {
+        "id": "bb2394e6-76b2-5d2f-aecd-cf71d1944828",
+        "instruction": "Melt 224 g unsalted butter and allow it to cool until lukewarm.",
+        "ingredients": [
+          "aba5712c-179e-5c4e-bf66-2db56caf1bb2"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "1fbb3614-b185-5119-90c6-73f9f23a1a8b",
+        "instruction": "Mix with 200 g brown sugar and 150 g cane sugar.",
+        "ingredients": [
+          "aba5712c-179e-5c4e-bf66-2db56caf1bb2",
+          "72dd0251-100d-557c-b362-baf4d06e4bbe",
+          "d3186d24-f126-5208-94df-ac7bfb3df891"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "6eda2788-a374-5e6c-a80a-200f1dbc33c3",
+        "instruction": "Mix in 2 eggs and 4 tsp vanilla. The measured batch used 3½ tsp.",
+        "ingredients": [
+          "b151b3f4-d8c6-542a-9db0-dd05c4195770",
+          "03183a24-ab84-5649-871e-774a0ab9e504"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "3f8e80c9-2bb2-59c2-a1a6-298cbcb99ff7",
+        "instruction": "Replace 30 g of the original 330 g flour with 30 g cocoa. Whisk the resulting 300 g flour, 30 g cocoa, 1 tsp baking soda, 1 tsp baking powder and 1 tsp fine sea salt.",
+        "ingredients": [
+          "e48dc087-d3e5-5184-bcc8-656f8b0dc822",
+          "950fe2c0-824c-5a1c-812b-6aa36b431273",
+          "806743e5-2ab4-5bab-88c3-8ff311a2e032",
+          "ff3256ec-b499-5d47-b4bf-b5bf3f166c89",
+          "fa01f919-46b8-5915-b14b-e1a08df4d588"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "0201d651-e66f-52b5-9d27-10ba6cd00920",
+        "instruction": "Mix in the dry ingredients, then fold in 240 g dark chocolate chips.",
+        "ingredients": [
+          "a2b8bb18-c595-5a69-bae3-201e84fd8aac"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "5363d346-9978-5fb1-a9e5-951e6378104b",
+        "instruction": "Portion into 50 g dough balls. Weigh each portion to check the scoop.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "dc7074d4-8fc7-58af-843f-f2af229d7f3b",
+        "instruction": "Refrigerate for 30–60 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "e2dead40-6fd7-553d-af40-461718ea1a3a",
+        "instruction": "Bake at 350°F using conventional bake for approximately 10–13 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 10,
+        "temperature": 350
+      },
+      {
+        "id": "8e1dd6f2-4410-5620-aa89-8f5f190e42dd",
+        "instruction": "Cool on the baking sheet for 5 minutes, then transfer to a rack. Cool completely before packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 5
+      }
+    ],
+    "equipment": [
+      "Kitchen scale",
+      "Mixing bowls",
+      "Baking sheets",
+      "Parchment",
+      "Wire rack"
+    ],
+    "prep": [],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Internal traditional cookie\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  },
+  "portionWeightGrams": 50
+}

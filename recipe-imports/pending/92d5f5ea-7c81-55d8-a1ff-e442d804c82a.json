@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "92d5f5ea-7c81-55d8-a1ff-e442d804c82a",
+  "recipeKey": "rosemary-sea-salt-sourdough",
+  "aliases": [
+    "Rosemary Sea Salt Sourdough Loaf"
+  ],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2."
+  ],
+  "issues": [
+    "Review the proposed rosemary and flaky salt quantities. Keep this separate from the rosemary-garlic Dutch oven bread."
+  ],
+  "recipe": {
+    "name": "Rosemary Sea Salt Sourdough",
+    "category": "Sourdough",
+    "description": "Traditional bread recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 2.",
+    "tags": [
+      "Traditional bread",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 1,
+    "yieldUnit": "loaves",
+    "ingredients": [
+      {
+        "id": "51b6f187-7363-57f4-ad38-863f2f070cb4",
+        "name": "Water",
+        "quantity": 345,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "865075e0-e391-5643-bc27-f0ece772412c",
+        "name": "Active sourdough starter",
+        "quantity": 100,
+        "unit": "g",
+        "preparation": "Dough · Bubbly"
+      },
+      {
+        "id": "9c35f98c-7a87-589c-8cdf-d0f4f560141d",
+        "name": "Bread flour",
+        "quantity": 480,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "8a309bdb-1e11-5d6a-b1a1-9bfa297fbde0",
+        "name": "Sea salt",
+        "quantity": 10,
+        "unit": "g",
+        "preparation": "Dough"
+      },
+      {
+        "id": "abde8520-e525-52e8-b56e-a0cd955e9a46",
+        "name": "Fresh rosemary",
+        "quantity": 5,
+        "unit": "g",
+        "preparation": "Inclusions · Finely chopped"
+      },
+      {
+        "id": "d4b34eeb-339d-5a5d-9a9d-24368744fe39",
+        "name": "Flaky sea salt",
+        "quantity": 2,
+        "unit": "g",
+        "preparation": "Optional topping · Optional"
+      }
+    ],
+    "steps": [
+      {
+        "id": "9593812c-ccb4-51e0-91dc-21f865a78d6c",
+        "instruction": "Mix 345 g water with 100 g active, bubbly starter.",
+        "ingredients": [
+          "51b6f187-7363-57f4-ad38-863f2f070cb4",
+          "865075e0-e391-5643-bc27-f0ece772412c"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "0d6cb43c-2d55-536f-8d23-4207c603ce81",
+        "instruction": "Add 480 g bread flour and 10 g sea salt. Mix until no dry flour remains.",
+        "ingredients": [
+          "9c35f98c-7a87-589c-8cdf-d0f4f560141d",
+          "8a309bdb-1e11-5d6a-b1a1-9bfa297fbde0"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "1d0b1e21-587f-52c5-896b-3ece5ec4a9db",
+        "instruction": "Cover and rest for 30 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 30
+      },
+      {
+        "id": "8ef768ee-5d6e-58ef-847b-8c860aec1afd",
+        "instruction": "Incorporate 5 g finely chopped rosemary during the first stretch and fold.",
+        "ingredients": [
+          "abde8520-e525-52e8-b56e-a0cd955e9a46"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "7818248a-87a4-5931-941d-f4b717bf87f1",
+        "instruction": "Perform four sets of stretch and folds approximately 30 minutes apart. Count the first fold with any inclusions as one of the four.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "05d708b5-07d6-5b0f-aebf-cc5a01bca891",
+        "instruction": "Continue bulk fermentation until aerated and slightly domed. Around 72°F dough temperature, start assessing at about 50% volume increase for an overnight cold proof.",
+        "ingredients": [],
+        "kind": "Rest"
+      },
+      {
+        "id": "4939f056-a02f-5d9f-95b2-0c8a922f2cf2",
+        "instruction": "Divide by actual dough weight if making multiple loaves. Gently preshape.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "f3e037dd-2e82-5199-99ee-49503cbc34b1",
+        "instruction": "Rest the preshaped dough for 15–20 minutes.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 15
+      },
+      {
+        "id": "ef1e5f52-f97a-5a72-b46e-6aee5e15d157",
+        "instruction": "Shape and transfer into a prepared 9 × 5-inch loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "11f35032-7781-5063-970a-b26bc0bb6b95",
+        "instruction": "Cover and refrigerate for approximately 8–14 hours.",
+        "ingredients": [],
+        "kind": "Rest",
+        "minutes": 480
+      },
+      {
+        "id": "8551297f-fc06-5f36-b35c-9cf6aa2e8ae2",
+        "instruction": "Preheat the oven to 425°F. Score and cover with a second oven-safe loaf pan.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "f4fe49db-c314-5d21-afc4-0fe51f64c951",
+        "instruction": "If using the topping, add 2 g flaky sea salt just before baking.",
+        "ingredients": [
+          "d4b34eeb-339d-5a5d-9a9d-24368744fe39"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "27de08dc-0103-52e2-9417-64f6c3cb287f",
+        "instruction": "Bake covered at 425°F for 35–40 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 35,
+        "temperature": 425
+      },
+      {
+        "id": "160f54f5-160b-5789-99e6-a7e41a1459bf",
+        "instruction": "Uncover and bake another 5–15 minutes, checking crust color and internal temperature. Target 205–210°F inside the loaf.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 5,
+        "temperature": 425
+      },
+      {
+        "id": "ef04e020-bc53-5331-9007-2a5438b5b01a",
+        "instruction": "Remove from the pan and cool on a wire rack for at least two hours before slicing or packaging.",
+        "ingredients": [],
+        "kind": "Cool",
+        "minutes": 120
+      }
+    ],
+    "equipment": [
+      "9 × 5-inch loaf pan",
+      "Second oven-safe loaf pan",
+      "Kitchen scale",
+      "Wire rack",
+      "Instant-read thermometer"
+    ],
+    "prep": [
+      {
+        "title": "Cold proof the shaped loaf",
+        "daysBefore": 1
+      }
+    ],
+    "storage": "",
+    "freezer": "",
+    "notes": "Classification · Traditional bread\n\nAllergens indicated by the formula · Wheat. Verify packaged-ingredient labels and cross-contact.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}

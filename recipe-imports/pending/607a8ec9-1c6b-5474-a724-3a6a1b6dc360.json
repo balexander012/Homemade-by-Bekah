@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "kind": "recipe",
+  "importId": "607a8ec9-1c6b-5474-a724-3a6a1b6dc360",
+  "recipeKey": "lemon-blueberry-cake",
+  "aliases": [],
+  "verification": "Needs review",
+  "publicationIntent": "draft",
+  "sourceReferences": [
+    "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "Bekah Baking Project Context/Examples.md, historical Lemon Blueberry Cake."
+  ],
+  "issues": [
+    "The cake-layer formula was reported recovered. The mixing sequence, coconut oil specification and frosting were reconstructed. Compare them with any prior preferred library version."
+  ],
+  "recipe": {
+    "name": "Lemon Blueberry Cake",
+    "category": "Cakes",
+    "description": "Internal cake recipe from the December 7 library expansion.",
+    "source": "Recipe Library Expansion, supplied by the bakery owner on December 7, 2026. Section 7.",
+    "tags": [
+      "Internal cake",
+      "December 7 library expansion"
+    ],
+    "status": "Draft",
+    "yieldLow": 3,
+    "yieldUnit": "8-inch layers",
+    "ingredients": [
+      {
+        "id": "8aad57b8-10c3-50a4-8551-fdd897204ee8",
+        "name": "Cake flour",
+        "quantity": 390,
+        "unit": "g",
+        "preparation": "Cake layers · 3¼ cups"
+      },
+      {
+        "id": "8dbfe163-aff8-5489-a017-33208154bd5b",
+        "name": "Aluminum-free baking powder",
+        "quantity": 2.5,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "7dc8fe0d-ba5f-51f9-afc3-5c408d44c6bb",
+        "name": "Baking soda",
+        "quantity": 0.5,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "62d3ecf3-2a78-55cf-a970-aa78909339f5",
+        "name": "Sea salt",
+        "quantity": 0.75,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "81c0f517-5820-5d19-b35f-70babe2ad094",
+        "name": "Granulated cane sugar",
+        "quantity": 350,
+        "unit": "g",
+        "preparation": "Cake layers · 1¾ cups"
+      },
+      {
+        "id": "d6c67b7e-5a49-56a9-b8b3-1bb6c86d6af4",
+        "name": "Lemon zest",
+        "quantity": 3,
+        "unit": "lemons",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "fad396e9-3c02-5c7c-8ab4-423e1cdbb07d",
+        "name": "Unsalted butter",
+        "quantity": 113,
+        "unit": "g",
+        "preparation": "Cake layers · Softened"
+      },
+      {
+        "id": "0240a5bc-f2b6-5c8e-afac-ab6310720a17",
+        "name": "Refined coconut oil",
+        "quantity": 110,
+        "unit": "g",
+        "preparation": "Cake layers · Melted and cooled"
+      },
+      {
+        "id": "e23a31bf-61a6-5d85-b64b-d9ad0426c6a1",
+        "name": "Eggs",
+        "quantity": 3,
+        "unit": "each",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "7b0f05b5-aa53-5ff9-9be6-ff16d11f7801",
+        "name": "Buttermilk",
+        "quantity": 240,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "7334d056-a9d2-589c-8ce3-81ebdb5eca7e",
+        "name": "Fresh lemon juice",
+        "quantity": 45,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "41d097c6-56d0-5a37-950e-26a3fbebc0fa",
+        "name": "Vanilla extract",
+        "quantity": 1.5,
+        "unit": "tsp",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "6f68adc7-3845-5eac-a133-cae5fa3d30d1",
+        "name": "Blueberries",
+        "quantity": 225,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "19741465-beb7-5732-8dfc-90088c21604e",
+        "name": "Additional flour",
+        "quantity": 12,
+        "unit": "g",
+        "preparation": "Cake layers"
+      },
+      {
+        "id": "ccb612c1-e639-5478-b1f3-6d892a312094",
+        "name": "Cream cheese",
+        "quantity": 454,
+        "unit": "g",
+        "preparation": "Lemon cream cheese frosting · Cool"
+      },
+      {
+        "id": "c641d7f7-c8dd-558a-b22f-615b014daca6",
+        "name": "Unsalted butter",
+        "quantity": 227,
+        "unit": "g",
+        "preparation": "Lemon cream cheese frosting · Softened"
+      },
+      {
+        "id": "c94efe33-d83b-5339-a005-58af52555ba0",
+        "name": "Powdered sugar",
+        "quantity": 500,
+        "unit": "g",
+        "preparation": "Lemon cream cheese frosting · Add up to 100 g more as needed"
+      },
+      {
+        "id": "4e332706-6173-58bb-a06c-6743a4983cf2",
+        "name": "Fresh lemon juice",
+        "quantity": 15,
+        "unit": "g",
+        "preparation": "Lemon cream cheese frosting"
+      },
+      {
+        "id": "1297e876-bb0e-5b17-8d07-4a312de1ba47",
+        "name": "Lemon zest",
+        "quantity": 1,
+        "unit": "lemon",
+        "preparation": "Lemon cream cheese frosting"
+      },
+      {
+        "id": "78733d18-bc71-50ff-91a9-ef5c5e3750d0",
+        "name": "Vanilla extract",
+        "quantity": 1,
+        "unit": "tsp",
+        "preparation": "Lemon cream cheese frosting"
+      },
+      {
+        "id": "2b4ef827-0abe-501a-b3d6-e254f8783add",
+        "name": "Fresh blueberries",
+        "quantity": null,
+        "unit": "g",
+        "preparation": "Decoration · Amount not supplied"
+      },
+      {
+        "id": "01d9fa17-00f6-5a19-802f-e274e572858e",
+        "name": "Lemon zest",
+        "quantity": null,
+        "unit": "lemon",
+        "preparation": "Decoration · Amount not supplied"
+      }
+    ],
+    "steps": [
+      {
+        "id": "f962101a-5e8c-52e5-8d8a-3461dc421648",
+        "instruction": "Preheat to 350°F and prepare three 8-inch cake pans.",
+        "ingredients": [],
+        "kind": "Work"
+      },
+      {
+        "id": "19dd2352-8d88-581e-99b2-15dd28b9747b",
+        "instruction": "Combine 390 g cake flour, 2½ tsp baking powder, ½ tsp baking soda and ¾ tsp sea salt.",
+        "ingredients": [
+          "8aad57b8-10c3-50a4-8551-fdd897204ee8",
+          "8dbfe163-aff8-5489-a017-33208154bd5b",
+          "7dc8fe0d-ba5f-51f9-afc3-5c408d44c6bb",
+          "62d3ecf3-2a78-55cf-a970-aa78909339f5"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "14336d77-5b28-50be-abe6-2214254a2ea6",
+        "instruction": "Rub zest from 3 lemons into 350 g cane sugar. Beat with 113 g softened butter, then mix in 110 g melted and cooled coconut oil.",
+        "ingredients": [
+          "d6c67b7e-5a49-56a9-b8b3-1bb6c86d6af4",
+          "81c0f517-5820-5d19-b35f-70babe2ad094",
+          "fad396e9-3c02-5c7c-8ab4-423e1cdbb07d",
+          "0240a5bc-f2b6-5c8e-afac-ab6310720a17"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "bbc7f542-5efb-5d60-b45b-cdee988a1e5f",
+        "instruction": "Add 3 eggs individually, then 1½ tsp vanilla. Alternate dry ingredients with 240 g buttermilk and 45 g lemon juice.",
+        "ingredients": [
+          "e23a31bf-61a6-5d85-b64b-d9ad0426c6a1",
+          "41d097c6-56d0-5a37-950e-26a3fbebc0fa",
+          "7b0f05b5-aa53-5ff9-9be6-ff16d11f7801",
+          "7334d056-a9d2-589c-8ce3-81ebdb5eca7e"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "e757bd3b-a33e-531a-a150-b1db01417fdc",
+        "instruction": "Toss 225 g blueberries with 12 g flour. Fold them in gently and divide among three pans.",
+        "ingredients": [
+          "6f68adc7-3845-5eac-a133-cae5fa3d30d1",
+          "19741465-beb7-5732-8dfc-90088c21604e"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "29a00caf-cc97-5549-8114-7a7b53c5c12a",
+        "instruction": "Bake at 350°F for 25–30 minutes.",
+        "ingredients": [],
+        "kind": "Oven",
+        "minutes": 25,
+        "temperature": 350
+      },
+      {
+        "id": "a331f9a9-e2dc-52b9-bc3d-3b2aaa925e8f",
+        "instruction": "Cool completely before frosting.",
+        "ingredients": [],
+        "kind": "Cool"
+      },
+      {
+        "id": "813a6f06-82ce-5140-9f9b-c576f48b5412",
+        "instruction": "Beat 227 g butter until smooth. Gradually add 500 g powdered sugar; add 454 g cool cream cheese and mix smooth.",
+        "ingredients": [
+          "c641d7f7-c8dd-558a-b22f-615b014daca6",
+          "c94efe33-d83b-5339-a005-58af52555ba0",
+          "ccb612c1-e639-5478-b1f3-6d892a312094"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "a165d71c-9a30-5fe6-8a28-91cdb2a9ec01",
+        "instruction": "Mix in 15 g fresh lemon juice, zest of one lemon and 1 tsp vanilla. Adjust consistency with up to 100 g more powdered sugar.",
+        "ingredients": [
+          "4e332706-6173-58bb-a06c-6743a4983cf2",
+          "1297e876-bb0e-5b17-8d07-4a312de1ba47",
+          "78733d18-bc71-50ff-91a9-ef5c5e3750d0",
+          "c94efe33-d83b-5339-a005-58af52555ba0"
+        ],
+        "kind": "Work"
+      },
+      {
+        "id": "cf6c44c7-1290-5b45-a7d5-0dc99a7afb06",
+        "instruction": "Assemble and frost. Decorate with fresh blueberries and lemon zest.",
+        "ingredients": [
+          "2b4ef827-0abe-501a-b3d6-e254f8783add",
+          "01d9fa17-00f6-5a19-802f-e274e572858e"
+        ],
+        "kind": "Work"
+      }
+    ],
+    "equipment": [
+      "Mixing bowls",
+      "Mixer",
+      "Kitchen scale",
+      "8-inch round cake pans",
+      "Parchment",
+      "Wire racks",
+      "Offset spatula"
+    ],
+    "prep": [],
+    "storage": "Refrigerate the finished cake.",
+    "freezer": "",
+    "notes": "Classification · Internal cake\n\nAllergens indicated by the formula · Wheat, Milk, Eggs. Verify packaged-ingredient labels and cross-contact.\n\nInternal recipe for personal baking and management.\n\nAbout 15–20 servings.\n\nCommercial eligibility · Verification pending.",
+    "changeReason": "Review this recovery alongside any earlier saved formula. Keep existing preferred versions and baking history.",
+    "exceptions": [],
+    "shots": []
+  }
+}
