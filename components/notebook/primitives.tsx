@@ -69,3 +69,11 @@ export function StatusBanner({ title, subtitle, timer, onClick }: { title: strin
   return onClick ? <button className="nb-banner hb-tap" type="button" onClick={onClick}>{content}</button>
     : <div className="nb-banner">{content}</div>;
 }
+
+export function PageHeader({ title, eyebrow, action }: { title: ReactNode; eyebrow?: string; action?: ReactNode }) {
+  return <header className="nb-page-header"><div>{eyebrow && <p>{eyebrow}</p>}<h1>{title}</h1></div>{action}</header>;
+}
+
+export function PageSkeleton({ label = "Loading" }: { label?: string }) {
+  return <div className="nb-skeleton" role="status" aria-label={label}><i /><i /><i /></div>;
+}

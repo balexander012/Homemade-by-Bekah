@@ -9,6 +9,7 @@ import { forecastInventory, type InventoryItem, type InventorySnapshot, type Sho
 import { pickupLabel, productionPlan } from "@/lib/bakery-orders";
 import { dateLabel, easternDate, type Library } from "@/lib/domain";
 import { designStock, kitchenPreview } from "@/lib/design-preview";
+import { Chip, PageHeader, PageSkeleton, Pill, StatusDot } from "./notebook/primitives";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -30,6 +31,8 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   const [busy, setBusy] = useState(false);
   const [through, setThrough] = useState("");
   const [section, setSection] = useState(initialSection);
+  const [stockFilter, setStockFilter] = useState("All");
+  const [counting, setCounting] = useState<number | null>(null);
   const [stockQuery, setStockQuery] = useState("");
   const [legacyKey, setLegacyKey] = useState("");
   const lastRequest = useRef<{ payload: string; id: string } | null>(null);
@@ -47,7 +50,13 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   const shoppingEstimates = forecast?.shopping.filter(({ estimatedCents }) => estimatedCents !== null) ?? [];
   const shoppingTotal = shoppingEstimates.reduce((total, row) => total + (row.estimatedCents?.toNumber() ?? 0), 0);
   const allShortagesPriced = !incompleteForecast && shoppingEstimates.length === forecast?.shopping.length;
-  const stockItems = ledger?.items.filter(({ name }) => name.toLowerCase().includes(stockQuery.trim().toLowerCase()));
+  const demandByItem = new Map<string, Decimal>();
+  for (const row of forecast?.days ?? []) demandByItem.set(row.item.id, (demandByItem.get(row.item.id) ?? new Decimal(0)).plus(row.quantity));
+  const lowStock = (item: InventoryItem) => item.quantity != null && new Decimal(item.quantity).minus(item.reserved)
+    .lt(Decimal.max(item.minimum_quantity, demandByItem.get(item.id) ?? 0));
+  const stockItems = ledger?.items.filter((item) => item.name.toLowerCase().includes(stockQuery.trim().toLowerCase()) &&
+    (stockFilter === "All" || (stockFilter === "Low" ? lowStock(item) : item.quantity === null)));
+  const countItem = counting === null ? undefined : ledger?.items[counting];
 
   useEffect(() => setSection(initialSection), [initialSection]);
 
@@ -102,8 +111,9 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
   const shoppingInProgress = ledger?.shopping?.some((row) => row.state === "planned" || row.state === "purchased");
 
   return <section className={`stack ${styles.operationalPage}`} aria-labelledby="bakery-inventory-title">
-    <div className={`heading ${styles.operationHeading}`}><h1 id="bakery-inventory-title">{section === "shopping" ? "Shopping" : "Inventory"}</h1>
-      <Button tone="ghost" onClick={back}>Back to Home</Button></div>
+    <PageHeader title={<span id="bakery-inventory-title">{section === "shopping" ? "Shopping" : "Inventory"}</span>}
+      eyebrow={section === "shopping" ? forecast?.shopping[0] && "Shop by " + dateLabel(forecast.shopping[0].day, { weekday: "long" }) : "Ingredients and packaging"}
+      action={section === "stock" && ledger?.items.length ? <Pill disabled={!client || busy} onClick={() => setCounting(0)}>Count stock</Pill> : undefined} />
     {failure && <p className="notice error" role="alert">{failure}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {(client || preview) && <div className="actions" aria-label="Inventory and shopping">
@@ -113,7 +123,7 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
     </div>}
     {preview && <p className="muted">Fictional counts for preview.</p>}
     {!client && !preview && <p>Sign in to manage ingredient and supply counts.</p>}
-    {busy && !ledger && <p role="status">Loading stock and orders…</p>}
+    {busy && !ledger && <PageSkeleton label="Loading stock and orders" />}
     {ledger && section === "shopping" && <>
       {shoppingInProgress && shoppingList}
       <section className="stack">
@@ -143,11 +153,27 @@ export function BakeryInventory({ client, workspace, library, back, initialSecti
       {!shoppingInProgress && shoppingList}
     </>}
     {ledger && section === "stock" && <>
+      {countItem && counting !== null && <div className="nb-sheet-backdrop"><form key={countItem.id} className="nb-sheet stack" role="dialog" aria-label="Count stock" aria-modal="true" onSubmit={async (event) => {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        if (await save({ action: "movement", item: countItem.id, revision: countItem.revision, kind: "count", quantity: Number(value(fields, "count")) }))
+          setCounting(counting + 1 < ledger.items.length ? counting + 1 : null);
+      }}>
+        <p className="nb-eyebrow">{counting + 1} of {ledger.items.length}</p><h2>{countItem.name}</h2>
+        <Field label={`Physical count in ${countItem.base_unit}`}><input name="count" autoFocus inputMode="decimal" type="number" min="0" step="any" required defaultValue={countItem.quantity ?? undefined} /></Field>
+        {failure && <p role="alert">{failure}</p>}
+        <div className="actions"><Pill type="submit" disabled={busy}>{counting + 1 < ledger.items.length ? "Next" : "Save and finish"}</Pill>
+          <Pill tone="secondary" onClick={() => setCounting(null)}>Close</Pill></div>
+      </form></div>}
       <section className="stack" aria-label="Stock counts">
+        <div className="actions" aria-label="Stock filters">{["All", "Low", "Count needed"].map((filter) =>
+          <Chip key={filter} selected={stockFilter === filter} onClick={() => setStockFilter(filter)}>{filter}</Chip>)}</div>
         <Field label="Find stock"><input type="search" value={stockQuery} onChange={(event) => setStockQuery(event.target.value)} /></Field>
         {!ledger.items.length && <p>Add your first ingredient or packaging supply.</p>}
         {ledger.items.length > 0 && stockItems?.length === 0 && <p>No stock matches this search.</p>}
-        {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy || preview} save={save} />)}
+        {Boolean(stockItems?.length) && <div className="nb-stock-columns nb-stock-header" aria-hidden="true"><span>Ingredient</span><span>Have</span><span>Needed</span><span>Status</span></div>}
+        {stockItems?.map((item) => <InventoryRow key={item.id + item.revision} item={item} busy={busy || preview} save={save}
+          needed={demandByItem.get(item.id)} low={lowStock(item)} />)}
       </section>
       <details className={styles.disclosure}>
         <summary>Add an ingredient or supply</summary>
@@ -218,20 +244,17 @@ function GroceryNeeds({ forecast, busy, save }: {
   </div>;
 }
 
-function InventoryRow({ item, busy, save }: {
-  item: InventoryItem; busy: boolean; save: (data: object) => Promise<boolean>;
+function InventoryRow({ item, busy, save, needed, low }: {
+  needed?: Decimal; low: boolean; item: InventoryItem; busy: boolean; save: (data: object) => Promise<boolean>;
 }) {
   const [movement, setMovement] = useState("count");
   const available = item.quantity == null ? null : Math.max(0, item.quantity - item.reserved);
-  const needed = Math.max(item.minimum_quantity, 0);
-  const low = available != null && available < needed;
-  return <details className={styles.disclosure}>
-    <summary className="stock-refined-row" data-low={low}>
-      <span><strong>{item.name}</strong><small>{item.reserved > 0 ? amountLabel(item.reserved, item.base_unit) + " reserved" : item.kind === "packaging" ? "Packaging" : "Ingredient"}</small></span>
-      <span className="stock-refined-number"><strong>{available == null ? "Not counted" : amountLabel(available, item.base_unit)}</strong>
-        <small>{low ? "Below minimum" : available == null ? "Count needed" : "Available"}</small></span>
-      {available != null && needed > 0 && <meter className="stock-meter" data-low={low} min={0} max={needed}
-        value={Math.min(available, needed)} aria-label={`${item.name} available compared with minimum ${amountLabel(needed, item.base_unit)}`} />}
+  return <details className="nb-stock-details">
+    <summary className="nb-stock-columns">
+      <strong title={item.name}>{item.name}</strong>
+      <span>{available == null ? "—" : amountLabel(available, item.base_unit)}</span>
+      <span>{needed ? amountLabel(needed, item.base_unit) : "—"}</span>
+      <StatusDot tone={available == null ? "muted" : low ? "warn" : "ready"}>{available == null ? "Count" : low ? "Low" : "Good"}</StatusDot>
     </summary>
     <form className={`actions ${styles.quickCount}`} onSubmit={(event) => {
       event.preventDefault();

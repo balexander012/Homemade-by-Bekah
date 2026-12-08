@@ -16,6 +16,7 @@ import type { OrderHistoryDetail } from "@/lib/bakery-order-history";
 import type { OrderingDisplay } from "@/lib/ordering-display";
 import { PackagingFields, readPackaging } from "./bakery-packaging-fields";
 import { BakeryControls } from "./bakery-controls";
+import { PageHeader, PageSkeleton, SectionLabel } from "./notebook/primitives";
 import { Button, Field, Status, message } from "./ui";
 
 type DashboardResult = { data: Dashboard; availability: PublicAvailability; storefrontStatus?: OrderingDisplay | null; sandboxPickups?: SandboxPickup[] | null; canSyncSquare?: boolean; canReuseMappings?: boolean; canRecordPacking?: boolean; canManageOrdering?: boolean; canManageProductPhotos?: boolean; canSendOrderEmail?: boolean; checkoutCatalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null; squareSync?: SquareSyncStatus | null };
@@ -55,7 +56,7 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
   const [revenue, setRevenue] = useState<TodayRevenue>();
   useEffect(() => {
     if (view !== "today") return;
-    const from = addDays(today, -29);
+    const from = today.slice(0, 7) + "-01";
     const totals = (summary: FinanceSummary) => {
       const lines = salesByProduct(summary.productSales);
       if (!lines.length && summary.square.payments > 0) return;
@@ -182,11 +183,13 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
   const feedback = <>
     {failure && <p role="alert" className="notice error">{failure}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}
-    {!result && !failure && <p role="status">Checking orders…</p>}
+    {!result && !failure && <PageSkeleton label="Checking orders" />}
   </>;
   if (!enabled) return <section className="stack"><h1>{title}</h1><p className="muted">Ordering tools are unavailable on this connection.</p></section>;
-  if (view === "today") return <div className="stack">
-    <header className="kitchen-title"><p className="muted">{dateLabel(today)}</p><h1>{title}</h1></header>
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "numeric", hourCycle: "h23" }).format());
+  const greeting = hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening";
+  if (view === "today") return <div className="stack nb-today">
+    <PageHeader eyebrow={dateLabel(today)} title={<>Good {greeting}, <em>Bekah</em></>} />
     {feedback}
     {result && plan && <KitchenOverview today={today} data={result.data} availability={result.availability} storefrontStatus={result.storefrontStatus}
       plan={plan} sync={result.squareSync ?? undefined} demo={demo} busy={busy} review={review} tools={refreshAction()}
@@ -208,8 +211,8 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
     if (!rows.length) return failure ? feedback : null;
     const dates = [...new Set(rows.map(({ batch }) => batch!.scheduled_on))].sort();
     return <section className="scheduled-bakes stack" aria-label={title}>
-      <h2>{title}</h2>
-      {dates.map((day) => <div key={day} className="bake-date-group">
+      <SectionLabel>{title}</SectionLabel>
+      <div className="nb-schedule-grid">{dates.map((day) => <div key={day} className="bake-date-group">
         <h3>{dateLabel(day)}</h3>
         {rows.filter(({ batch }) => batch?.scheduled_on === day).map(({ bake, batch, count }) =>
           <div key={batch!.id} className="scheduled-bake-row">
@@ -218,11 +221,11 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
             <Button tone="secondary" onClick={() => openProduction ? openProduction(bake.day, batch!.id) :
               startBake(bake.versionId, count, day, batch!.id)}>Open batch</Button>
           </div>)}
-      </div>)}
+      </div>)}</div>
     </section>;
   }
   if (view === "website") return <section className="stack">
-    <div className="line"><h1>{title}</h1><a className="inline-link" href="https://madebybekah.com/" target="_blank" rel="noreferrer">View website</a></div>
+    <PageHeader title={title} eyebrow="madebybekah.com" action={<a className="nb-pill hb-tap" href="https://madebybekah.com/" target="_blank" rel="noreferrer">Preview site</a>} />
     {feedback}
     {controls}
     {demo && kitchenPreview && result && <BakeryControls preview windows={[]} availability={result.availability} catalog={designCatalog}

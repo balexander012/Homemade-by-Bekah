@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, BookOpen, Check, ChefHat, Clock3, ListChecks, Pl
 import { clearBakingSession, currentSteps, formatAmount, measuredDoughTarget, modes, nextStep, ovenBlocked, restoreBakingSession, scale, scaleBakeIngredient, sharedRecipePrep, timerTime, type Entry, type Session } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
 import { cakePanLabel } from "@/lib/cake-scaling";
+import { Checkbox, ListRow, PageHeader, Pill, SectionLabel, StatusDot } from "./notebook/primitives";
 import { Button, Field, Heading, message } from "./ui";
 import { RecipeImage } from "./recipe-photos";
 import { BakeTimeline } from "./bake-timeline";
@@ -65,7 +66,7 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
     </div>;
   };
   return <div className="stack bake-landing">
-    <Heading title="Bake" detail="Your kitchen"><Button onClick={start}><ChefHat size={18} aria-hidden="true" /> New baking session</Button></Heading>
+    <PageHeader title="Bake" eyebrow={active.reduce((total, item) => total + item.document.recipes.length, 0) + " recipes in progress"} action={<Pill onClick={start}>New baking session</Pill>} />
     {(visible.length > 0 || managing) && <div className="bake-manage-bar">
       <p className="muted">{visible.length} saved {visible.length === 1 ? "session" : "sessions"}</p>
       <Button tone="secondary" onClick={() => { if (managing) stopManaging(); else setManaging(true); }}>
@@ -92,13 +93,17 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
       </div>}
     </section>}
     {active.length > 0 ? <section className="stack compact">
-      <h2>Continue baking</h2>
+      <SectionLabel>In the kitchen</SectionLabel>
       <div className="bake-session-list">{active.map((item) => managing ? sessionRow(item, false) :
-        <article key={item.id} className="bake-manage-row bake-timeline-surface">
-          <header className="line"><div><h3>{item.document.title}</h3><small className="muted">{item.document.date}</small></div>
-            <Button tone="secondary" onClick={() => resume(item.id)}>Open session</Button></header>
-          <BakeTimeline session={item.document} library={store.library} now={now} />
-        </article>)}</div>
+        <div key={item.id}>
+          <ListRow title={item.document.title} subtitle={item.document.date} onClick={() => resume(item.id)}
+            end={(() => {
+              const timer = item.document.timers.filter(({ cancelled, deadline }) => !cancelled && deadline > now)
+                .sort((a, b) => a.deadline - b.deadline)[0];
+              return timer ? <StatusDot tone="warn">{timerTime(timer.deadline - now)}</StatusDot> : <StatusDot tone="ready">In progress</StatusDot>;
+            })()} />
+          <details className="nb-bake-timeline"><summary>Production timeline</summary><BakeTimeline session={item.document} library={store.library} now={now} /></details>
+        </div>)}</div>
     </section> : !history.length ? <section className="panel empty-state tinted">
       <ChefHat size={28} aria-hidden="true"/>
       <h2 className="display">Ready for your next bake?</h2>
@@ -106,7 +111,7 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
       <Button onClick={start}>Start baking</Button>
     </section> : null}
     {history.length > 0 && <section className="stack compact">
-      <h2>Recent sessions</h2>
+      <SectionLabel>Recent sessions</SectionLabel>
       <div className="bake-session-list">{history.slice(0, managing || showAllHistory ? history.length : 8)
         .map((item) => sessionRow(item, true))}</div>
       {!managing && history.length > 8 && <Button tone="ghost" onClick={() => setShowAllHistory(!showAllHistory)}>
@@ -285,7 +290,9 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           <span className="bake-step-count">Step {focused.version.document.steps.indexOf(focused.step) + 1} of {focused.version.document.steps.length}</span>
           <span className="bake-kind">{focused.step.kind}</span>
         </div>
-        <h2 className="bake-instruction">{focused.step.instruction}</h2>
+        <div className="nb-step-progress" aria-hidden="true">{focused.version.document.steps.map((step) =>
+          <span key={step.id} data-done={focused.progress.completed.includes(step.id) || step.id === focused.step.id} />)}</div>
+        <h2 key={focusedStepKey} className="bake-instruction nb-step-enter">{focused.step.instruction}</h2>
         {focused.progress.cakePans && <p className="bake-step-specs">Planned pans · {cakePanLabel(focused.progress.cakePans)}</p>}
         {doughTarget && measuredYield && <p className="bake-step-specs">{doughTarget.toSignificantDigits(6).toString()} g of raw dough · {measuredYield.portionGrams} g per piece</p>}
         {(focused.step.temperature || focused.step.minutes) && <p className="bake-step-specs">
@@ -300,8 +307,12 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           {focused.version.document.ingredients.filter((ingredient) => focused.step.ingredients.includes(ingredient.id)).map((ingredient) => {
             const amount = scaleBakeIngredient(ingredient, focused.version.document, focused.progress);
             return <div className="bake-ingredient" key={ingredient.id}>
-              <span>{ingredient.name}{ingredient.preparation ? " · " + ingredient.preparation : ""}</span>
-              <strong>{formatAmount(amount)}</strong>
+              <Checkbox label={ingredient.name} disabled={!active}
+                checked={session.prepared.includes(focused.step.id + ":" + ingredient.id)}
+                onChange={() => togglePrep(focused.step.id + ":" + ingredient.id)}>
+                <strong>{formatAmount(amount)}</strong>
+                <span>{ingredient.name}{ingredient.preparation ? " · " + ingredient.preparation : ""}</span>
+              </Checkbox>
               {amount.warning && <small className="warning">{amount.warning}</small>}
             </div>;
           })}</div>}

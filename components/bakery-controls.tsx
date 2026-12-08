@@ -6,6 +6,7 @@ import { easternInput, easternInstant, pickupLabel, type CatalogProductionProfil
 import type { Library } from "@/lib/domain";
 import { CatalogProductionForm } from "./bakery-catalog-production";
 import { storefrontProductImage } from "@/lib/storefront-product-images";
+import { Card, SectionLabel, Switch } from "./notebook/primitives";
 import { Button, Field, message } from "./ui";
 import styles from "./bakery-operations.module.css";
 
@@ -132,15 +133,39 @@ export function BakeryControls({ windows, availability, library, busy, save, cat
   const alertStatus = (state: string) => emailLabel[state as keyof typeof emailLabel] ?? ("delivered" === state ? "Delivered" : "Needs attention");
 
   return <section className="stack" aria-label="Storefront controls">
-    <section className={`stack compact ${styles.financeSummary}`} aria-label="Ordering status">
-      <h2>{canManageOrdering || preview ? availability.open ? "Ordering open" : "Ordering closed" : "Ordering controls unavailable"}</h2>
-      {preview ? <p className="muted">Practice availability · {availability.slots.length} pickup times</p> : !canManageOrdering ? <p className="muted">The website manages live ordering. These settings are for planning.</p> : <>
+    <Card className={`nb-ordering-card ${availability.open ? "is-open" : ""}`}>
+      <div><h2>{availability.open ? "Ordering is open" : "Ordering is closed"}</h2>
         {availability.open && availability.closesAt && <p>Closes {pickupLabel(availability.closesAt)}</p>}
         {!availability.open && upcoming && <p>Opens {pickupLabel(upcoming.opens_at)}</p>}
-        {availability.open && <p className="muted">{availability.variants.filter((item) => item.available).length} products available
-          · {availability.slots.length} pickup times offered</p>}
-      </>}
-    </section>
+        {availability.open && <p>{availability.variants.filter((item) => item.available).length} products available · {availability.slots.length} pickup times</p>}
+        {!canManageOrdering && !preview && <p>Live ordering is managed through the website.</p>}
+      </div>
+      <Switch label="Website ordering" checked={availability.open} disabled={busy || !canManageOrdering || !identity}
+        onChange={(open) => {
+          if (identity && confirm(open ? "Open ordering according to the scheduled times?" : "Close ordering for this window?"))
+            void save({ action: open ? "open" : "close", ...identity });
+        }} />
+    </Card>
+    <div className="nb-website-columns">
+      <section><SectionLabel>On the menu</SectionLabel>
+        {catalog?.length ? catalog.map((item) => <div className="nb-setting-row" key={item.id}>
+          <span><strong>{item.label}</strong><small>{(() => {
+            const variant = selected?.variants.find(({ id }) => id === item.id);
+            return variant ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(variant.price / 100) : undefined;
+          })()}</small></span><Switch label={`Show ${item.label}`} checked={item.active} disabled={busy || preview || !canManageOrdering}
+            onChange={(active) => {
+              if (active || confirm(`Hide ${item.label} from the menu?`)) void save({
+                action: "checkout_catalog", revision: item.revision, id: item.id, label: item.label, variationId: item.square_variation_id,
+                size: item.selection_size, flavors: item.flavors, active,
+              });
+            }} /></div>) :
+          <p className="muted">No menu products available here.</p>}</section>
+      <div className="stack"><section><SectionLabel pickup>Pickup windows</SectionLabel>
+        {availability.slots.length ? <ul className="nb-website-list">{availability.slots.map((slot) => <li key={slot}>{pickupLabel(slot)}</li>)}</ul> : <p className="muted">No pickup times currently offered.</p>}</section>
+        <section><SectionLabel>Customer emails</SectionLabel>
+          {announcements.length ? <ul className="nb-website-list">{announcements.map((entry) => <li key={entry.kind}>{entry.kind === "orders_open" ? "Ordering is open" : "Last call"} · {alertStatus(entry.state)}</li>)}</ul> :
+            <p className="muted">No scheduled emails for this window.</p>}</section></div>
+    </div>
     {selected && identity && <>
       <Field label="Ordering window"><select value={selected.id} onChange={(event) => setChosen(event.target.value)}>
         {windows.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}

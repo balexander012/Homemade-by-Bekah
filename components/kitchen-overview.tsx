@@ -1,11 +1,11 @@
 "use client";
 
-import { storefrontRecipePhoto } from "@/lib/storefront-product-images";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Clock3, Package, ShoppingBag } from "lucide-react";
-import { dateLabel, easternDate, zone } from "@/lib/domain";
+import { ArrowRight, CalendarDays, ChefHat, ChevronRight, CircleAlert, Package, ShoppingBag } from "lucide-react";
+import { addDays, dateLabel, easternDate, zone } from "@/lib/domain";
 import { pickupLabel, remaining, type Dashboard, type Order, type productionPlan, type PublicAvailability, type SquareSyncStatus } from "@/lib/bakery-orders";
 import type { OrderingDisplay } from "@/lib/ordering-display";
+import { StatStrip, StatusBanner, StatusDot } from "./notebook/primitives";
 import { Button, Status } from "./ui";
 
 type Plan = ReturnType<typeof productionPlan>;
@@ -89,19 +89,18 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   const selectedOrder = activeSelection?.kind === "order" ? plan.orders.find(({ id }) => id === activeSelection.id) : undefined;
   const selectedBake = activeSelection?.kind === "bake" ? rows.find((row) => bakeKey(row) === activeSelection.key) : undefined;
   const pickupToday = plan.orders.filter(({ pickup_at }) => easternDate(new Date(pickup_at)) === today).slice(0, 2);
-  const next = plan.orders[0];
   const highPriority = new Set(pickupToday.map(({ id }) => id));
   const rest = plan.orders.filter(({ id }) => !highPriority.has(id));
   const completed = data.orders.filter((order) => !order.test && order.picked_up_at);
   const shortages = plan.shortages.filter(({ shortage }) => shortage?.gt(0)).length;
   const attention = plan.missing.length + plan.unresolved.length + plan.refundReview.length + (sync?.issues.length ?? 0)
     + (sync && (!sync.checkedThrough || Date.now() - Date.parse(sync.checkedThrough) > 20 * 60_000) ? 1 : 0);
-  const windowOrders = availability.id ? data.orders.filter((entry) => entry.window_id === availability.id && !entry.test &&
-    !entry.cancelled_at && (entry.status === "paid" || entry.status === "refunded" && entry.refund_reviewed === entry.refund && entry.refund < entry.total)) : [];
-  const windowKnown = Boolean(availability.id && (windowOrders.length || data.orders.every((entry) => entry.test || entry.window_id != null)));
-  const confirmed = windowKnown ? windowOrders : plan.orders.filter(({ status }) => status === "paid" || status === "refunded");
-  const value = confirmed.reduce((amount, order) => amount + order.total - order.refund, 0);
-  const toBake = plan.bakes.reduce((amount, bake) => amount + Math.max(0, bake.target - bake.complete), 0);
+  const confirmed = plan.orders.filter(({ status }) => status === "paid" || status === "refunded");
+  const toBake = rows.filter(({ batch }) => batch && batch.status !== "complete" &&
+    batch.scheduled_on >= today && batch.scheduled_on <= addDays(today, 1)).reduce((sum, row) => sum + row.count, 0);
+  const sunday = new Date(today + "T12:00:00Z").getUTCDay();
+  const endOfWeek = addDays(today, (7 - sunday) % 7);
+  const weekPickups = plan.orders.filter(({ pickup_at }) => easternDate(new Date(pickup_at)) <= endOfWeek);
   const bakeGroups = new Map<string, BakeRow[]>();
   for (const row of rows.slice(0, allBakes ? undefined : 4)) {
     const key = row.batch?.scheduled_on ?? "";
@@ -115,7 +114,6 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     : storefrontStatus?.status === "full" ? "Pickup slots full"
       : availability.id || storefrontStatus?.status === "closed" ? "Ordering closed"
         : demo ? "Practice orders only." : "Ordering status unavailable";
-  const activityPhoto = activity?.recipe && storefrontRecipePhoto(activity.recipe);
   const cutoff = availability.open ? availability.closesAt : storefrontStatus?.status === "open" ? storefrontStatus.closesAt : undefined;
 
   function choose(order: Order) { setSelection({ kind: "order", id: order.id }); }
@@ -125,31 +123,22 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   }
   return <section className="kitchen-overview" aria-label="Bakery orders">
     <div className="ordering-line">
-      <Status>{ordering}</Status>
+      <StatusDot tone={cutoff ? "ready" : "muted"}>{ordering}</StatusDot>
       {cutoff && <span>Closes {until.format(new Date(cutoff))}</span>}
       {!demo && <button type="button" className="today-text-link" onClick={openWebsite}>Website <ChevronRight size={15} aria-hidden="true" /></button>}
     </div>
-    <dl className="today-numbers" aria-label={windowKnown ? "Current ordering window" : "Upcoming confirmed pickups"}>
-      <div><dt>Confirmed orders</dt><dd>{confirmed.length}</dd></div>
-      <div><dt>{revenue ? "Product revenue" : "Order value"}</dt><dd>{usd.format((revenue?.cents ?? value) / 100)}</dd>
-        <small>{revenue ? (revenue.partial ? "30 days · partial coverage" : "30 days · gross item sales") :
-          (windowKnown ? "Current window" : "Upcoming pickups") + " · after refunds"}</small></div>
-      <div><dt>To bake</dt><dd>{plan.bakes.length ? toBake : confirmed.length ? "—" : 0}</dd><small>{plan.missing.length ? "Mapped items only" : "Remaining mapped units"}</small></div>
-    </dl>
-    {pickupToday.length > 0 ? <section className="featured-pickups" aria-labelledby="today-pickup-title">
+    <StatStrip items={[
+      { label: "Orders", value: confirmed.length },
+      { label: "Sales", value: revenue ? (revenue.partial ? "≈" : "") + usd.format(revenue.cents / 100) : "—" },
+      { label: "To bake", value: toBake },
+      { label: "Pickups", value: weekPickups.length },
+    ]} />
+    {activity && <StatusBanner title={activity.title} subtitle={activity.timer?.label ?? activity.recipe}
+      timer={activity.timer?.clock} onClick={activity.resume} />}
+    {pickupToday.length > 0 && <section className="featured-pickups" aria-labelledby="today-pickup-title">
       <h2 id="today-pickup-title">Picking up today</h2>
       <ul className="overview-list">{renderPickups(pickupToday, true)}</ul>
-    </section> : next && <section className="phone-next-pickup" aria-labelledby="next-pickup-title">
-      <h2 id="next-pickup-title">Next pickup</h2>
-      <ul className="overview-list">{renderPickups([next], true)}</ul>
     </section>}
-    {activity && <button className="today-running-bake" type="button" onClick={activity.resume}>
-      <span className="today-activity-icon">{activityPhoto ? <img src={activityPhoto} alt="" /> : <Clock3 aria-hidden="true" />}</span>
-      <span className="overview-copy"><small>In the kitchen</small><strong>{activity.title}</strong>
-        {activity.recipe && activity.recipe !== activity.title && <small>{activity.recipe}</small>}</span>
-      {activity.timer && <span className="today-activity-timer"><strong>{activity.timer.clock}</strong><small>{activity.timer.label}</small></span>}
-      <ChevronRight aria-hidden="true" />
-    </button>}
     <div className={"kitchen-columns" + (selectedOrder || selectedBake ? " with-detail" : "")}>
       <section className="overview-section" aria-labelledby="bake-list-title">
         <div className="overview-title"><h2 id="bake-list-title"><ChefHat aria-hidden="true" size={20} />What to bake</h2>
@@ -157,7 +146,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
         {rows.length ? [...bakeGroups].map(([day, group]) => {
           const sharedPickup = group.every((row) => row.bake.day === group[0].bake.day) ? group[0].bake.day : undefined;
           return <section className="bake-date-group" key={day}>
-          <h3>{day ? dateLabel(day, shortDay) : "Bake date needed"}
+          <h3>{day ? day === today ? "Bake today" : "Bake " + dateLabel(day, shortDay) : "Bake date needed"}
             {sharedPickup && <small>Pickup {dateLabel(sharedPickup, shortDay)}</small>}</h3>
           <ul className="overview-list">{group.map((row) => <li key={bakeKey(row)}>
             <button type="button" className="overview-row today-bake-row" aria-controls="kitchen-detail"
@@ -175,7 +164,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
         {rows.length > 4 && <button className="today-text-link" onClick={() => exposeBakes(!allBakes)}>{allBakes ? "Show fewer bakes" : "See all bakes"}</button>}
       </section>
       <section className="overview-section pickup-section" aria-labelledby="pickup-list-title">
-        <div className="overview-title"><h2 id="pickup-list-title"><CalendarDays aria-hidden="true" size={20} />Pickup schedule</h2>
+        <div className="overview-title"><h2 id="pickup-list-title"><CalendarDays aria-hidden="true" size={20} />Pickups</h2>
           <button type="button" className="today-text-link" onClick={() => openOrders()}>Orders <ChevronRight size={15} aria-hidden="true" /></button></div>
         {rest.length ? <ul className={"overview-list" + (!pickupToday.length ? " has-phone-feature" : "")}>
           {renderPickups(rest.slice(0, allPickups ? undefined : 3))}

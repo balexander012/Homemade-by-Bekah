@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { activeVersions, addDays, dateLabel, easternTimeExists, eventCategories, isLaunchCheckSession, nextStep, occurs, timerTime, type Doc, type Entry, type Selection, type Version } from "@/lib/domain";
 import { eventRecipes, plannedBakes, planTasks, upcoming } from "@/lib/plan";
 import { recordsOf } from "@/lib/store";
@@ -80,8 +80,8 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
   day: string; setDay: (day: string) => void; today: string; store: WorkspaceStore;
   edit: (date: string, event?: Entry<"event">) => void; start: (date: string, event: Entry<"event">) => void;
 }) {
-  const [view, setView] = useState<typeof views[number]>(() =>
-    typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches ? "Day" : "Week");
+  const [view, setView] = useState<typeof views[number]>("Week");
+  const swipe = useRef<number | null>(null);
   const events = recordsOf(store.records, "event");
   const first = `${day.slice(0, 7)}-01`;
   const days = view === "Day" ? [day] : Array.from({ length: view === "Week" ? 7 : 42 }, (_, index) => addDays(weekStart(view === "Week" ? day : first), index));
@@ -96,7 +96,8 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
   const title = view === "Month" ? dateLabel(day, { year: "numeric", month: "long" }) : view === "Week" ?
     `${dateLabel(days[0], { month: "short", day: "numeric" })} – ${dateLabel(days[6], { month: "short", day: "numeric" })}` : dateLabel(day, { weekday: "long", month: "long", day: "numeric" });
   const limit = view === "Week" ? 6 : 2;
-  return <><Heading title="Calendar"><Button onClick={() => edit(day)}><Plus size={20} /> Add event</Button></Heading>
+  return <><header className="nb-page-header"><div><p>{dateLabel(day, { year: "numeric", month: "long" })}</p><h1>Planner</h1></div>
+    <button className="nb-pill hb-tap" type="button" onClick={() => edit(day)}><Plus size={18} /> Add event</button></header>
     <div className="stack">
       <section className="panel stack">
         <div className="line">
@@ -109,7 +110,15 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
           </div>
         </div>
         <div className="date-nav"><h2>{title}</h2></div>
-        {view !== "Day" && <div className={`calendar-grid ${view === "Week" ? "week" : ""}`}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
+        {view !== "Day" && <div className={`calendar-grid ${view === "Week" ? "week nb-week" : ""}`}
+          onTouchStart={(event) => { swipe.current = event.touches[0].clientX; }}
+          onTouchEnd={(event) => {
+            if (view === "Week" && swipe.current !== null) {
+              const distance = event.changedTouches[0].clientX - swipe.current;
+              if (Math.abs(distance) > 55) move(distance > 0 ? -1 : 1);
+            }
+            swipe.current = null;
+          }}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
           {visible.map((date) => {
             const items = events.filter(({ document }) => occurs(document, date));
             const outside = view === "Month" && date.slice(0, 7) !== day.slice(0, 7);
@@ -127,7 +136,7 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
       </section>
       <section className="stack"><h2>{dateLabel(day)}</h2>
         {upcoming(events, day, 1).map(({ entry }) => <EventCard key={entry.id} entry={entry} day={day} store={store} edit={() => edit(day, entry)} start={() => start(day, entry)} />)}
-        {!upcoming(events, day, 1).length && <div className="panel empty-state"><p className="muted">Nothing scheduled for this date.</p>
+        {!upcoming(events, day, 1).length && <div className="panel empty-state"><p className="muted">Nothing planned.</p>
           <Button tone="secondary" onClick={() => edit(day)}><Plus size={20} /> Add event for this day</Button></div>}
       </section>
     </div>

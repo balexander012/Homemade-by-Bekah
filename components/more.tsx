@@ -8,14 +8,16 @@ import { categories, ideaStatuses, type Doc, type Entry } from "@/lib/domain";
 import { defaultPolicies } from "@/lib/sample";
 import { recordsOf } from "@/lib/store";
 import type { WorkspaceStore } from "@/lib/use-workspace";
+import { Card, PageHeader, SectionLabel, StatusDot, Switch } from "./notebook/primitives";
 import { Button, Field, Heading, Status, message } from "./ui";
 
 export type Theme = "system" | "light" | "dark";
 const emptyIdea: Doc<"idea"> = { name: "", description: "", category: "Cookies", link: "", notes: "", priority: "Normal", status: "Idea" };
 
-export function More({ store, theme, setTheme, signOut, demo, createRecipe, schedule, client, workspace, alerts, alertMessage, toggleAlerts, section = "settings" }: {
+export function More({ store, theme, setTheme, signOut, demo, createRecipe, schedule, client, workspace, alerts, alertMessage, toggleAlerts, advanced, section = "settings" }: {
   store: WorkspaceStore; client: SupabaseClient | null; workspace: string; theme: Theme; setTheme: (theme: Theme) => void; signOut: () => void; demo: boolean;
   alerts: boolean; alertMessage: string; toggleAlerts: () => void;
+  advanced?: { name: string; open: () => void }[];
   createRecipe: (name: string) => void; schedule: (name: string, date?: string) => void; section?: "settings" | "ideas";
 }) {
   const [editor, setEditor] = useState<{ id?: string; document: Doc<"idea"> }>();
@@ -31,7 +33,7 @@ export function More({ store, theme, setTheme, signOut, demo, createRecipe, sche
     setImage(undefined);
   };
   const patch = (partial: Partial<Doc<"idea">>) => { if (editor) setEditor({ ...editor, document: { ...editor.document, ...partial } }); };
-  return <><Heading title={section === "ideas" ? "Recipe ideas" : "Settings"} /><div className="stack">
+  return <>{section === "ideas" ? <Heading title="Recipe ideas" /> : <PageHeader title="Settings" eyebrow="Make it yours" />}<div className="stack">
     {section === "ideas" && <section className="panel stack"><div className="panel-head"><div><h2>Recipe ideas</h2><p className="muted" style={{ margin: 0 }}>Products to try, even before there is a recipe.</p></div><Button onClick={() => save()}>Add idea</Button></div>
       {editor && <form className="row stack" onSubmit={async (e) => {
         e.preventDefault();
@@ -72,30 +74,38 @@ export function More({ store, theme, setTheme, signOut, demo, createRecipe, sche
           <Button tone="ghost" onClick={() => save(idea)}>Edit idea</Button></div>
       </div></details>)}
     </section>}
-    {section === "settings" && <section className="panel"><details><summary>Ingredient standards</summary><div className="stack">
-      <p>Flags prompt a label check. Recipe exceptions are recorded in the recipe revision.</p>
-      {policies.length === 0 && <><ul className="stack compact">{defaultPolicies.map(([title]) => <li key={title}>{title}</li>)}</ul>
-        <Button tone="secondary" onClick={() => defaultPolicies.forEach(([title, pattern]) => store.put("policy", { title, pattern, enabled: true }))}>Customize standards</Button></>}
-      {policies.map((entry) => <div key={entry.id} className="row"><label className="check"><input type="checkbox" checked={entry.document.enabled}
-        onChange={(e) => store.put("policy", { ...entry.document, enabled: e.target.checked }, entry.id)} /><span>{entry.document.title}</span></label>
-        <Field label={`Match terms for ${entry.document.title}`}><input key={entry.document.pattern} defaultValue={entry.document.pattern} minLength={2} maxLength={200}
-          onBlur={(e) => { if (e.target.value.trim().length >= 2) store.put("policy", { ...entry.document, pattern: e.target.value }, entry.id); }} /></Field>
-      </div>)}
-    </div></details></section>}
-    {section === "settings" && <section className="panel stack"><h2>Preferences</h2>
-      <Field label="Kitchen theme"><select value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-        <option value="system">Match device</option><option value="light">Bakery Light</option><option value="dark">Kitchen Dark</option>
-      </select></Field>
-      <div className="stack compact">
-        <Button tone="secondary" onClick={toggleAlerts}>{alerts ? "Turn off timer notifications" : "Enable timer notifications"}</Button>
-        <p className="muted">This device can show alerts while the app is running and the browser permits notifications.</p>
-        {alertMessage && <p role="status">{alertMessage}</p>}
-      </div>
-      {demo && <Status>Local demo</Status>}
-      {!demo && (confirm ? <div className="stack">
-        <p>{Object.keys(store.queue).length > 0 ? "This device has unsynced changes. Sync first to keep them, or sign out and remove the device copy." : "Signing out clears the kitchen data saved on this device."}</p>
-        <div className="actions"><Button onClick={signOut}>Confirm sign out</Button><Button tone="secondary" onClick={() => void store.sync()}>Sync now</Button><Button tone="ghost" onClick={() => setConfirm(false)}>Stay signed in</Button></div>
-      </div> : <div><Button tone="ghost" onClick={() => setConfirm(true)}>Sign out</Button></div>)}
-    </section>}
+    {section === "settings" && <div className="nb-settings stack">
+      <section><SectionLabel>Appearance</SectionLabel><Card grouped>
+        <label className="nb-setting-row"><span><strong>Theme</strong><small>Bakery Light by day, Kitchen Dark at night</small></span>
+          <select aria-label="Kitchen theme" value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
+            <option value="system">Match device</option><option value="light">Bakery Light</option><option value="dark">Kitchen Dark</option>
+          </select></label>
+      </Card></section>
+      <section><SectionLabel>Notifications</SectionLabel><Card grouped>
+        <div className="nb-setting-row"><span><strong>New orders</strong><small>Managed through order alerts</small></span>
+          <button className="nb-text-action" type="button" onClick={advanced?.find(({ name }) => name === "Website settings")?.open}>Manage</button></div>
+        <div className="nb-setting-row"><span><strong>Baking timers</strong><small>Alerts on this device when allowed</small></span>
+          <Switch label={alerts ? "Turn off timer notifications" : "Enable timer notifications"} checked={alerts} onChange={toggleAlerts} /></div>
+        {alertMessage && <p role="status" className="nb-setting-row">{alertMessage}</p>}
+        <div className="nb-setting-row"><span><strong>Pickup reminders</strong><small>Managed through pickup and email settings</small></span>
+          <button className="nb-text-action" type="button" onClick={advanced?.find(({ name }) => name === "Website settings")?.open}>Manage</button></div>
+      </Card></section>
+      <section><SectionLabel>Bakery</SectionLabel><Card grouped>
+        <div className="nb-setting-row"><span><strong>Pickup location</strong><small>Shared privately after ordering</small></span><StatusDot>Private</StatusDot></div>
+        <div className="nb-setting-row"><strong>Business name</strong><span>Homemade by Bekah</span></div>
+      </Card></section>
+      <section><SectionLabel>Account</SectionLabel><Card grouped>
+        <div className="nb-setting-row"><strong>{demo ? "Local demo" : "Signed in"}</strong>
+          {!demo && !confirm && <button className="nb-text-action" type="button" onClick={() => setConfirm(true)}>Sign out</button>}</div>
+        {!demo && confirm && <div className="nb-setting-row nb-sign-out"><p>{Object.keys(store.queue).length > 0 ?
+          "This device has unsynced changes. Sync first to keep them." : "Signing out clears the kitchen data saved on this device."}</p>
+          <div className="actions"><Button onClick={signOut}>Confirm sign out</Button><Button tone="secondary" onClick={() => void store.sync()}>Sync now</Button><Button tone="ghost" onClick={() => setConfirm(false)}>Stay signed in</Button></div>
+        </div>}
+        <details className="nb-advanced"><summary className="nb-setting-row"><span><strong>Advanced</strong><small>Connections and troubleshooting for Blake</small></span></summary>
+          <div className="nb-setting-row"><div className="actions">{advanced?.map(({ name, open }) =>
+            <Button key={name} tone="secondary" onClick={open}>{name}</Button>)}</div></div>
+        </details>
+      </Card></section>
+    </div>}
   </div></>;
 }

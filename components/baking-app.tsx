@@ -25,6 +25,7 @@ import { More, type Theme } from "./more";
 import { clearPhotoQueueForUser } from "@/lib/product-photo-browser";
 import { kitchenPreview } from "@/lib/design-preview";
 import { NotebookShell, NotebookMenu, type NotebookPage, type NavBadge, type NavSummary } from "./notebook/shell";
+import { PageSkeleton } from "./notebook/primitives";
 import { bakeryRequest } from "@/lib/bakery-client";
 import type { Dashboard, PublicAvailability } from "@/lib/bakery-orders";
 import type { InventorySnapshot } from "@/lib/bakery-inventory";
@@ -420,7 +421,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       showRecipe={(id) => navigate({ screen: "recipe", id })} startBake={startForOrder} />;
 
   function render() {
-    if (store.loading) return <p role="status">Loading your baking workspace…</p>;
+    if (store.loading) return <PageSkeleton label="Loading your baking workspace" />;
     if (detail?.screen === "recipe-form") return <RecipeEditor key={(detail.id ?? detail.name ?? "new") + (detail.copy ? "-copy" : "")} store={store} version={version} initialName={detail.name} copy={detail.copy}
       complete={(id) => { setTab("Recipes"); navigate({ screen: "recipe", id }); }} cancel={() => { if (version) navigate({ screen: "recipe", id: version.id }); else open("Recipes"); }} />;
     if (detail?.screen === "recipe" && version) return <RecipeDetail key={version.id} store={store} version={version}
@@ -459,7 +460,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
           client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
         : tab === "Inventory" ? <BakeryInventory key={tab} initialSection="stock" client={client} workspace={workspace} library={store.library} back={() => open("Today")} /> : ordersPanel("shopping");
       case "Orders": return orderHistoryEnabled && client && requestedOrder !== "pickups"
-        ? <BakeryOrderHistory key={requestedOrder ?? "all"} initialOrderId={requestedOrder} client={client} workspace={workspace}
+        ? <BakeryOrderHistory initialOrderId={requestedOrder} client={client} workspace={workspace}
           back={() => open("Today")} pickups={() => open("Orders", "pickups")} />
         : dashboardEnabled ? ordersPanel("pickups") : <section className="stack"><h1>Orders</h1><p>Orders are unavailable on this connection.</p></section>;
       case "Bake": return <div className="stack">
@@ -482,6 +483,8 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
       case "Photos": return <Photos store={store} client={client} workspace={workspace} />;
       case "Ideas":
       case "More": return <More section={tab === "Ideas" ? "ideas" : "settings"} store={store} client={client} workspace={workspace} theme={theme} setTheme={setTheme} alerts={alerts} alertMessage={alertMessage} toggleAlerts={() => void toggleAlerts()} signOut={signOut} demo={demo}
+        advanced={[{ name: "Website settings", open: () => open("Website") }, { name: "Customers", open: () => open("Customers") },
+          { name: "Recipe ideas", open: () => open("Ideas") }, { name: "Styleguide", open: () => open("Styleguide") }]}
         createRecipe={(name) => navigate({ screen: "recipe-form", name })}
         schedule={(title, date) => navigate({ screen: "event", title, date: date ?? today })} />;
     }

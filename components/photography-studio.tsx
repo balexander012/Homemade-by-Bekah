@@ -187,6 +187,11 @@ export function PhotographyStudio({ client, workspace, online }: {
   const [selected, setSelected] = useState<string[]>([]);
   const [replace, setReplace] = useState<string>();
   const [preview, setPreview] = useState(false);
+  const galleryHold = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function cancelGalleryHold() {
+    if (galleryHold.current !== null) clearTimeout(galleryHold.current);
+    galleryHold.current = null;
+  }
   const [confirm, setConfirm] = useState<StudioAction>();
   const [visibleCount, setVisibleCount] = useState(18);
   const camera = useRef<HTMLInputElement>(null);
@@ -447,7 +452,7 @@ export function PhotographyStudio({ client, workspace, online }: {
     {visibleCount < library.length && <Button tone="secondary" onClick={() => setVisibleCount((old) => old + 18)}>Show more photos</Button>}
     {product && <section className={style.gallery} aria-label="Website gallery">
       <header className={style.toolbar}><h2>{product.label}</h2>
-        {gallery?.liveRevision && <PublicationStatus state={gallery.verifiedAt ? "Live" : "Draft"} />}
+        <PublicationStatus state={gallery?.liveRevision && gallery.verifiedAt && !drafts[product.id] ? "Live" : entries.length ? "Draft" : "Private"} />
       </header>
       {problem && !queue.length && <p className="notice error" role="alert">{problem}</p>}
       {notice && !queue.length && <p className="muted" role="status">{notice}</p>}
@@ -456,7 +461,12 @@ export function PhotographyStudio({ client, workspace, online }: {
         {entries.map((entry, index) => {
           const photo = photos.get(entry.photoId);
           return <li className={style.filmItem} key={entry.photoId} data-gallery-photo={entry.photoId}>
-            <button type="button" className={style.tile} aria-pressed={editing === entry.photoId} onClick={() => setEditing(entry.photoId)}>
+            <button type="button" className={style.tile} aria-pressed={editing === entry.photoId} onClick={() => setEditing(entry.photoId)}
+              onContextMenu={(event) => { event.preventDefault(); setEditing(entry.photoId); }}
+              onPointerDown={(event) => {
+                if (event.pointerType === "touch") galleryHold.current = setTimeout(() => setEditing(entry.photoId), 460);
+              }}
+              onPointerUp={cancelGalleryHold} onPointerCancel={cancelGalleryHold} onPointerLeave={cancelGalleryHold}>
               {photo && <StudioThumbnail client={client} photo={photo} />}
               <span>{index + 1}{index === 0 ? " · Cover" : ""}</span>
             </button>
