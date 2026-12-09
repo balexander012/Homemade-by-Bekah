@@ -271,11 +271,10 @@ test("Orders keeps a single filter, puts search in the wide header and selects a
   const detail = page.getByRole("article", { name: "Order for " + buyer });
   if (width >= 1280) {
     await expect(detail).toBeVisible();
-    const widthAndGap = await detail.evaluate((panel) => ({
+    await expect.poll(() => detail.evaluate((panel) => ({
       width: panel.getBoundingClientRect().width,
       gap: panel.getBoundingClientRect().left - document.querySelector(".nb-order-main")!.getBoundingClientRect().right,
-    }));
-    expect(widthAndGap).toEqual({ width: 380, gap: 0 });
+    }))).toEqual({ width: 380, gap: 0 });
   } else await expect(detail).toHaveCount(0);
   await page.getByRole("button", { name: "New", exact: true }).click();
   await expect(page.getByText("No orders match these filters.")).toBeVisible();
