@@ -194,6 +194,7 @@ export function productionPlan(data: Dashboard, library: Library) {
   const supply = new Map<string, { name: string; unit: string; amount: Decimal }>();
   const datedDemand: DatedDemand[] = [];
   const missing = new Set<string>();
+  const unmapped = new Map<string, { orderId: string; lineId: string; label: string; quantity: number; day: string }>();
   const versions = new Map(library.versions.map((version) => [version.id, version]));
   const linkedRecipes = new Map(library.versions.map(({ id, document }) => [id, document]));
   function need(name: string, unit: string, amount: Decimal, day: string, source: string, kind: DatedDemand["kind"] = "ingredient") {
@@ -218,7 +219,10 @@ export function productionPlan(data: Dashboard, library: Library) {
       // flavor combination to group the same item across multiple orders.
       const key = JSON.stringify([day, line.label]);
       groups.set(key, { day, label: line.label, quantity: (groups.get(key)?.quantity ?? 0) + quantity });
+      const needsRecipe = () => unmapped.set(JSON.stringify([order.id, line.id]),
+        { orderId: order.id, lineId: line.id, label: line.label, quantity, day });
       if (!completeCookieMapping(line)) {
+        needsRecipe();
         missing.add(line.miniJarFlavor != null
           ? line.miniJarFlavor ? `${line.label} needs a flavor recipe, a confirmed cookie count and one jar per item sold.`
             : `${line.label} needs a verified jar flavor before baking.`
@@ -227,7 +231,10 @@ export function productionPlan(data: Dashboard, library: Library) {
           : `${line.label} needs verified cookie counts from Square before baking.`);
         continue;
       }
-      if (!line.mapping?.parts.length) missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
+      if (!line.mapping?.parts.length) {
+        needsRecipe();
+        missing.add(`${line.label} needs a recipe, yield unit, and flavor allocation.`);
+      }
       if (!line.mapping?.packaging.length) missing.add(`${line.label} needs a packaging mapping.`);
       if (!packingRecorded) {
         for (const row of line.mapping?.packaging ?? []) need(row.name, row.unit, new Decimal(row.quantity).mul(quantity), day, line.label, "packaging");
@@ -240,6 +247,7 @@ export function productionPlan(data: Dashboard, library: Library) {
         const version = versions.get(versionId);
         if (!version || !testedProductionRecipe(version.document) ||
           (!line.mapping?.productionApproved && library.approvals[version.recipe_id] !== version.id)) {
+          needsRecipe();
           missing.add(`${version?.document.name ?? "A mapped recipe"} needs an approved, tested recipe with an exact yield.`);
           continue;
         }
@@ -298,7 +306,7 @@ export function productionPlan(data: Dashboard, library: Library) {
   }).sort((a, b) => a.name.localeCompare(b.name));
   const otherCommitments = (data.batchCommitments ?? []).filter(({ batchId }) => !forecastedBatches.has(batchId))
     .map(({ itemId, day, quantity }) => ({ itemId, day, quantity: new Decimal(quantity) }));
-  return { orders, groups: [...groups.values()], bakes, shortages, datedDemand, otherCommitments, missing: [...missing],
+  return { orders, groups: [...groups.values()], bakes, shortages, datedDemand, otherCommitments, missing: [...missing], unmapped: [...unmapped.values()],
     refundReview: open.filter((order) => (order.status === "paid" || order.status === "refunded") && order.refund > 0 && order.refund_reviewed !== order.refund),
     unresolved: data.orders.filter((order) => order.status === "paying") };
 }

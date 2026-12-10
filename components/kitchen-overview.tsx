@@ -99,8 +99,8 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
   const attention = plan.missing.length + plan.unresolved.length + plan.refundReview.length + (sync?.issues.length ?? 0)
     + (sync && (!sync.checkedThrough || Date.now() - Date.parse(sync.checkedThrough) > 20 * 60_000) ? 1 : 0);
   const confirmed = plan.orders.filter(({ status }) => status === "paid" || status === "refunded");
-  const toBake = rows.filter(({ batch }) => batch && batch.status !== "complete" &&
-    batch.scheduled_on >= today && batch.scheduled_on <= addDays(today, 1)).reduce((sum, row) => sum + row.count, 0);
+  const toBake = rows.filter(({ batch }) => batch?.status !== "complete").reduce((sum, row) => sum + row.count, 0);
+  const unmappedQuantity = plan.unmapped.reduce((total, line) => total + line.quantity, 0);
   const sunday = new Date(today + "T12:00:00Z").getUTCDay();
   const endOfWeek = addDays(today, (7 - sunday) % 7);
   const weekPickups = plan.orders.filter(({ pickup_at }) => easternDate(new Date(pickup_at)) <= endOfWeek);
@@ -133,7 +133,7 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
     <StatStrip items={[
       { label: "Orders", value: confirmed.length },
       { label: "Sales", value: revenue ? <span title={usd.format(revenue.cents / 100)}>{revenue.partial ? "≈" : ""}{usdWhole(revenue.cents / 100)}</span> : "—" },
-      { label: "To bake", value: toBake },
+      { label: "To bake", value: toBake || (unmappedQuantity ? "—" : 0) },
       { label: "Pickups", value: weekPickups.length },
     ]} />
     {activity && <StatusBanner title={activity.title} subtitle={activity.timer?.label ?? activity.recipe}
@@ -164,8 +164,18 @@ export function KitchenOverview({ today, data, availability, storefrontStatus, p
             </button>
           </li>)}</ul>
         </section>;
-        }) : <p className="muted">{plan.orders.length ? "Recipes still need to be assigned." : "No open confirmed orders."}</p>}
-        {rows.length > 4 && <button className="today-text-link" onClick={() => exposeBakes(!allBakes)}>{allBakes ? "Show fewer bakes" : "See all bakes"}</button>}
+        }) : !plan.unmapped.length && <p className="muted">{plan.orders.length ? "No batches left to plan." : "No open confirmed orders."}</p>}
+        {plan.unmapped.length > 0 && <section className="bake-date-group" aria-label="Orders awaiting recipes">
+          <h3>Recipe needed <small>{unmappedQuantity} ordered {unmappedQuantity === 1 ? "item" : "items"}</small></h3>
+          <ul className="overview-list">{plan.unmapped.slice(0, allBakes ? undefined : 4).map((line) => <li key={line.orderId + "/" + line.lineId}>
+            <button className="overview-row today-bake-row" type="button" aria-controls="kitchen-detail"
+              aria-expanded={selectedOrder?.id === line.orderId} onClick={() => setSelection({ kind: "order", id: line.orderId })}>
+              <span className="overview-copy"><strong>{line.label}</strong><small>Pickup {dateLabel(line.day, shortDay)} · Review recipe</small></span>
+              <span className="bake-amount">{line.quantity}</span><ChevronRight size={17} aria-hidden="true" />
+            </button>
+          </li>)}</ul>
+        </section>}
+        {(rows.length > 4 || plan.unmapped.length > 4) && <button className="today-text-link" onClick={() => exposeBakes(!allBakes)}>{allBakes ? "Show fewer bakes" : "See all bakes"}</button>}
       </section>
       <section className="overview-section pickup-section" aria-labelledby="pickup-list-title">
         <div className="overview-title"><h2 id="pickup-list-title"><CalendarDays aria-hidden="true" size={20} />Pickups</h2>

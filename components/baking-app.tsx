@@ -303,9 +303,10 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const [selectedProductionBatch, setSelectedProductionBatch] = useState<string>();
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      const theme = localStorage.getItem("bekah-theme");
-      return theme === "light" || theme === "dark" ? theme : "system";
-    } catch { return "system"; }
+      const saved = localStorage.getItem("bekah-theme-preference");
+      if (saved === "system" || saved === "dark" || saved === "light") return saved;
+      return localStorage.getItem("bekah-theme") === "dark" ? "dark" : "light";
+    } catch { return "light"; }
   });
   const [audioReady, setAudioReady] = useState(false);
   const [alerts, setAlerts] = useState(() => {
@@ -331,7 +332,7 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   useEffect(() => {
     if (theme === "system") delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem("bekah-theme", theme); } catch { /* Theme can still change for this session. */ }
+    try { localStorage.setItem("bekah-theme-preference", theme); } catch { /* Theme can still change for this session. */ }
   }, [theme]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab, detail]);
   useEffect(() => () => { if (audio.current && audio.current.state !== "closed") void audio.current.close(); }, []);

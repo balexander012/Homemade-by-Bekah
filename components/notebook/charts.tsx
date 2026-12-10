@@ -82,10 +82,10 @@ export function Sparkline({ values }: { values: number[] }) {
   </svg>;
 }
 
-export function ProfitHero({ profit, kept, trend, estimate, values }: { profit: number; kept: number | null; trend?: string; estimate?: boolean; values: number[] }) {
-  return <section className="nb-profit"><div><p>Profit{estimate ? " (est.)" : ""}</p><strong>{usdWhole(profit)}</strong>
+export function ProfitHero({ profit, kept, trend, estimate, values }: { profit: number | null; kept: number | null; trend?: string; estimate?: boolean; values: number[] }) {
+  return <section className="nb-profit"><div><p>Profit{profit !== null && estimate ? " (est.)" : ""}</p><strong>{profit === null ? "—" : usdWhole(profit)}</strong>
     {kept !== null && <span>{Math.round(kept * 100)}% kept</span>}{trend && <small>{trend}</small>}</div>
-    <Sparkline values={values} /></section>;
+    {profit !== null && <Sparkline values={values} />}</section>;
 }
 
 export function StatTile({ label, value, detail, color }: { label: string; value: string; detail?: string; color: "sale" | "cost" | "fee" }) {
@@ -126,14 +126,14 @@ export function BarList({ items }: { items: { name: string; revenue: number; qua
 }
 
 export function WeekSalesCard({ days, sales, profit, change, estimate, open }: {
-  days: SalesDay[]; sales: number; profit: number; change: number | null; estimate: boolean; open: () => void;
+  days: SalesDay[]; sales: number; profit: number | null; change: number | null; estimate: boolean; open: () => void;
 }) {
   if (!days.length) return null;
   return <button className="nb-week-sales nb-money-card hb-tap hb-card" type="button" aria-label="Sales this week, open Money" onClick={open}>
     <span className="nb-week-figures"><span>Sales this week</span><strong>{usdWhole(sales)}</strong>
       {change !== null && <small data-down={change < 0}>{change > 0 ? <ChevronUp size={14}/> : change < 0 ? <ChevronDown size={14}/> : null}
         {change === 0 ? "Same as last week" : `${Math.round(Math.abs(change) * 100)}% vs last week`}</small>}
-      <small>Profit {usdWhole(profit)}{estimate ? " est." : ""}</small></span>
+      <small>{profit === null ? "Profit pending costs" : `Profit ${usdWhole(profit)}${estimate ? " est." : ""}`}</small></span>
     <span className="nb-week-graph" aria-hidden="true"><span className="nb-chart-plot"><Plot days={days} active={days.length - 1} miniature /></span>
       <span className="nb-chart-labels">{days.map(({ date }, index) => <span key={date}>{index === days.length - 1 ? "Today" : weekday(date)}</span>)}</span>
     </span>

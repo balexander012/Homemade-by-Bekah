@@ -159,7 +159,7 @@ export function moneyTotals(orders: PaidCostOrder[], from: string, through: stri
     feeEstimated ||= feeCanEstimate;
     paymentIncomplete ||= !order.paymentVerified || (missingFee && !feeCanEstimate);
     materialsIncomplete ||= order.materials?.materialsCents == null;
-    orderCount++;
+    if (net.gt(0)) orderCount++;
     sales = sales.plus(net); ingredients = ingredients.plus(ingredientCost); packaging = packaging.plus(packageCost); fees = fees.plus(orderFee);
     day.sales = day.sales.plus(net);
     day.cost = day.cost.plus(ingredientCost).plus(packageCost).plus(orderFee);

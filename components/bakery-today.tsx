@@ -73,11 +73,11 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
     if (!client || !canReadFinance) return;
     const abort = new AbortController();
     const dates = new URLSearchParams({ from, through: today });
-    void bakeryRequest<FinanceSummary>(client, workspace, "finance?" + dates, undefined, abort.signal)
-      .then((summary) => { if (!abort.signal.aborted) setRevenue(totals(summary)); }).catch(() => {});
     const month = bakeryRequest<MoneyData>(client, workspace, "costs?" + dates, undefined, abort.signal);
     const week = bakeryRequest<MoneyData>(client, workspace, "costs?" + new URLSearchParams({ from: addDays(today,-6), through: today }), undefined, abort.signal);
-    void month.then(({ summary }) => setRevenue({ cents: summary.sales * 100, partial: summary.paymentIncomplete })).catch(() => {});
+    void month.then(({ summary }) => {
+      if (!abort.signal.aborted) setRevenue({ cents: Math.round(summary.sales * 100), partial: summary.paymentIncomplete });
+    }).catch(() => {});
     void week.then((payload) => { if (!abort.signal.aborted) setWeekly(payload); }).catch(() => {});
     return () => abort.abort();
   }, [client, canReadFinance, demo, workspace, view, today]);
@@ -175,7 +175,7 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
 
   const title = { today: "Today’s Plan", pickups: "Pickups", website: "Website", shopping: "Shopping", bake: "Production schedule" }[view];
   const controls = result && !demo && <BakeryControls windows={result.data.windows} availability={result.availability}
-    catalog={result.checkoutCatalog} catalogProduction={result.catalogProduction} canScheduleSms={result.canScheduleSms}
+    storefrontStatus={result.storefrontStatus} catalog={result.checkoutCatalog} catalogProduction={result.catalogProduction} canScheduleSms={result.canScheduleSms}
     scheduledEmail={result.scheduledEmail} canManageOrdering={result.canManageOrdering} canManageProductPhotos={result.canManageProductPhotos} canSendOrderEmail={result.canSendOrderEmail} save={save} busy={busy} library={library} />;
   const sync = result?.squareSync && <SquareSync status={result.squareSync} busy={busy} save={save} />;
   const review = plan && <>
@@ -203,7 +203,8 @@ export function BakeryToday({ view, today, client, workspace, library, readyActi
       plan={plan} sync={result.squareSync ?? undefined} demo={demo} busy={busy} review={review} tools={refreshAction()}
       initialOrder={requestedOrder} activity={activity} shopping={shopping} revenue={revenue} tasks={tasks}
       weekly={weekly && openFinance && <WeekSalesCard days={weekly.summary.days} sales={weekly.summary.sales}
-        profit={weekly.summary.profit} change={weekly.change} estimate={weekly.summary.materialsIncomplete || weekly.summary.paymentIncomplete ||
+        profit={weekly.summary.materialsIncomplete || weekly.summary.paymentIncomplete ? null : weekly.summary.profit}
+        change={weekly.change} estimate={weekly.summary.materialsIncomplete || weekly.summary.paymentIncomplete ||
           weekly.summary.feeEstimated || weekly.products.some(({ missing_ingredients }) => missing_ingredients.length > 0)} open={openFinance} />}
       orderTools={(order) => <>
         {client && readyActionEnabled && easternDate(new Date(order.pickup_at)) === today &&

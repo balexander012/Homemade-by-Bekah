@@ -114,9 +114,10 @@ function SlotForm({ window, save, busy }: { window: OrderingWindow; save: Save; 
   </form>;
 }
 
-export function BakeryControls({ windows, availability, library, busy, save, catalog, catalogProduction, canScheduleSms, scheduledEmail, canManageOrdering = true, canSendOrderEmail = true, canManageProductPhotos = false, preview = false }: {
+export function BakeryControls({ windows, availability, storefrontStatus, library, busy, save, catalog, catalogProduction, canScheduleSms, scheduledEmail, canManageOrdering = true, canSendOrderEmail = true, canManageProductPhotos = false, preview = false }: {
   preview?: boolean; canManageOrdering?: boolean; canSendOrderEmail?: boolean; canManageProductPhotos?: boolean;
   catalog?: CheckoutCatalogItem[] | null; catalogProduction?: CatalogProductionProfile[] | null; canScheduleSms?: boolean; scheduledEmail?: ScheduledWindowEmail[] | null;
+  storefrontStatus?: import("@/lib/ordering-display").OrderingDisplay | null;
   windows: OrderingWindow[]; availability: PublicAvailability; library: Library; busy: boolean; save: Save;
 }) {
   const [chosen, setChosen] = useState("");
@@ -127,20 +128,24 @@ export function BakeryControls({ windows, availability, library, busy, save, cat
   const selected = windows.find((item) => item.id === chosen) ?? windows.find((item) => item.state === "open") ?? windows[0];
   const identity = selected && { windowId: selected.id, revision: selected.revision };
   const publicWindow = availability.open && availability.id === selected?.id;
+  const readOnlyStatus = canManageOrdering ? null : storefrontStatus;
+  const orderingOpen = readOnlyStatus?.status === "open" || availability.open;
+  const publicCutoff = readOnlyStatus?.closesAt ?? availability.closesAt;
   const upcoming = windows.filter((item) => item.state === "open" && Date.parse(item.opens_at) > Date.now())
     .sort((a, b) => a.opens_at.localeCompare(b.opens_at))[0];
   const announcements = scheduledEmail?.filter((entry) => entry.window === selected?.id) ?? [];
   const alertStatus = (state: string) => emailLabel[state as keyof typeof emailLabel] ?? ("delivered" === state ? "Delivered" : "Needs attention");
 
   return <section className="stack" aria-label="Storefront controls">
-    <Card className={`nb-ordering-card ${availability.open ? "is-open" : ""}`}>
-      <div><h2>{availability.open ? "Ordering is open" : "Ordering is closed"}</h2>
-        {availability.open && availability.closesAt && <p>Closes {pickupLabel(availability.closesAt)}</p>}
+    <Card className={`nb-ordering-card ${orderingOpen ? "is-open" : ""}`}>
+      <div><h2>{orderingOpen ? "Ordering is open" : readOnlyStatus?.status === "full" ? "Pickup slots are full"
+        : !canManageOrdering && !preview && !readOnlyStatus ? "Website status unavailable" : "Ordering is closed"}</h2>
+        {orderingOpen && publicCutoff && <p>Closes {pickupLabel(publicCutoff)}</p>}
         {!availability.open && upcoming && <p>Opens {pickupLabel(upcoming.opens_at)}</p>}
         {availability.open && <p>{availability.variants.filter((item) => item.available).length} products available · {availability.slots.length} pickup times</p>}
-        {!canManageOrdering && !preview && <p>Live ordering is managed through the website.</p>}
+        {!canManageOrdering && !preview && <p>The website manages live ordering. Draft windows stay in the kitchen.</p>}
       </div>
-      <Switch label="Website ordering" checked={availability.open} disabled={busy || !canManageOrdering || !identity}
+      <Switch label="Website ordering" checked={orderingOpen} disabled={busy || !canManageOrdering || !identity}
         onChange={(open) => {
           if (identity && confirm(open ? "Open ordering according to the scheduled times?" : "Close ordering for this window?"))
             void save({ action: open ? "open" : "close", ...identity });
