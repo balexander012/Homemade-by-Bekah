@@ -328,6 +328,7 @@ test("Smart Baking starts from selected orders and switches recipes during proof
   const rolls = page.getByRole("checkbox", { name: /Roll pickup/ });
   await expect(bread).toBeChecked();
   await expect(rolls).toBeChecked();
+  await expect(bread.locator("..").locator("span")).toHaveCSS("text-decoration-line", "none");
   await expect(page.getByRole("checkbox", { name: /Ready pickup/ })).toHaveCount(0);
   await expect(page.getByText("Only mapped quantities will be included.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Bake date")).toHaveValue(today);

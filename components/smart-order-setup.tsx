@@ -70,7 +70,7 @@ export function SmartOrderSetup({ client, workspace, today, store, close, starte
         <h2>Orders to bake</h2>
         {orders.length === 0 && <p>No current orders have baking to plan.</p>}
         {orders.map(({ order, recipes, issues }) => <div key={order.id} className="row">
-          <label className="check"><input type="checkbox" checked={selected.some((row) => row.order.id === order.id)}
+          <label className="check order-selection"><input type="checkbox" checked={selected.some((row) => row.order.id === order.id)}
             disabled={sessionOrders.has(order.id)} onChange={(event) => setExcluded((values) => event.target.checked ?
               values.filter((id) => id !== order.id) : [...values, order.id])} />
             <span><strong>{order.buyer}</strong> · {pickupLabel(order.pickup_at)}</span></label>
