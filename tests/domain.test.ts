@@ -174,6 +174,10 @@ describe("guided baking", () => {
     expect(bake[0].end).toBeLessThanOrEqual(bake[1].start - bake[1].setup);
     expect(bake.map(({ setup }) => setup)).toEqual([15, 15]);
     expect(result.minutes).toBeLessThan(120 + 10 + 10 + 10 + 25 + 25 + 30);
+    short.document.steps[1].temperature = 425;
+    const sameTemperature = buildBakeSchedule(batches, [short, long]).tasks.filter(({ step }) => step.kind === "Oven");
+    expect(sameTemperature[0].end).toBe(sameTemperature[1].start);
+    expect(sameTemperature[1].setup).toBe(0);
     const session = newSession("Order bake", "2026-12-11", batches);
     session.mode = "Smart Baking";
     expect(nextStep(session, [short, long], 0)?.version.id).toBe(long.id);

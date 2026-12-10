@@ -28,22 +28,44 @@ export function buildBakeSchedule(batches: Batch[], versions: Version[]) {
   const hands: BakeTask[] = [];
   const oven: BakeTask[] = [];
   const tasks: BakeTask[] = [];
-  function place(versionId: string, name: string, step: Step, end: number, minutes: number) {
-    const resource = step.kind === "Oven" ? oven : step.kind === "Work" ? hands : undefined;
-    const setup = step.kind === "Oven" ? ovenSetupMinutes : 0;
-    if (resource) {
-      resource.sort((a, b) => b.end - a.end);
-      for (const booked of resource) {
-        if (booked.start - booked.setup >= end) continue;
-        if (booked.end <= end - minutes - setup) break;
-        end = booked.start - booked.setup;
-      }
-
+  function ovenSlot(step: Step, latestEnd: number, minutes: number) {
+    const temperature = step.temperature;
+    for (let index = oven.length; index >= 0; index--) {
+      const previous = oven[index - 1];
+      const next = oven[index];
+      const matchesNext = temperature !== undefined && temperature === next?.step.temperature;
+      const end = next ? Math.min(latestEnd, next.start - (matchesNext ? 0 : ovenSetupMinutes)) : latestEnd;
+      const start = end - minutes;
+      const isWarm = previous && temperature !== undefined && temperature === previous.step.temperature &&
+        start - previous.end <= ovenSetupMinutes;
+      const setup = isWarm ? 0 : ovenSetupMinutes;
+      if (previous && start - setup < previous.end) continue;
+      if (next) next.setup = matchesNext && next.start - end <= ovenSetupMinutes ? 0 : ovenSetupMinutes;
+      return { start, end, setup, index };
     }
-    const task = { versionId, name, step, start: end - minutes, end, setup };
-    resource?.push(task);
+    throw new Error("No oven slot found.");
+  }
+
+  function place(versionId: string, name: string, step: Step, end: number, minutes: number) {
+    if (step.kind === "Oven") {
+      const { index, ...slot } = ovenSlot(step, end, minutes);
+      const task = { versionId, name, step, ...slot };
+      oven.splice(index, 0, task);
+      tasks.push(task);
+      return task.start - task.setup;
+    }
+    if (step.kind === "Work") {
+      hands.sort((a, b) => b.end - a.end);
+      for (const booked of hands) {
+        if (booked.start >= end) continue;
+        if (booked.end <= end - minutes) break;
+        end = booked.start;
+      }
+    }
+    const task = { versionId, name, step, start: end - minutes, end, setup: 0 };
+    if (step.kind === "Work") hands.push(task);
     tasks.push(task);
-    return task.start - setup;
+    return task.start;
   }
 
   for (const recipe of recipes.toReversed()) {
@@ -51,12 +73,6 @@ export function buildBakeSchedule(batches: Batch[], versions: Version[]) {
     for (const { step, minutes } of recipe.steps.toReversed()) end = place(recipe.id, recipe.name, step, end, minutes);
   }
 
-  oven.sort((a, b) => a.start - b.start);
-  for (let index = 1; index < oven.length; index++) {
-    const prior = oven[index - 1], task = oven[index];
-    if (task.step.temperature && prior.step.temperature === task.step.temperature &&
-      task.start - prior.end <= ovenSetupMinutes) task.setup = 0;
-  }
   const offset = -Math.min(0, ...tasks.map((task) => task.start - task.setup));
   return {
     minutes: offset,

@@ -341,6 +341,14 @@ test("Smart Baking starts from selected orders and switches recipes during proof
   await expect(page.getByRole("heading", { name: "Weigh the butter and let it soften before mixing." })).toBeVisible();
   await expect(page.getByRole("region", { name: "Smart Baking plan" })).toContainText("Cinnamon rolls");
   await expect(page.locator(".bake-timer-toggle")).toContainText("active timer");
+  await page.getByRole("button", { name: "Complete step" }).click();
+  await expect(page.getByRole("heading", { name: "Let the loaf proof." })).toBeVisible();
+  // Simulate checking the dough and confirming that proofing is complete.
+  await page.getByRole("button", { name: "Complete step" }).click();
+  await page.getByRole("button", { name: "Preheat to 400 °F" }).click();
+  await expect(page.getByRole("button", { name: "Start 30 min timer" })).toBeDisabled();
+  await page.getByRole("button", { name: "Oven ready" }).click();
+  await expect(page.getByRole("button", { name: "Start 30 min timer" })).toBeEnabled();
 });
 
 test("purchase UI previews before asking for confirmation", async ({ page }) => {
