@@ -78,9 +78,9 @@ export function More({ store, theme, setTheme, signOut, demo, createRecipe, sche
     </section>}
     {section === "settings" && <div className="nb-settings stack">
       <section><SectionLabel>Appearance</SectionLabel><Card grouped>
-        <label className="nb-setting-row"><span><strong>Theme</strong><small>Bakery Light by day, Kitchen Dark at night</small></span>
+        <label className="nb-setting-row"><span><strong>Theme</strong><small>Bakery Light is the default</small></span>
           <select aria-label="Kitchen theme" value={theme} onChange={(e) => setTheme(e.target.value as Theme)}>
-            <option value="system">Match device</option><option value="light">Bakery Light</option><option value="dark">Kitchen Dark</option>
+            <option value="light">Bakery Light</option><option value="system">Match device</option><option value="dark">Kitchen Dark</option>
           </select></label>
       </Card></section>
       <section><SectionLabel>Notifications</SectionLabel><Card grouped>

@@ -82,6 +82,7 @@ beforeAll(async () => {
   await db.exec(await readFile(new URL("../supabase/migrations/202612070036_subscriber_overview.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/20261208154819_finance_activity.sql", import.meta.url), "utf8"));
   await db.exec(await readFile(new URL("../supabase/migrations/20261208173900_notebook_purchase_costs.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261210034500_notebook_sales_payment_date.sql", import.meta.url), "utf8"));
   await db.query("insert into auth.users values ($1),($2)", [actor, outsider]);
   await db.query("insert into public.workspaces values ($1)", [workspace]);
   await db.query("insert into public.workspace_members values ($1,$2)", [workspace, actor]);
@@ -1523,8 +1524,8 @@ it("adds a receipt once, maintains the weighted average through counts, and scop
 
 it("freezes the historical material record at pickup rather than applying later receipt prices", async () => {
   const frozen = randomUUID();
-  await db.query(`insert into bakery.orders(id,workspace,buyer,email,pickup_at,items,total,test,status)
-    values($1,$2,'Fixture Customer','fixture@example.test','2090-12-08T18:00:00Z',
+  await db.query(`insert into bakery.orders(id,workspace,buyer,email,pickup_at,payment_updated_at,items,total,test,status)
+    values($1,$2,'Fixture Customer','fixture@example.test','2090-12-10T18:00:00Z','2090-12-09T01:00:00Z',
     '[{"id":"loaf","label":"Loaf","quantity":1,"mapping":null}]',2100,false,'paid')`,[frozen,workspace]);
   await db.query("update bakery.orders set picked_up_at=now() where id=$1",[frozen]);
   const initial = await db.query<{ snapshot: unknown }>("select snapshot from bakery.notebook_order_cost_snapshots where order_id=$1",[frozen]);
@@ -1536,4 +1537,6 @@ it("freezes the historical material record at pickup rather than applying later 
     baseQuantity:"1000",quantity:1,unit:"kg",day:"2026-12-08",source:"app" });
   const report = await invoke<import("../lib/notebook-costs").PaidCostOrder[]>("notebook_paid_orders",workspace,actor,"2090-12-08","2090-12-08");
   expect(report.find(({ id }) => id === frozen)?.materials).toEqual(initial.rows[0].snapshot);
+  const pickupDay = await invoke<import("../lib/notebook-costs").PaidCostOrder[]>("notebook_paid_orders",workspace,actor,"2090-12-10","2090-12-10");
+  expect(pickupDay.some(({ id }) => id === frozen)).toBe(false);
 });

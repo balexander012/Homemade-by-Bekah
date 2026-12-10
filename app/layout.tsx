@@ -15,9 +15,9 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = {
   viewportFit: "cover",
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: brandMetadata.light }, { media: "(prefers-color-scheme: dark)", color: brandMetadata.dark }],
+  themeColor: brandMetadata.light,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body className="hb">{children}</body></html>;
+  return <html lang="en" data-theme="light"><body className="hb">{children}</body></html>;
 }

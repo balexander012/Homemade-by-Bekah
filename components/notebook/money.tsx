@@ -14,17 +14,19 @@ function percent(value: number) { return new Decimal(value).mul(100).toDecimalPl
 export function Money({ data }: { data: MoneyData }) {
   const { summary, products, ingredients, purchases, change } = data;
   const compact = useCompact();
+  const profitPending = summary.materialsIncomplete || summary.paymentIncomplete;
   const estimate = summary.materialsIncomplete || summary.feeEstimated || summary.paymentIncomplete || products.some((product) => product.missing_ingredients.length > 0);
   const shareOfSales = (amount: number) => summary.sales > 0 ? percent(new Decimal(amount).div(summary.sales).toNumber()) + " of sales" : undefined;
   const byId = new Map(ingredients.map((item) => [item.id,item]));
   const prices = purchases.filter(({ total_cents, pack_quantity }) => total_cents !== null && pack_quantity > 0);
   return <section className="stack hb-page" aria-label="Operating results">
     <div className="nb-money-top">
-      <ProfitHero profit={summary.profit} kept={summary.kept} estimate={estimate} values={summary.days.map(({ sales, costs }) => new Decimal(sales).minus(costs).toNumber())}
+      <ProfitHero profit={profitPending ? null : summary.profit} kept={profitPending ? null : summary.kept} estimate={estimate} values={summary.days.map(({ sales, costs }) => new Decimal(sales).minus(costs).toNumber())}
         trend={change !== null ? `${change > 0 ? "+" : ""}${percent(change)} vs previous period` : undefined} />
       <StatTile label="Sales" value={usdWhole(summary.sales)} color="sale" detail={summary.orderCount ?
         `${summary.orderCount} orders · avg ${usdWhole(new Decimal(summary.sales).div(summary.orderCount).toNumber())}` : "No paid orders"} />
-      <StatTile label={compact ? "Goods cost" : "Cost of goods"} value={(summary.materialsIncomplete ? "≈" : "") + usdWhole(summary.cogs)} color="cost" detail={shareOfSales(summary.cogs)} />
+      <StatTile label={compact ? "Goods cost" : "Cost of goods"} value={summary.materialsIncomplete ? "—" : usdWhole(summary.cogs)}
+        color="cost" detail={summary.materialsIncomplete ? "Pending costs" : shareOfSales(summary.cogs)} />
       <StatTile label="Card fees" value={(summary.feeEstimated ? "≈" : "") + usdWhole(summary.fees)} color="fee" detail={shareOfSales(summary.fees)} />
     </div>
     {estimate && <p className="nb-money-note">{[
@@ -36,8 +38,8 @@ export function Money({ data }: { data: MoneyData }) {
     {!summary.orderCount && <p className="muted">No paid orders in this period.</p>}
     <AreaChart days={summary.days}/>
     <div className="nb-money-pair">
-      <Donut kept={summary.kept} slices={[{ name: "Profit", amount: summary.profit }, { name: "Ingredients", amount: summary.ingredients },
-        { name: "Packaging", amount: summary.packaging }, { name: "Card fees", amount: summary.fees }]}/>
+      {!profitPending && <Donut kept={summary.kept} slices={[{ name: "Profit", amount: summary.profit }, { name: "Ingredients", amount: summary.ingredients },
+        { name: "Packaging", amount: summary.packaging }, { name: "Card fees", amount: summary.fees }]}/>}
       <BarList items={summary.sellers.slice(0,6)} />
     </div>
     <section className="nb-money-card stack compact">
