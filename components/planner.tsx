@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { activeVersions, addDays, dateLabel, easternTimeExists, eventCategories, isLaunchCheckSession, nextStep, occurs, timerTime, type Doc, type Entry, type Selection, type Version } from "@/lib/domain";
 import { eventRecipes, plannedBakes, planTasks, upcoming } from "@/lib/plan";
 import { recordsOf } from "@/lib/store";
@@ -76,12 +76,15 @@ const categoryToken: Record<string, string> = {
 export const categoryColor = (category: string) => ({ "--cat": `var(--cal-${categoryToken[category] ?? "baking"})` }) as CSSProperties;
 function weekStart(day: string) { return addDays(day, -new Date(`${day}T12:00:00Z`).getUTCDay()); }
 
-export function Calendar({ day, setDay, today, store, edit, start }: {
-  day: string; setDay: (day: string) => void; today: string; store: WorkspaceStore;
+type GeneratedEvent = { id: string; date: string; time?: string; title: string; detail: string;
+  color: "bake" | "pickup" | "website"; open: () => void };
+
+export function Calendar({ day, setDay, today, store, edit, start, generated = [] }: {
+  generated?: GeneratedEvent[]; day: string; setDay: (day: string) => void; today: string; store: WorkspaceStore;
   edit: (date: string, event?: Entry<"event">) => void; start: (date: string, event: Entry<"event">) => void;
 }) {
-  const [view, setView] = useState<typeof views[number]>(() =>
-    typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches ? "Day" : "Week");
+  const [view, setView] = useState<typeof views[number]>("Week");
+  const swipe = useRef<number | null>(null);
   const events = recordsOf(store.records, "event");
   const first = `${day.slice(0, 7)}-01`;
   const days = view === "Day" ? [day] : Array.from({ length: view === "Week" ? 7 : 42 }, (_, index) => addDays(weekStart(view === "Week" ? day : first), index));
@@ -96,7 +99,12 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
   const title = view === "Month" ? dateLabel(day, { year: "numeric", month: "long" }) : view === "Week" ?
     `${dateLabel(days[0], { month: "short", day: "numeric" })} – ${dateLabel(days[6], { month: "short", day: "numeric" })}` : dateLabel(day, { weekday: "long", month: "long", day: "numeric" });
   const limit = view === "Week" ? 6 : 2;
-  return <><Heading title="Calendar"><Button onClick={() => edit(day)}><Plus size={20} /> Add event</Button></Heading>
+  const agenda = upcoming(events, day, 1);
+  const generatedToday = generated.filter(({ date }) => date === day)
+    .sort((a,b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const plannerClock = new Intl.DateTimeFormat("en-US",{ timeZone:"America/New_York", hour:"numeric", minute:"2-digit" });
+  return <><header className="nb-page-header"><div><p>{dateLabel(day, { year: "numeric", month: "long" })}</p><h1>Planner</h1></div>
+    <button className="nb-pill hb-tap" type="button" onClick={() => edit(day)}><Plus size={18} /> Add event</button></header>
     <div className="stack">
       <section className="panel stack">
         <div className="line">
@@ -109,25 +117,41 @@ export function Calendar({ day, setDay, today, store, edit, start }: {
           </div>
         </div>
         <div className="date-nav"><h2>{title}</h2></div>
-        {view !== "Day" && <div className={`calendar-grid ${view === "Week" ? "week" : ""}`}>{["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
+        {view !== "Day" && <div className={`calendar-grid ${view === "Week" ? "week nb-week" : ""}`}
+          onTouchStart={(event) => { swipe.current = event.touches[0].clientX; }}
+          onTouchEnd={(event) => {
+            if (view === "Week" && swipe.current !== null) {
+              const distance = event.changedTouches[0].clientX - swipe.current;
+              if (Math.abs(distance) > 55) move(distance > 0 ? -1 : 1);
+            }
+            swipe.current = null;
+          }}>{view === "Month" && ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((label) => <span key={label}>{label}</span>)}
           {visible.map((date) => {
             const items = events.filter(({ document }) => occurs(document, date));
+            const generatedOnDay = generated.filter((entry) => entry.date === date);
             const outside = view === "Month" && date.slice(0, 7) !== day.slice(0, 7);
             const classes = [outside ? "muted" : "", date === today ? "is-today" : "", date < today ? "is-past" : ""].filter(Boolean).join(" ");
             return <button key={date} type="button" className={classes || undefined} aria-pressed={date === day}
-              aria-label={`${dateLabel(date)}${items.length ? `, ${items.length} events` : ""}`} onClick={() => setDay(date)}>
+              aria-label={`${dateLabel(date)}${items.length + generatedOnDay.length ? `, ${items.length + generatedOnDay.length} events` : ""}`} onClick={() => setDay(date)}>
+              {view === "Week" && <span className="nb-weekday">{dateLabel(date,{ weekday:"short" })}</span>}
               <span className="date-num">{Number(date.slice(8))}</span>
               {items.slice(0, limit).map(({ id, document }) => <span key={id} className={`cal-bar ${document.status === "Draft" ? "draft" : ""}`}
                 style={categoryColor(document.category)} aria-hidden="true">{document.start ? `${document.start} ` : ""}{document.title}</span>)}
               {items.length > limit && <span className="cal-more" aria-hidden="true">+{items.length - limit} more</span>}
-              {items.length > 0 && <span className="cal-dot" style={{ background: `var(--cal-${categoryToken[items[0].document.category] ?? "baking"})` }} aria-hidden="true" />}
+              <span className="nb-week-dots" aria-hidden="true">
+                {items.slice(0,3).map(({ id, document }) => <i key={id} style={categoryColor(document.category)} />)}
+                {generatedOnDay.slice(0,Math.max(0,3-items.length)).map((entry) => <i key={entry.id} data-kind={entry.color} />)}
+              </span>
             </button>;
           })}
         </div>}
       </section>
-      <section className="stack"><h2>{dateLabel(day)}</h2>
-        {upcoming(events, day, 1).map(({ entry }) => <EventCard key={entry.id} entry={entry} day={day} store={store} edit={() => edit(day, entry)} start={() => start(day, entry)} />)}
-        {!upcoming(events, day, 1).length && <div className="panel empty-state"><p className="muted">Nothing scheduled for this date.</p>
+      <section className="stack"><h2>{day === today ? "Today, " + dateLabel(day,{ month:"short", day:"numeric" }) : dateLabel(day)}</h2>
+        {generatedToday.map((entry) => <button key={entry.id} className="nb-agenda-row hb-tap" type="button" data-kind={entry.color} onClick={entry.open}>
+          <span>{entry.time ? plannerClock.format(new Date(entry.time)) : "Any time"}</span><i aria-hidden="true"/><span><strong>{entry.title}</strong><small>{entry.detail}</small></span>
+        </button>)}
+        {agenda.map(({ entry }) => <EventCard key={entry.id} entry={entry} day={day} store={store} edit={() => edit(day, entry)} start={() => start(day, entry)} />)}
+        {!agenda.length && !generatedToday.length && <div className="panel empty-state"><p className="muted">Nothing planned.</p>
           <Button tone="secondary" onClick={() => edit(day)}><Plus size={20} /> Add event for this day</Button></div>}
       </section>
     </div>
@@ -208,8 +232,8 @@ function TaskRow({ task, store }: { task: Entry<"task">; store: WorkspaceStore }
   </div>;
 }
 
-export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes }: {
-  today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
+export function Today({ today, now, store, edit, start, resume, showCalendar, showRecipes, leadingSession, embedded = false }: {
+  embedded?: boolean; leadingSession?: string; today: string; now: number; store: WorkspaceStore; edit: (date: string, event?: Entry<"event">) => void;
   start: (date: string, event?: Entry<"event">) => void; resume: (id: string) => void;
   showCalendar: (date: string) => void; showPhotos: () => void; showRecipes: () => void;
 }) {
@@ -243,7 +267,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
   const dismissed = tasks.filter((task) => task.document.status === "Dismissed" && task.document.date >= today);
   const sections = ["Preparation", "Baking", "Photography", "Wrap Up"] as const;
   const hasPrep = bakes.ingredients.length > 0 || bakes.equipment.length > 0;
-  const quiet = active.length === 0 && scheduled.length === 0 && marked.length === 0 && !adding;
+  const inlineSessions = active.filter(({ id }) => id !== leadingSession);
+  const quiet = inlineSessions.length === 0 && scheduled.length === 0 && marked.length === 0 && !adding;
   const addTask = adding && <form className="today-new-task" onSubmit={(e) => {
     e.preventDefault(); store.put("task", { title, date: today, section, status: "Open" }); setTitle(""); setAdding(false);
   }}>
@@ -253,24 +278,24 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
     <div className="actions"><Button type="submit">Save task</Button>
       <Button tone="ghost" onClick={() => setAdding(false)}>Cancel</Button></div>
   </form>;
-  return <div className="today-page">
-    <Heading title="Today’s Plan" detail={dateLabel(today)}>
-      <div className="actions today-page-actions">
-        <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
-        <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
-      </div>
-    </Heading>
+  const actions = <div className="actions today-page-actions">
+    <Button tone="secondary" onClick={() => edit(today)}><Plus size={17} /> Add event</Button>
+    <Button tone="ghost" onClick={() => setAdding(!adding)}>{adding ? "Close" : "Add task"}</Button>
+  </div>;
+  return <div id="kitchen-planner" className={embedded ? "today-page today-personal" : "today-page"}>
+    {embedded ? <header className="line"><h2>Kitchen planner</h2>{actions}</header>
+      : <Heading title="Today’s Plan" detail={dateLabel(today)}>{actions}</Heading>}
     {adding && <section className="panel stack compact today-task-add"><h2>New task</h2>{addTask}</section>}
-    {quiet ? <section className="today-quiet">
+    {quiet ? embedded ? null : <section className="today-quiet">
       <h2>Nothing urgent today</h2>
       <p className="muted">Plan a baking session or choose a recipe to work on.</p>
       <div className="actions"><Button onClick={() => edit(today)}>Plan a bake</Button>
         <Button tone="secondary" onClick={showRecipes}>Browse recipes</Button></div>
     </section> : <>
-      {active.length > 0 && <section className="today-live-section" aria-label="Active baking sessions">
-        <div className="today-section-heading"><h2>In the kitchen</h2>
-          <span className="today-section-count">{active.length} active</span></div>
-        <div className="today-live-list">{active.map((entry) => {
+      {inlineSessions.length > 0 && <section className="today-live-section" aria-label="Active baking sessions">
+        <div className="today-section-heading"><h2>{leadingSession ? "Other active bakes" : "In the kitchen"}</h2>
+          <span className="today-section-count">{inlineSessions.length} active</span></div>
+        <div className="today-live-list">{inlineSessions.map((entry) => {
           const total = entry.document.recipes.reduce((count, row) =>
             count + (versions.find((version) => version.id === row.versionId)?.document.steps.length ?? 0), 0);
           const completed = entry.document.recipes.reduce((count, row) => count + row.completed.length, 0);
@@ -279,7 +304,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
           const first = timers[0];
           return <article className="today-live-card" key={entry.id}>
             <div className="today-live-main">
-              <p className="eyebrow">Baking in progress</p>
+              {!embedded && <p className="eyebrow">Baking in progress</p>}
               <h3 title={entry.document.title}>{entry.document.title}</h3>
               <div className="today-live-progress">
                 <span>{completed} of {total} steps complete</span><span>{total ? Math.round(completed / total * 100) : 0}%</span>
@@ -287,7 +312,7 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
               <div className="today-progress-track" role="progressbar" aria-valuenow={completed}
                 aria-valuemin={0} aria-valuemax={total || 1} aria-label={"Progress for " + entry.document.title}>
                 <span style={{ width: (total ? completed / total * 100 : 0) + "%" }} /></div>
-              {step && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
+              {step && !embedded && <p className="today-live-next"><strong>Next:</strong> {step.version.document.name} · {step.step.instruction}</p>}
               {first && <p className={"today-live-timer" + (first.deadline <= now ? " is-due" : "")}>
                 {first.deadline <= now ? "Timer overdue" : "Timer running"} · {first.label} · {timerTime(first.deadline - now)}
               </p>}
@@ -296,8 +321,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
           </article>;
         })}</div>
       </section>}
-      <div className="today-content-grid">
-        <section className="today-schedule-section stack compact" aria-label="Today's schedule">
+      {(!embedded || scheduled.length > 0 || marked.length > 0 || hasPrep) && <div className="today-content-grid">
+        {(!embedded || scheduled.length > 0) && <section className="today-schedule-section stack compact" aria-label="Today's schedule">
           <div className="today-section-heading"><h2>Today’s schedule</h2>
             <button type="button" className="today-text-link" onClick={() => showCalendar(today)}>Open planner <ChevronRight size={15}/></button></div>
           {scheduled.length > 0 ? <div className="today-event-list">
@@ -307,12 +332,12 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
                 edit={() => edit(day, entry)} start={() => start(day, entry)}
                 resume={running ? () => resume(running.id) : undefined} />;
             })}
-          </div> : <div className="today-schedule-empty">
+          </div> : embedded ? null : <div className="today-schedule-empty">
             <CalendarDays size={18}/><span>Nothing scheduled today.</span>
             <Button tone="ghost" onClick={() => edit(today)}>Add an event</Button>
           </div>}
-        </section>
-        <section className="today-todos panel stack compact" aria-label="Today's checklist">
+        </section>}
+        {(!embedded || marked.length > 0 || hasPrep) && <section className="today-todos panel stack compact" aria-label="Today's checklist">
           <div className="today-section-heading"><h2>To do</h2>
             <span className="today-section-count">{pending.length} left{marked.length ? " · " + done.length + " done" : ""}</span></div>
           {pending.length === 0 && <p className="today-all-done muted">{marked.length ? "All of today's tasks are complete." : "No tasks due today."}</p>}
@@ -331,8 +356,8 @@ export function Today({ today, now, store, edit, start, resume, showCalendar, sh
               {bakes.equipment.length > 0 && <p><strong>Equipment:</strong> {bakes.equipment.join(", ")}</p>}
             </div>
           </details>}
-        </section>
-      </div>
+        </section>}
+      </div>}
     </>}
     {(tomorrow.length > 0 || dismissed.length > 0 || coming.length > 0) && <section className="today-later panel stack compact">
       <div className="today-section-heading"><h2>Coming up</h2>

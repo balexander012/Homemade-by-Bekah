@@ -1,7 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { BookOpen, CalendarDays, Camera, ChefHat, LayoutDashboard, Settings2, ArrowRight, Clock3 } from "lucide-react";
+import { CalendarDays, ArrowRight } from "lucide-react";
 import type { Session as AuthSession, SupabaseClient } from "@supabase/supabase-js";
 import { easternDate, isLaunchCheckSession, timerTime, type Entry, type Selection } from "@/lib/domain";
 import { authStorageKey, browserClient, recordsOf } from "@/lib/store";
@@ -13,27 +14,45 @@ import { Recipes, RecipeDetail, RecipeEditor } from "./recipes";
 import { Today, Calendar, EventEditor } from "./planner";
 import { StartSession } from "./session";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
+import { bakeRows } from "./kitchen-overview";
 import { BakeryToday } from "./bakery-today";
+import type { MoneyData } from "./notebook/money";
+import { upcoming } from "@/lib/plan";
+import { BakeryFinance } from "./bakery-finance";
+import { BakeryCustomers } from "./bakery-customers";
+import { BakeryProduction } from "./bakery-production";
+import { BakeryInventory } from "./bakery-inventory";
+import { BakeryOrderHistory } from "./bakery-order-history";
 import { Photos } from "./photos";
 import { More, type Theme } from "./more";
+import { clearPhotoQueueForUser } from "@/lib/product-photo-browser";
+import { kitchenPreview } from "@/lib/design-preview";
+import { useMacWidth } from "./notebook/compact";
+import { NotebookShell, NotebookMenu, type NotebookPage, type NavBadge, type NavSummary } from "./notebook/shell";
+import { PageSkeleton } from "./notebook/primitives";
+import { bakeryRequest } from "@/lib/bakery-client";
+import { openOrderCount, productionPlan, type Dashboard, type PublicAvailability } from "@/lib/bakery-orders";
+import type { InventorySnapshot } from "@/lib/bakery-inventory";
+
+const Styleguide = dynamic(() => import("./styleguide").then((module) => module.Styleguide));
 
 const demoEnabled = process.env.NEXT_PUBLIC_LOCAL_DEMO === "1";
-const demoWorkspace = "10000000-0000-4000-8000-000000000000";
+const demoWorkspace = kitchenPreview ? "10000000-0000-4000-8000-000000000001" : "10000000-0000-4000-8000-000000000000";
 type WorkspaceChoice = { id: string; name: string };
-const nav = [
-  { label: "Today", icon: LayoutDashboard }, { label: "Recipes", icon: BookOpen },
-  { label: "Bake", icon: ChefHat }, { label: "Calendar", icon: CalendarDays },
-  { label: "Photos", icon: Camera },
-] as const;
-type Tab = typeof nav[number]["label"] | "More" | "Ideas";
+const financeEnabled = process.env.NEXT_PUBLIC_BAKERY_FINANCE_REPORT === "1" || (demoEnabled && kitchenPreview);
+const productionEnabled = process.env.NEXT_PUBLIC_BAKERY_PRODUCTION_BATCHES === "1";
+const inventoryEnabled = process.env.NEXT_PUBLIC_BAKERY_INVENTORY === "1" || (demoEnabled && kitchenPreview);
+const orderHistoryEnabled = process.env.NEXT_PUBLIC_BAKERY_ORDER_HISTORY === "1";
+const dashboardEnabled = process.env.NEXT_PUBLIC_BAKERY_DASHBOARD === "1" || process.env.NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO === "1";
+type Tab = NotebookPage | "Customers" | "Ideas" | "Styleguide";
 type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
-  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; frostingTarget?: number; cakePans?: Selection["cakePans"] }
+  | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; frostingTarget?: number; cakePans?: Selection["cakePans"]; productionBatchId?: string }
   | { screen: "session"; id: string };
 
 const tabPaths: Record<Tab, string> = {
-  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", More: "/settings", Ideas: "/ideas",
+  Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/money", More: "/settings", Ideas: "/ideas", Shopping: "/shopping", Website: "/website", Customers: "/customers", Styleguide: "/styleguide", Menu: "/more",
 };
 function pathFor(tab: Tab, detail?: Detail) {
   if (!detail) return tabPaths[tab];
@@ -54,6 +73,7 @@ function pathFor(tab: Tab, detail?: Detail) {
     if (detail.frostingTarget) p.set("frosting", String(detail.frostingTarget));
     if (detail.cakePans) p.set("pans", String(detail.cakePans.count));
     if (detail.cakePans?.diameterInches) p.set("diameter", String(detail.cakePans.diameterInches));
+    if (detail.productionBatchId) p.set("productionBatch", detail.productionBatchId);
     return "/bake/new?" + p;
   }
   if (detail.screen === "event") {
@@ -78,12 +98,14 @@ function locationState(): { tab: Tab; detail?: Detail } {
     const cakePans = count !== undefined && Number.isInteger(count) ? { count, diameterInches: bakeTargetParam(params.get("diameter")) } : undefined;
     return { tab: "Bake", detail: { screen: "start",
       date: params.get("date") ?? easternDate(), eventId: params.get("eventId") ?? undefined, versionId: params.get("versionId") ?? undefined,
+      productionBatchId: /^[0-9a-f-]{36}$/i.test(params.get("productionBatch") ?? "") ? params.get("productionBatch")! : undefined,
       target: bakeTargetParam(params.get("target")), frostingTarget: bakeTargetParam(params.get("frosting")), cakePans } };
   }
   if (sections[0] === "bake" && sections[1]) return { tab: "Bake", detail: { screen: "session", id: sections[1] } };
   if (pathname === "/planner/event") return { tab: "Calendar", detail: {
     screen: "event", date: params.get("date") ?? easternDate(),
     id: params.get("id") ?? undefined, title: params.get("title") ?? undefined } };
+  if (pathname === "/finance") return { tab: "Finance" };
   const current = (Object.keys(tabPaths) as Tab[]).find((tab) => tabPaths[tab] === pathname);
   const legacy = window.location.hash.slice(1).toLowerCase();
   const old = ({ today: "Today", recipes: "Recipes", calendar: "Calendar",
@@ -193,6 +215,7 @@ export function BakingApp() {
             localStorage.removeItem(key);
           }
         }
+        await clearPhotoQueueForUser(userId);
       } catch { setError("Device storage could not be cleared. Close this tab and clear site data on a shared device."); }
     }
   }
@@ -201,9 +224,10 @@ export function BakingApp() {
   const selected = workspaces?.find((workspace) => workspace.id === workspaceId) ?? (workspaces?.length === 1 ? workspaces[0] : undefined);
   if (userId && selected && client) return <Workspace key={`${userId}:${selected.id}`} client={client}
     workspace={selected.id} identity={userId} signOut={() => void signOut()} />;
+  const initializing = !hydrated || (client && booting && online) || (userId && !workspaces);
   return <main className="signin"><section className="panel stack">
-    <Brand />
-    {!hydrated || (client && booting && online) || (userId && !workspaces) ? <p role="status">Opening your kitchen…</p> :
+    <Brand variant={initializing ? "primary" : "horizontal"} />
+    {initializing ? <p role="status">Opening your kitchen…</p> :
       userId && workspaces?.length ? <><h1>Choose a kitchen</h1>{workspaces.map((workspace) =>
         <Button onClick={() => setWorkspaceId(workspace.id)} key={workspace.id}>{workspace.name}</Button>)}</> :
       userId ? <><h1>Workspace access</h1><p>Your account needs an invitation to this baking workspace.</p><Button onClick={() => void signOut()}>Sign out</Button></> :
@@ -218,12 +242,46 @@ export function BakingApp() {
 
 function Workspace({ client, workspace, identity, signOut }: { client: SupabaseClient | null; workspace: string; identity: string; signOut: () => void }) {
   const demo = !client;
+  const mac = useMacWidth();
   const store = useWorkspace(client, workspace, identity, demo);
   const photoStore = usePhotoStore(client, workspace);
   const [tab, setTab] = useState<Tab>("Today");
   const [detail, setDetail] = useState<Detail>();
+  const [requestedOrder, setRequestedOrder] = useState<string>();
+  const [pickupAlerts, setPickupAlerts] = useState(() => {
+    try { return localStorage.getItem("bekah-pickup-alerts") === "on"; } catch { return false; }
+  });
+  const [schedule, setSchedule] = useState<{ data: Dashboard; availability: PublicAvailability }>();
+  const [badges, setBadges] = useState<NavBadge>({});
+  const [summaries, setSummaries] = useState<NavSummary>({});
   useEffect(() => {
-    const sync = () => { const state = locationState(); setTab(state.tab); setDetail(state.detail); };
+    if (!client) return;
+    const controller = new AbortController();
+    if (dashboardEnabled) void bakeryRequest<{ data: Dashboard; availability: PublicAvailability }>(client, workspace, "dashboard", undefined, controller.signal)
+      .then(({ data, availability }) => {
+        if (controller.signal.aborted) return;
+        setSchedule({ data, availability });
+        setBadges((prior) => ({ ...prior, Orders: openOrderCount(data.orders) }));
+        setSummaries((prior) => ({ ...prior, Website: availability.open ? "Ordering open" : "Ordering closed" }));
+      }).catch(() => {});
+    if (inventoryEnabled) void bakeryRequest<InventorySnapshot>(client, workspace, "inventory", undefined, controller.signal)
+      .then(({ items, shopping }) => {
+        if (controller.signal.aborted) return;
+        const buy = shopping?.filter(({ state }) => state === "planned").length;
+        const count = items.filter(({ quantity }) => quantity == null).length;
+        const low = items.filter(({ quantity, reserved, minimum_quantity }) => quantity != null && quantity - reserved < minimum_quantity).length;
+        setBadges((prior) => ({ ...prior, Inventory: count + low, Shopping: buy }));
+        setSummaries((prior) => ({ ...prior, Inventory: [low ? low + " low" : "", count ? count + " to count" : ""].filter(Boolean).join(", ") || "Stock counts", Shopping: buy != null ? buy + " to buy" : undefined }));
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [client, workspace, tab]);
+  useEffect(() => {
+    const sync = () => {
+      const state = locationState();
+      setTab(state.tab);
+      setDetail(state.detail);
+      setRequestedOrder(new URLSearchParams(window.location.search).get("order") ?? undefined);
+    };
     sync();
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
@@ -231,6 +289,18 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
   const [now, setNow] = useState(Date.now);
   const today = easternDate(new Date(now));
   const [day, setDay] = useState(today);
+  useEffect(() => {
+    if (tab !== "Menu" || !client || !financeEnabled) return;
+    const abort = new AbortController();
+    const dates = new URLSearchParams({ from: today.slice(0,7) + "-01", through: today });
+    void bakeryRequest<MoneyData>(client,workspace,"costs?" + dates,undefined,abort.signal).then(({ summary }) => {
+      if (abort.signal.aborted) return;
+      const amount = new Intl.NumberFormat("en-US",{ style:"currency",currency:"USD",maximumFractionDigits:0 }).format(summary.sales);
+      setSummaries((previous) => ({ ...previous, Finance: (summary.paymentIncomplete ? "≈" : "") + amount + " this month" }));
+    }).catch(() => {});
+    return () => abort.abort();
+  }, [client,tab,today,workspace]);
+  const [selectedProductionBatch, setSelectedProductionBatch] = useState<string>();
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const theme = localStorage.getItem("bekah-theme");
@@ -303,6 +373,52 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     }
   }, [alerts, now, store.records]);
 
+  useEffect(() => {
+    if (!pickupAlerts || !client || !dashboardEnabled || !("Notification" in window) ||
+      !("serviceWorker" in navigator) || Notification.permission !== "granted") return;
+    let stopped = false;
+    async function remind() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const currentDay = easternDate();
+        const key = "bekah-pickup-reminded:" + workspace;
+        if (localStorage.getItem(key) === currentDay) return;
+        const { data } = await bakeryRequest<{ data: Dashboard }>(client,workspace,"dashboard");
+        const count = data.orders.filter((order) => !order.test && !order.picked_up_at && !order.cancelled_at &&
+          (order.status === "paid" || order.manual_confirmed_at) && easternDate(new Date(order.pickup_at)) === currentDay).length;
+        if (!count || stopped) return;
+        const worker = await navigator.serviceWorker.getRegistration();
+        if (!worker?.active || stopped) return;
+        await worker.showNotification("Pickups today", {
+          body: `Open the kitchen to check ${count} scheduled pickup${count === 1 ? "" : "s"}.`, tag: key, icon: "/icon-192.png",
+        });
+        localStorage.setItem(key,currentDay);
+      } catch { /* Try again if the device reconnects. */ }
+    }
+    void remind();
+    const interval = window.setInterval(() => void remind(), 5 * 60_000);
+    document.addEventListener("visibilitychange",remind);
+    return () => { stopped = true; clearInterval(interval); document.removeEventListener("visibilitychange",remind); };
+  }, [client,pickupAlerts,workspace]);
+
+  async function togglePickupAlerts() {
+    setAlertMessage("");
+    if (pickupAlerts) {
+      localStorage.removeItem("bekah-pickup-alerts");
+      setPickupAlerts(false);
+      return;
+    }
+    try {
+      if (!("Notification" in window) || !("serviceWorker" in navigator) ||
+          await Notification.requestPermission() !== "granted" || !await navigator.serviceWorker.getRegistration()) {
+        setAlertMessage("Pickup reminders require notifications and the installed kitchen app.");
+        return;
+      }
+      localStorage.setItem("bekah-pickup-alerts","on");
+      setPickupAlerts(true);
+    } catch { setAlertMessage("Pickup reminders could not be enabled on this device."); }
+  }
+
   async function toggleAlerts() {
     setAlertMessage("");
     if (alerts) {
@@ -330,11 +446,14 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     setDetail(next);
     window.history.pushState(null, "", pathFor(related, next));
   };
-  const open = (next: Tab) => {
+  const open = (next: Tab, orderId?: string) => {
+    setSelectedProductionBatch(undefined);
     setTab(next);
     setDetail(undefined);
-    if (window.location.pathname !== tabPaths[next] || window.location.search || window.location.hash)
-      window.history.pushState(null, "", tabPaths[next]);
+    setRequestedOrder(orderId);
+    const url = tabPaths[next] + (orderId ? "?order=" + encodeURIComponent(orderId) : "");
+    if (window.location.pathname + window.location.search !== url || window.location.hash)
+      window.history.pushState({ bekahFromMore: tab === "Menu" }, "", url);
   };
   const edit = (date: string, event?: Entry<"event">) => navigate({ screen: "event", date, id: event?.id });
   const resume = (id: string) => navigate({ screen: "session", id });
@@ -344,8 +463,39 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     else navigate({ screen: "start", date, eventId: planned?.id });
   };
 
+  const planDay = (date: string, batch?: string) => {
+    open("Calendar");
+    setDay(date);
+    setSelectedProductionBatch(batch);
+  };
+  const startForOrder = (versionId: string, target: number, date: string, productionBatchId?: string) => {
+    const existing = productionBatchId && allSessions.find(({ document }) => document.productionBatchId === productionBatchId && !document.cleared);
+    if (existing) resume(existing.id);
+    else navigate({ screen: "start", date, versionId, target, productionBatchId });
+  };
+  const openTasks = recordsOf(store.records, "task").filter(({ document }) => document.status === "Open" && document.date <= today);
+  const ordersPanel = (view: "today" | "pickups" | "website" | "shopping" | "bake") =>
+    <BakeryToday key={view} view={view} today={today} readyActionEnabled={orderHistoryEnabled}
+      tasks={openTasks.length ? { count: openTasks.length, title: openTasks[0].document.title,
+        open: () => {
+          if (mac) {
+            planDay(today);
+            requestAnimationFrame(() => document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" }));
+          } else document.getElementById("kitchen-planner")?.scrollIntoView({ block: "start" });
+        } } : undefined}
+      activity={resumeEntry ? { title: resumeEntry.document.title,
+        recipe: store.library.versions.find(({ id }) => id === upcomingTimer?.timer.versionId)?.document.name,
+        timer: upcomingTimer ? { label: upcomingTimer.timer.label, clock: timerTime(upcomingTimer.timer.deadline - now) } : undefined,
+        resume: () => resume(resumeEntry.id) } : undefined}
+      client={client} workspace={workspace} library={store.library}
+      openOrders={(id) => open("Orders", id)} openShopping={() => open("Shopping")}
+      openWebsite={() => open("Website")} openInventory={inventoryEnabled ? () => open("Inventory") : undefined}
+      openProduction={productionEnabled ? planDay : undefined}
+      openFinance={financeEnabled ? () => open("Finance") : undefined}
+      showRecipe={(id) => navigate({ screen: "recipe", id })} startBake={startForOrder} />;
+
   function render() {
-    if (store.loading) return <p role="status">Loading your baking workspace…</p>;
+    if (store.loading) return <PageSkeleton label="Loading your baking workspace" />;
     if (detail?.screen === "recipe-form") return <RecipeEditor key={(detail.id ?? detail.name ?? "new") + (detail.copy ? "-copy" : "")} store={store} version={version} initialName={detail.name} copy={detail.copy}
       complete={(id) => { setTab("Recipes"); navigate({ screen: "recipe", id }); }} cancel={() => { if (version) navigate({ screen: "recipe", id: version.id }); else open("Recipes"); }} />;
     if (detail?.screen === "recipe" && version) return <RecipeDetail key={version.id} store={store} version={version}
@@ -356,20 +506,81 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
     if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target}
-      initialFrostingTarget={detail.frostingTarget} initialCakePans={detail.cakePans} store={store}
+      initialFrostingTarget={detail.frostingTarget} initialCakePans={detail.cakePans} productionBatchId={detail.productionBatchId} store={store}
       close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
-    if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")} />;
+    if (detail?.screen === "session" && active) return <FocusedBakingSession key={active.id} entry={active} store={store} now={now} photos={() => open("Photos")} audioReady={audioReady} sound={prepareAudio} exit={() => open("Bake")}
+      reviewProduction={productionEnabled && active.document.productionBatchId ? () => {
+        open("Calendar");
+        setDay(active.document.date);
+        setSelectedProductionBatch(active.document.productionBatchId);
+      } : undefined} />;
     switch (tab) {
-      case "Today": return <div className="stack"><BakeryToday client={client} workspace={workspace} library={store.library}
-        showRecipe={(id) => navigate({ screen: "recipe", id })}
-        startBake={(versionId, target) => navigate({ screen: "start", date: today, versionId, target })} />
-        <Today today={today} now={now} store={store} edit={edit} start={start} resume={resume} showCalendar={(date) => { setDay(date); open("Calendar"); }} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} /></div>;
-      case "Bake": return <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />;
-      case "Calendar": return <Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} />;
+      case "Today": return <div className="stack">
+        {dashboardEnabled && ordersPanel("today")}
+        {(!mac || !dashboardEnabled) && kitchenPlanner}
+      </div>;
+      case "Styleguide": return client ? <Styleguide /> : <section className="stack"><h1>Styleguide</h1><p>Sign in to view the styleguide.</p></section>;
+      case "Menu": {
+        const events = upcoming(recordsOf(store.records,"event"),today,7).length;
+        const photoCount = photoStore.photos.length;
+        return <NotebookMenu open={open} summaries={{ ...summaries,
+          Photos: photoCount ? photoCount + " recipe photos" : undefined,
+          Calendar: events ? events + " planned this week" : undefined,
+          More: theme === "dark" ? "Kitchen Dark" : theme === "light" ? "Bakery Light" : "Match device",
+        }} />;
+      }
+      case "Website": return ordersPanel("website");
+      case "Customers": return <BakeryCustomers client={client} workspace={workspace}
+        showOrder={(id) => open("Orders", id)} back={() => open("Menu")} />;
+      case "Finance": return financeEnabled
+        ? <BakeryFinance client={client} workspace={workspace} back={() => open("Today")} />
+        : <div className="stack"><h1>Money</h1><p>Financial reporting is unavailable.</p><div><Button tone="secondary" onClick={() => open("Today")}>Back to Home</Button></div></div>;
+      case "Inventory":
+      case "Shopping": return inventoryEnabled
+        ? <BakeryInventory key={tab} initialSection={tab === "Inventory" ? "stock" : "shopping"}
+          client={client} workspace={workspace} library={store.library} back={() => open("Today")} />
+        : tab === "Inventory" ? <BakeryInventory key={tab} initialSection="stock" client={client} workspace={workspace} library={store.library} back={() => open("Today")} /> : ordersPanel("shopping");
+      case "Orders": return orderHistoryEnabled && client && requestedOrder !== "pickups"
+        ? <BakeryOrderHistory initialOrderId={requestedOrder} client={client} workspace={workspace}
+          back={() => open("Today")} pickups={() => open("Orders", "pickups")} />
+        : dashboardEnabled ? ordersPanel("pickups") : <section className="stack"><h1>Orders</h1><p>Orders are unavailable on this connection.</p></section>;
+      case "Bake": return <div className="stack">
+        <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />
+        {dashboardEnabled && ordersPanel("bake")}
+        <button className="kitchen-summary" type="button" onClick={() => planDay(today)}>
+          <CalendarDays aria-hidden="true" /><strong>Production and planner</strong><ArrowRight aria-hidden="true" />
+        </button>
+      </div>;
+      case "Calendar": {
+        const plan = schedule && productionPlan(schedule.data,store.library);
+        const generated = plan && schedule ? [
+          ...plan.orders.map((order) => ({ date: easternDate(new Date(order.pickup_at)), time: order.pickup_at,
+            id: order.id, title: order.buyer, detail: "Pickup", color: "pickup" as const, open: () => open("Orders",order.id) })),
+          ...bakeRows(plan).flatMap(({ batch, bake, count }) => batch && batch.status !== "complete" ? [{ date: batch.scheduled_on,
+            id: batch.id, time: undefined, title: bake.name, detail: `Bake · ${count} ${bake.unit}`, color: "bake" as const,
+            open: () => planDay(bake.day,batch.id) }] : []),
+          ...(schedule.availability.open && schedule.availability.closesAt ? [{ id: "order-cutoff", time: schedule.availability.closesAt,
+            date: easternDate(new Date(schedule.availability.closesAt)), title: "Ordering closes", detail: "Website",
+            color: "website" as const, open: () => open("Website") }] : []),
+        ] : [];
+        return <div className="stack"><Calendar day={day} setDay={setDay} today={today} store={store} edit={edit} start={start} generated={generated} />
+        {productionEnabled && client && <BakeryProduction client={client} workspace={workspace} library={store.library} day={day}
+          selectedBatch={selectedProductionBatch}
+          bake={(batch, versionId) => {
+            const existing = allSessions.find(({ document }) => document.productionBatchId === batch.id);
+            if (existing) resume(existing.id);
+            else navigate({ screen: "start", date: batch.scheduled_on, versionId, target: batch.target, productionBatchId: batch.id });
+          }} />}
+        {mac && dashboardEnabled && kitchenPlanner}
+      </div>;
+      }
       case "Recipes": return <Recipes store={store} show={(id) => navigate({ screen: "recipe", id })} edit={() => navigate({ screen: "recipe-form" })} ideas={() => open("Ideas")} />;
       case "Photos": return <Photos store={store} client={client} workspace={workspace} />;
       case "Ideas":
       case "More": return <More section={tab === "Ideas" ? "ideas" : "settings"} store={store} client={client} workspace={workspace} theme={theme} setTheme={setTheme} alerts={alerts} alertMessage={alertMessage} toggleAlerts={() => void toggleAlerts()} signOut={signOut} demo={demo}
+        pickupAlerts={pickupAlerts} togglePickupAlerts={() => void togglePickupAlerts()}
+        advanced={[{ name: "Website settings", open: () => open("Website") }, { name: "Customers", open: () => open("Customers") },
+          { name: "Recipe ideas", open: () => open("Ideas") }, { name: "Styleguide", open: () => open("Styleguide") }]}
         createRecipe={(name) => navigate({ screen: "recipe-form", name })}
         schedule={(title, date) => navigate({ screen: "event", title, date: date ?? today })} />;
     }
@@ -377,28 +588,19 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
 
   const pending = Object.values(store.queue);
   const running = sessions.filter((item) => item.document.status === "Active");
-  const nextTimer = running.flatMap((item) => item.document.timers).filter((timer) => !timer.cancelled).sort((a, b) => a.deadline - b.deadline)[0];
-  return <PhotoContext.Provider value={photoStore}><div className="shell">
-    <a href="#workspace" className="skip">Skip to content</a>
-    <aside className="rail">
-      <div className="rail-head"><img className="rail-logo" src="/brand/hb-app-icon.svg" alt="" width="48" height="48" />
-        <span className="rail-brand"><strong>Homemade by Bekah</strong><small>Kitchen workspace</small></span></div>
-      <nav aria-label="Main navigation">
-        {nav.map(({ label, icon: Icon }) => <button type="button" key={label} aria-current={tab === label || (label === "Recipes" && tab === "Ideas") ? "page" : undefined} onClick={() => open(label)}>
-          <Icon size={21} strokeWidth={1.8} aria-hidden="true" /><span>{label === "Today" ? "Home" : label === "Calendar" ? "Planner" : label}</span>
-        </button>)}
-      </nav>
-      <div className="rail-footer">
-        {running.length > 0 && <button type="button" className="rail-running" onClick={() => resume(running[0].id)}>
-          <Clock3 size={19} aria-hidden="true" /><span><strong>Resume baking</strong><small>{nextTimer ? timerTime(nextTimer.deadline - now) + " next timer" : running[0].document.title}</small></span><ArrowRight size={16}/></button>}
-        <button type="button" className="rail-settings" aria-current={tab === "More" ? "page" : undefined} onClick={() => open("More")}>
-          <Settings2 size={21} aria-hidden="true" /><span>Settings</span></button>
-      </div>
-    </aside>
-    <main className="workspace" id="workspace">
-      <header className="mobile-topbar"><span>Homemade by Bekah</span><button type="button" aria-label="Settings" onClick={() => open("More")}><Settings2 size={22}/></button></header>
-      {running.length > 0 && detail?.screen !== "session" && <button type="button" className="mobile-resume" onClick={() => resume(running[0].id)}>
-        <Clock3 size={17} aria-hidden="true" /><strong>Resume baking</strong><span>{nextTimer ? timerTime(nextTimer.deadline - now) : ""}</span><ArrowRight size={17} aria-hidden="true"/></button>}
+  const upcomingTimer = running.flatMap((entry) => entry.document.timers
+    .filter((timer) => !timer.cancelled && timer.deadline > now).map((timer) => ({ timer, entry })))
+    .sort((a, b) => a.timer.deadline - b.timer.deadline)[0];
+  const resumeEntry = upcomingTimer?.entry ?? running[0];
+  const endedTimer = !upcomingTimer && resumeEntry?.document.timers.find(({ cancelled, deadline }) => !cancelled && deadline <= now);
+  const baking = resumeEntry ? { open: () => resume(resumeEntry.id), label: upcomingTimer?.timer.label,
+    clock: upcomingTimer ? timerTime(upcomingTimer.timer.deadline - now) : endedTimer ? "Timer done" : undefined, done: Boolean(endedTimer) } : undefined;
+  const kitchenPlanner = <Today embedded={dashboardEnabled} leadingSession={dashboardEnabled && (client || kitchenPreview) ? resumeEntry?.id : undefined}
+    today={today} now={now} store={store} edit={edit} start={start} resume={resume}
+    showCalendar={planDay} showPhotos={() => open("Photos")} showRecipes={() => open("Recipes")} />;
+
+  return <PhotoContext.Provider value={photoStore}><NotebookShell page={tab} pageKey={tab + (detail ? ":" + detail.screen + ":" + detailId : "")}
+    open={open} badges={badges} baking={baking} session={detail?.screen === "session" && Boolean(active)}>
       <div className="statusbar">
         {demo && <span className="hb-sync hb-sync--pending">Local demo</span>}
         {!store.online && <span role="status" className="hb-sync hb-sync--offline">Offline</span>}
@@ -413,6 +615,5 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         </section>)}
       </div>
       {render()}
-    </main>
-  </div></PhotoContext.Provider>;
+  </NotebookShell></PhotoContext.Provider>;
 }

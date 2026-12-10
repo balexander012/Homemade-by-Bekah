@@ -19,6 +19,14 @@
 
 See [.env.example](../.env.example) for the variable names. External switches default off. Local-only preview builds use `NEXT_PUBLIC_LOCAL_DEMO=1` and `NEXT_PUBLIC_BAKERY_DASHBOARD_DEMO=1`. Never configure those demo flags on production.
 
+## SMS activation and recovery
+
+Apply migrations 016 and 032 in the same environment as the worker. Test the send preflight with an expired lease, a changed or closed order window, a sold-out menu, and a STOP message received after a job is claimed. The worker retries failures before provider submission and Twilio HTTP 429 responses. It leaves ambiguous submissions in review for a signed status receipt or a provider lookup.
+
+Before enabling customer SMS, select an approved Twilio Messaging Service and obtain any registration required for its sender. Verify the public opt-in wording, privacy terms, business identity and authorized test number. Configure Advanced Opt-Out or the approved sender's supported keyword callback for START, STOP and HELP. The provider must POST to the exact `BAKERY_SMS_WEBHOOK_URL`, including the worker's job query for status callbacks. Store credentials in the server environment and keep the sender verification, signup and marketing switches off until the corresponding configuration is verified. Email consent is independent.
+
+With an approved test recipient, verify the initial request and START confirmation, then schedule one opening message. Confirm the provider receipt and test STOP before a second scheduled message. Verify HELP, delivery failure, quiet hours in Eastern time and sold-out suppression. This workflow sends window announcements. Transactional pickup SMS remains a separate feature. [Twilio Advanced Opt-Out](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out) · [Twilio 429 behavior](https://www.twilio.com/docs/api/errors/20429)
+
 ## Checkout and operations behavior
 
 - Supabase owns windows, stable sellable variant IDs, prices in cents, quantities and pickup slots after the PHP cutover. One window can be marked open per bakery. Changes to future windows are isolated. A pending customer cart has no allocation until checkout reserves it.
@@ -40,3 +48,75 @@ The existing MCP access has zero new shop permissions. A future owner-approved g
 ## Existing checkout reconciliation
 
 Apply both bakery migrations in staging. Set `BAKERY_SQUARE_CHECKOUT_APP_ID` to the checkout application ID from the Square payment record for this environment, alongside its location and mode. The worker can now import this checkout's completed payments without a UUID reference. It checks the linked Square order, exact tender, total, location, checkout application and scheduled pickup; flavor notes are retained verbatim. Items still require approved recipe mappings for bake-unit scaling. Enable `BAKERY_SHOW_SANDBOX_PICKUPS=1` on the staging preview to inspect reconciled test orders on Today. Those orders remain outside production totals and alerts. Leave the current SiteGround checkout in place during this sync test.
+
+## Square reconciliation release
+
+Apply migrations `202612070004` through `202612070006` in staging after verifying the hosted schema. Set `BAKERY_PREVIEW_SUPABASE_ORIGIN` to the exact isolated Preview Supabase origin. Set `BAKERY_SQUARE_MERCHANT_ID` to the merchant of that environment and subscribe the exact signed webhook URL to payment, refund, order and available fulfillment updates. Enable `BAKERY_ENABLE_SQUARE_WORK_QUEUE=1` only after verifying the migration and the signed fixture flow.
+
+The webhook durably accepts a scoped receipt, then a worker fetches the current Square records. Duplicate events are harmless. Today shows last payment coverage, the webhook receipt timestamp and retryable exceptions. The worker checks linked scheduled pickups even when only the order changed, and an approved scheduler can POST to the authenticated worker every 15 minutes. Prefer the existing SiteGround Cron facility or an approved Supabase Cron configuration. Keep any worker token in the private SiteGround configuration or Supabase Vault. The endpoint requires a matching `BAKERY_WORKER_TOKEN`. Do not copy staging tokens or test subscriber data into Production.
+
+In staging, verify two independent worker runs and an empty-to-paid flow with the dashboard closed. Move a pickup in Square, cancel it, and separately issue a Sandbox refund with the pickup retained. Verify order-version replay, test-mode separation, and the live SiteGround slot ledger independently. A finished payment scan does not imply every queued case succeeded.
+
+## Manual orders
+
+Apply migration `202612070021_manual_orders.sql` before enabling manual order writes in isolated staging. The Orders screen needs `BAKERY_ENABLE_ORDER_HISTORY=1`, `NEXT_PUBLIC_BAKERY_ORDER_HISTORY=1`, and `BAKERY_ENABLE_MANUAL_ORDERS=1`. If an older database has already recorded code beyond migration 020, compare the actual definitions and migration history first.
+
+Use **Add manual order** for a phone, text, social media, or in-person order. Enter the actual placed and pickup times in Eastern time, quantities, prices, and confirmed tax if known. Use **Confirm for production** only after accepting the order. A confirmed unpaid order appears in the bake plan with payment due. Map its items to approved recipes and packaging the same way as Square pickup items.
+
+Use **Record payment received** after verifying the actual cash or external receipt. The amount must match the order total. An external payment needs a reference and can only be recorded once in the workspace. This records a finance entry and updates the order. It does not submit a payment to Square. Rescheduling updates the bake and pickup dates. Canceling fulfillment retires the remaining demand and keeps the original payment entry. Record any external refund separately.
+
+Migration `202612070023_shared_pickup_capacity.sql` shares available item quantities and pickup times across confirmed manual orders and storefront bookings using the App ledger. Enable `BAKERY_ENABLE_SHARED_PICKUPS=1` alongside manual orders after applying that migration in staging. Choose the storefront ordering window, an available pickup, and the exact storefront product for each line. Keep custom flavor quantities on the item and check its recipe mapping in Today.
+
+A staff draft can be saved before production confirmation. Confirming it or recording payment rechecks availability. Rescheduling holds the original booking until the new time and products are verified. If a Square update attempts to move an imported pickup into a full slot, review the conflict before accepting the change in the App. The SiteGround checkout must use the App ledger before it can enforce these shared rules.
+
+## Customer records
+
+Apply migration `202612070022_customer_directory.sql` in staging before enabling the directory. Set `BAKERY_ENABLE_CUSTOMERS=1` and list the user IDs authorized for customer records in the server-only `BAKERY_CUSTOMER_MANAGER_IDS` setting. The Orders screen exposes Customers only to approved users in the configured workspace. Customer responses are private and never cached.
+
+## SiteGround Square order binding
+
+Apply migrations 021–024 in order in the isolated staging database before enabling the staged SiteGround authority. With `BAKERY_ENABLE_ORDER_WINDOWS=1` and `BAKERY_ENABLE_STRUCTURED_CHECKOUT=1`, the private checkout bridge reserves the quote and pickup, creates the Square Sandbox Order, and calls `begin_square` with both references. The App reads the Order from Square and checks its location, total, fulfillment, and each quoted variation, quantity, price, and flavor note before giving permission to charge. Set `BAKERY_SQUARE_CHECKOUT_APP_ID` and `BAKERY_SQUARE_LOCATION_ID` to the corresponding Sandbox application and location.
+
+The private `bound_status` call recovers a verified receipt after a lost HTTP response. The App reconciliation worker needs to verify payment or cancellation if a response is lost. A verified payment refund and a verified pickup cancellation are separate events. Square Sandbox orders appear in the staging test-order section of Today when `BAKERY_SHOW_SANDBOX_PICKUPS=1`. Use the sign-in-gated checkout and verify a card decline, lost response, reschedule, cancellation, refund, and rebooking before using this authority for live orders.
+
+## Match recipes to a paid cookie box
+
+Apply migration 025 in Staging. The Square import records the verified cookie counts per flavor. It can restore missing counts on an existing pickup when the original Square line IDs, labels and quantities still match. Today displays a recipe choice for each ordered flavor and one carton per box. For a new mapping, the kitchen chooses a tested, preferred recipe with an exact yield. Batches use the recipe saved on the order, even after the kitchen prefers a newer version.
+
+When Square cannot verify the flavor counts, the order stays visible and the box waits for review without adding guessed ingredients. Correcting an incomplete old mapping records the earlier mapping in the private audit. Verify both recipes and a packaging definition before mapping a live box.
+
+## Plan mini jars with measured dough
+
+Apply migration 026 in Staging. When the ordered jar flavor is verified, Today asks the kitchen to select that flavor's production recipe, enter the actual cookies packed per jar and choose the jar used. It counts one jar for each sales unit. The packing count stays on the approved order mapping.
+
+In a recipe revision, use **Measured dough yield** to record the full raw dough weight with mix-ins and the raw dough weight per piece. Save and prefer the tested version. The recipe retains its observed finished-yield range. Ingredients for a target number of pieces scale from the measured weights. The shopping estimate, batch inventory and guided bake use the same calculation. Use the measured weight of the selected flavor's recipe when planning a single-flavor jar.
+
+## Share one dough recipe across flavors
+
+Apply migration 028 before deploying the shared-recipe workflow. Save a tested master dough and make it the preferred version. For flavors that use dough by weight, enter the measured full raw batch weight on the master recipe. In each flavor recipe, add a dough line and select the master under **Use a linked recipe**. Enter the required amount in grams or as a fraction of a batch. For example, four recipes using 251.5 g from a measured 1,006 g master require one batch. Check the master formula and weighed yield before linking recipes from the review queue.
+
+The shopping list and batch reservations expand the saved master recipe into raw ingredients. The prep schedule includes work for the master, and **Bake → Prep → Shared recipe batches** combines the amounts and shows the scaled instructions. Record actual consumption by raw ingredient when finishing a production batch. New edits keep using the linked historical version until you deliberately choose a newer one.
+
+## Pack orders from counted supplies
+
+Apply migration 029 in Staging before enabling `BAKERY_ENABLE_ORDER_PACKING=1` with Inventory enabled. Set up each container, lid, label or ribbon as its own packaging item. Use the exact name and unit or an approved conversion in Inventory. In **Today → Pickup schedule → Edit packaging**, specify how much of each supply one sales unit uses. A mixed box or jar keeps one primary container for every unit sold. Existing orders keep their own mapping when a future sale uses a different configuration.
+
+After packing, open **Pack order** and confirm the actual quantities used. Recording deducts physical stock once per order and removes its supplies from the shopping forecast. With approved values, the inventory ledger records packaging cost at the time of use. **Orders** keeps the quantities and cost snapshot. If refunded quantities change after packing, review the recorded supplies and resulting stock in Inventory before making any physical adjustment.
+
+## Follow remaining production and grocery demand
+
+Apply migration 030 before deploying the updated Planner and Inventory. Open **Today → Open production plan** and approve the amount for a planned batch. After guided baking, **Review batch inventory and yield** returns to the linked batch. Confirm what was used and enter the measured yield and units lost. Unused reservations release when usage is recorded.
+
+Today shows how much is baked, in progress, planned, and still to plan. Grocery demand uses the scheduled batch date, with preparation lead time. A finished batch counts only its usable yield, so losses still create demand. Stock counts and this demand are read together. A reservation already represented in the grocery demand is counted once.
+
+If pickup timing or quantity changes, review existing batches in Planner. Move or cancel planned work that no longer fits, then choose **Confirm reviewed batches**. If a finished batch produced more good units than expected, review any remaining planned work before it starts.
+
+## Review actual material costs
+
+Apply migration 031 before deploying the owner’s material cost reports. Enable inventory costing and approve the moving weighted average method. Enter verified opening stock values and receipt costs. Planner shows cost for a batch with recorded ingredient usage. Cost per usable unit divides recorded ingredient cost by actual yield after waste.
+
+Order details show actual material totals once completed batches cover the mapped order quantities and staff have recorded the packaging used. An order with unmatched yield, missing costs, or a quantity change can still show recorded consumption. In **Sales and costs → Recorded material costs**, review the batch and order lists or download their CSV. Batch dates use completion or recorded usage. Order dates use pickup.
+
+An order links automatically when a verified production Square record provides an exact customer ID. Orders with missing or conflicting provider IDs require a reviewed link. Use a customer record only after checking the available contact and order information. Orders that share a name stay separate until an authorized person links them. Consent status comes from the corresponding signup record. Creating, opening or updating a customer record does not subscribe anyone.
+
+Use customer contact information only for order operations unless there is separate recorded consent. Use the provider and authorized business processes to review correction or deletion requests. Review the related order, payment, fulfillment and communication records before any irreversible change. Source records and their audit evidence have independent retention requirements. No automatic customer purge is configured.

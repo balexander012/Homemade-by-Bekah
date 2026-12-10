@@ -1,0 +1,247 @@
+.operationalPage {
+  max-width: var(--content-max);
+  margin-inline: auto;
+  width: 100%;
+}
+
+.operationHeading {
+  margin-block-end: 0;
+}
+
+.disclosure {
+  border-top: 1px solid var(--border);
+}
+
+.disclosure > summary {
+  min-height: var(--touch-web);
+}
+
+.disclosure > summary svg {
+  display: inline-block;
+  margin-inline-end: var(--space-2);
+  vertical-align: middle;
+}
+
+.disclosure > :last-child:not(summary) {
+  margin-block-end: var(--space-3);
+}
+
+.divideGroups {
+  gap: var(--space-5);
+}
+
+.dateHeading {
+  font-family: var(--font-display);
+  margin-block-end: var(--space-2);
+}
+
+.dividedList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.dividedList > li {
+  border-block-start: 1px solid var(--border);
+}
+
+.orderRow {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  width: 100%;
+  min-height: var(--touch-app);
+  column-gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  align-items: start;
+  text-align: start;
+  border-radius: var(--radius-md);
+}
+
+.orderRow[aria-current="true"] {
+  background: var(--background-sage);
+}
+
+@media (hover: hover) {
+
+.orderRow:hover:not(:disabled) {
+  background: var(--background-sage);
+}
+}
+
+.orderSummary {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.orderState {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.orderState small,
+.orderSummary > span:nth-child(2) {
+  color: var(--text-secondary);
+}
+
+.status {
+  --operation-status-color: var(--status-info);
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.status::before {
+  content: "";
+  width: var(--space-2);
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  background: var(--operation-status-color);
+}
+
+.status[data-tone="ready"] {
+  --operation-status-color: var(--status-ready);
+}
+
+.status[data-tone="attention"] {
+  --operation-status-color: var(--status-danger);
+}
+
+.numeric {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.orderDetail {
+  align-self: start;
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.itemDetail {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  overflow-wrap: anywhere;
+}
+
+.dataList {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
+  gap: var(--space-2) var(--space-3);
+  margin-inline: 0;
+}
+
+.dataList > div {
+  display: contents;
+}
+
+.dataList dd {
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  max-width: 24ch;
+}
+
+.inlineMetrics {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3) var(--space-5);
+  flex-wrap: wrap;
+  margin: var(--space-1) 0;
+}
+
+.inlineMetrics dt {
+  color: var(--text-secondary);
+}
+
+.inlineMetrics dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  margin: 0;
+}
+
+.listLine {
+  border-top: 1px solid var(--border);
+  padding-block: var(--space-3);
+}
+
+.quickCount {
+  align-items: end;
+  margin-block-end: var(--space-3);
+}
+
+.quickCount input {
+  max-width: 18ch;
+}
+
+.financeSummary {
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.summaryMetrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15ch), 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.summaryMetrics dt {
+  color: var(--text-secondary);
+}
+
+.summaryMetrics dd {
+  font-size: 1.45em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  margin: 0;
+}
+
+.moneyTable {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.moneyTable :is(th, td) {
+  border-block-end: 1px solid var(--border);
+  padding: var(--space-2);
+  text-align: end;
+  vertical-align: top;
+}
+
+.moneyTable th:first-child {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.customerRow {
+  display: grid;
+  justify-content: stretch;
+  align-content: center;
+  text-align: start;
+  min-height: var(--touch-app);
+  width: 100%;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+@media (hover: hover) {
+
+.customerRow:hover:not(:disabled) {
+  background: var(--background-sage);
+}
+}

@@ -1,3 +1,4 @@
+import { bakeryFeatureEnabled } from "./deployment-config";
 import { z } from "zod";
 import { pickupLabel } from "./bakery-orders";
 import { bakeryRpc, liveAvailability } from "./bakery-server";
@@ -35,12 +36,12 @@ export async function resend(path: string, method: "POST" | "GET", body?: unknow
   return text ? JSON.parse(text) : null;
 }
 
-function escape(text: string) {
+export function escapeMailHtml(text: string) {
   return text.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 
 export function messageHtml(heading: string, body: string) {
-  return `<main style="background:#FAF6EC;color:#2B2721;padding:28px;font:16px/1.5 Georgia,serif"><p style="color:#4A5530">Homemade by Bekah</p><h1 style="color:#4A5530">${escape(heading)}</h1>${body}</main>`;
+  return `<main style="background:#FAF6EC;color:#2B2721;padding:28px;font:16px/1.5 Georgia,serif"><p style="color:#4A5530">Homemade by Bekah</p><h1 style="color:#4A5530">${escapeMailHtml(heading)}</h1>${body}</main>`;
 }
 
 export function subscribeSegment() {
@@ -49,13 +50,16 @@ export function subscribeSegment() {
   return result.data;
 }
 
-type Job = { id: string; kind: "orders_open" | "paid_order"; reference: string; status: string; provider_id: string | null; created_at: string };
+type Job = { id: string; kind: "orders_open" | "orders_closing" | "paid_order"; reference: string; status: string; provider_id: string | null; created_at: string; send_after?: string | null; window_revision?: number | null };
 type JobState = "pending" | "sending" | "sent" | "failed" | "review" | "skipped";
 const step = (job: Job, expected: string, next: JobState, provider?: string) =>
   bakeryRpc<boolean>("bakery_job_step", { p_id: job.id, p_expected: expected, p_next: next, p_provider: provider ?? null });
 
 async function broadcast(job: Job) {
-  if (process.env.BAKERY_ENABLE_BROADCASTS !== "1") return;
+  if (!bakeryFeatureEnabled("BROADCASTS") ||
+      job.send_after && !bakeryFeatureEnabled("SCHEDULED_EMAILS")) return;
+  const closing = job.kind === "orders_closing";
+  const heading = closing ? "Orders close soon" : "Orders are open";
   const { from, replyTo } = mailConfig();
   const segment = subscribeSegment();
   let provider = job.provider_id;
@@ -70,6 +74,7 @@ async function broadcast(job: Job) {
   try {
     const window = await liveAvailability();
     if (!window.open || window.id !== job.reference || !window.closesAt || !window.slots.length ||
+      (job.window_revision != null && window.revision !== job.window_revision) ||
       !window.variants.some((item) => item.available)) { await step(job, "sending", "skipped"); return; }
     const menu = new URL(process.env.BAKERY_MENU_URL ?? "");
     if (menu.protocol !== "https:") throw new Error("Set the approved menu URL.");
@@ -79,9 +84,9 @@ async function broadcast(job: Job) {
     // draft sends nothing. Store a single provider ID before attempting send.
     if (!provider) {
       provider = z.object({ id: z.uuid() }).parse(await resend("/broadcasts", "POST", {
-        name: "Bakery window " + job.reference, segment_id: segment, from, reply_to: replyTo,
-        subject: "Orders are open at Homemade by Bekah", send: false,
-        html: messageHtml("Orders are open", `<p>Order by ${escape(cutoff)}.</p><p>Pickup times available when we sent this note: ${escape(slots)}.</p><p><a href="${escape(menu.href)}">See the current menu and order</a></p><p><a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a></p>`),
+        name: "Bakery window " + job.kind + " " + job.reference, segment_id: segment, from, reply_to: replyTo,
+        subject: heading + " at Homemade by Bekah", send: false,
+        html: messageHtml(heading, `<p>Order by ${escapeMailHtml(cutoff)}.</p><p>Pickup times available when we sent this note: ${escapeMailHtml(slots)}.</p><p><a href="${escapeMailHtml(menu.href)}">See the current menu and order</a></p><p><a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a></p>`),
       })).id;
       if (!await step(job, "sending", "sending", provider)) return;
     }
@@ -104,7 +109,7 @@ async function broadcast(job: Job) {
 }
 
 async function paidAlert(job: Job) {
-  if (process.env.BAKERY_ENABLE_PAID_ALERTS !== "1") return;
+  if (!bakeryFeatureEnabled("PAID_ALERTS") || bakeryFeatureEnabled("MULTI_OWNER_ALERTS")) return;
   const recipient = process.env.BAKERY_ORDER_ALERT_EMAIL;
   const actor = z.uuid().safeParse(process.env.BAKERY_ORDER_ALERT_USER_ID);
   const url = appOrigin() + "/?order=" + job.reference;
@@ -130,7 +135,7 @@ async function paidAlert(job: Job) {
     if (!await step(job, "sending", "sending", "email")) return;
     await resend("/emails", "POST", { from, reply_to: replyTo, to: [recipient],
       subject: "A paid bakery order is ready to review",
-      html: messageHtml("New paid order", `<p><a href="${escape(url)}">Open your private pickup schedule</a></p>`) }, "bekah-order-" + job.reference);
+      html: messageHtml("New paid order", `<p><a href="${escapeMailHtml(url)}">Open your private pickup schedule</a></p>`) }, "bekah-order-" + job.reference);
     await step(job, "sending", "sent", "email");
   } catch {
     await step(job, "sending", pushAttempted ? "review" : "failed");
@@ -139,14 +144,14 @@ async function paidAlert(job: Job) {
 
 export async function runMailJobs(deadline = Date.now() + 35000) {
   const jobs = await bakeryRpc<Job[]>("bakery_pending_jobs", {
-    p_paid: process.env.BAKERY_ENABLE_PAID_ALERTS === "1",
-    p_broadcast: process.env.BAKERY_ENABLE_BROADCASTS === "1",
+    p_paid: bakeryFeatureEnabled("PAID_ALERTS"),
+    p_broadcast: bakeryFeatureEnabled("BROADCASTS"),
   });
   let failed = false;
   for (const job of jobs) {
     if (Date.now() > deadline) break;
     try {
-      if (job.kind === "orders_open") await broadcast(job);
+      if (job.kind === "orders_open" || job.kind === "orders_closing") await broadcast(job);
       else await paidAlert(job);
     } catch { failed = true; }
   }

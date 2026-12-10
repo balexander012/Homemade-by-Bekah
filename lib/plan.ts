@@ -1,4 +1,4 @@
-import { addDays, easternTimeExists, formatAmount, occurs, sharedIngredients, type Doc, type Entry, type Version } from "./domain";
+import { addDays, easternTimeExists, formatAmount, occurs, sharedRecipePrep, type Doc, type Entry, type Version } from "./domain";
 
 export function eventRecipes(event: Doc<"event">, versions: Version[]) {
   return event.recipes.flatMap((selection) => {
@@ -24,6 +24,7 @@ export function plannedBakes(events: Entry<"event">[], versions: Version[], sess
     timeNeedsReview: Boolean((entry.document.start && !easternTimeExists(day, entry.document.start)) ||
       (entry.document.end && !easternTimeExists(day, entry.document.end))),
   })));
+  const { ingredients, equipment } = sharedRecipePrep(planned, versions);
   return {
     recipes: planned.map(({ version, target, eventId, eventTitle, start, timeNeedsReview }) => {
       const history = sessions.filter((item) => item.document.date <= day).sort((a, b) => b.document.date.localeCompare(a.document.date));
@@ -37,11 +38,11 @@ export function plannedBakes(events: Entry<"event">[], versions: Version[], sess
         previousNote: notes?.[1].change || notes?.[1].notes || "",
       };
     }),
-    ingredients: sharedIngredients(planned, versions).map((row) => ({
+    ingredients: ingredients.map((row) => ({
       key: row.key, name: row.name, preparation: row.preparation, amount: row.total ? formatAmount(row.total) : "Check amount",
       allocations: row.allocations.map(({ recipe, measurement }) => ({ recipe, amount: formatAmount(measurement) })),
     })),
-    equipment: [...new Set(planned.flatMap(({ version }) => version.document.equipment))],
+    equipment,
   };
 }
 
@@ -52,8 +53,15 @@ export function generatedTasks(events: Entry<"event">[], versions: Version[], fr
     const rows = recipes.flatMap(({ version }) => version.document.prep.map((task, index) => ({
       key: `${version.id}:${index}`, title: `${task.title} · ${version.document.name}`.slice(0, 200), offset: task.daysBefore,
     })));
-    if (recipes.some(({ version }) => version.document.ingredients.length > 0)) rows.push({ key: "ingredients", title: "Check ingredient availability", offset: 0 });
-    if (recipes.some(({ version }) => version.document.equipment.length > 0)) rows.push({ key: "equipment", title: "Set out the baking equipment", offset: 0 });
+    const { components, ingredients, equipment } = sharedRecipePrep(recipes, versions);
+    for (const [id, { recipe, lead }] of components) {
+      for (const [index, task] of recipe.prep.entries()) {
+        const offset = lead + task.daysBefore;
+        if (offset <= 365) rows.push({ key: `component:${id}:${index}`, title: `${task.title} · ${recipe.name}`.slice(0, 200), offset });
+      }
+    }
+    if (ingredients.length) rows.push({ key: "ingredients", title: "Check ingredient availability", offset: 0 });
+    if (equipment.length) rows.push({ key: "equipment", title: "Set out the baking equipment", offset: 0 });
     if (entry.document.category === "Product photography") rows.push({ key: "camera", title: "Prepare the camera and photo surface", offset: 0 });
     if (entry.document.prepDeadline) {
       const offset = (Date.parse(entry.document.date) - Date.parse(entry.document.prepDeadline)) / 86400000;

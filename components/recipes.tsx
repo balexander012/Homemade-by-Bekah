@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { BookOpen, CheckCircle2, LayoutGrid, List, Plus, Star } from "lucide-react";
+import { BookOpen, CheckCircle2, LayoutGrid, List, Plus, Search, Star } from "lucide-react";
 import { activeVersions, blankRecipe, categories, canBake, dateLabel, formatAmount, measuredDoughTarget, recipeIngredientGroups, recipeIngredientsWithComponents, recipeStatuses, scaleBakeIngredient, type Recipe, type Selection, type Version } from "@/lib/domain";
 import { readRecipeFile, sourceFileTypes } from "@/lib/read-recipe-file";
 import { parseRecipeImport } from "@/lib/recipe-import";
@@ -12,6 +12,7 @@ import { Button, Field, Heading, Status, message } from "./ui";
 import { CakeScaling, type CakePlan } from "./cake-scaling";
 import { roundCakeSource } from "@/lib/cake-scaling";
 import { RecipeReview, type Receipt } from "./recipe-review";
+import { Chip, PageHeader, Pill, StatusDot } from "./notebook/primitives";
 import { RecipeImage, RecipePhotoSection } from "./recipe-photos";
 
 const split = (text: string) => text.split(",").map((item) => item.trim()).filter(Boolean);
@@ -55,15 +56,12 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
     (item ?? parent)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return <div className="recipe-library stack">
-    <Heading title="Recipes"><div className="actions">
-      <Button tone="secondary" onClick={ideas}>Recipe ideas</Button>
-      <Button onClick={edit}><Plus size={17} /> New recipe</Button>
-    </div></Heading>
+    <PageHeader title="Recipes" eyebrow={versions.length + " recipes"} action={<Pill onClick={edit}><Plus size={17} /> New recipe</Pill>} />
     <RecipeReview store={store} show={show} onRejected={setRejected} onPending={setPending} />
     <section className="recipe-library-controls" aria-label="Find recipes">
       <div className="recipe-library-search-row">
-        <Field label="Search recipes"><input type="search" placeholder="Search by recipe or ingredient" value={query}
-          onChange={(event) => setQuery(event.target.value)} /></Field>
+        <label className="nb-search"><Search size={18} aria-hidden="true" /><input aria-label="Search recipes" type="search" placeholder="Search recipes or ingredients" value={query}
+          onChange={(event) => setQuery(event.target.value)} /></label>
         <Field label="Category"><select value={category} onChange={(event) => setCategory(event.target.value)}>
           <option value="">All categories</option>
           {[...new Set([...categories, ...versions.map(({ document }) => document.category)])].map((name) =>
@@ -72,11 +70,9 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
       </div>
       <div className="recipe-library-filterline">
         <div className="recipe-library-filters" role="group" aria-label="Recipe filters">
-          {filters.map((name) => <button type="button" className="chip" key={name}
-            aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
-          <button type="button" className="chip" aria-pressed={favorites} onClick={() => setFavorites(!favorites)}>
-            <Star size={14} aria-hidden="true" /> Favorites
-          </button>
+          {filters.filter((name) => name !== "Archived").map((name) => <Chip key={name}
+            selected={!favorites && filter === name} onClick={() => { setFavorites(false); setFilter(name); }}>{name}</Chip>)}
+          <Chip selected={favorites} onClick={() => { setFilter("All"); setFavorites(!favorites); }}>Favorites</Chip>
         </div>
         <div className="recipe-library-view" role="group" aria-label="Recipe layout">
           <button type="button" aria-label="Grid view" aria-pressed={layout === "grid"} onClick={() => setLayout("grid")}>
@@ -88,6 +84,7 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
       <div className="recipe-library-count">
         <span>{matches.length} recipe{matches.length === 1 ? "" : "s"}</span>
         {filtered && <button type="button" onClick={reset}>Clear filters</button>}
+        <button type="button" onClick={ideas}>Recipe ideas</button><button type="button" aria-pressed={filter === "Archived"} onClick={() => { setFavorites(false); setFilter("Archived"); }}>Archived</button>
       </div>
     </section>
     {matches.length === 0 && <section className="panel empty-state">
@@ -108,11 +105,11 @@ export function Recipes({ store, show, edit, ideas }: { store: WorkspaceStore; s
             row.payload.recipe.yieldHigh !== version.document.yieldHigh));
         const label = version.document.status === "Ready for Testing" ? "Ready for Testing" : version.document.status;
         return <article className="recipe-card panel" key={version.id}>
-          <RecipeImage recipeId={version.recipe_id} name={version.document.name} category={version.document.category} />
+          <RecipeImage storefrontFallback recipeId={version.recipe_id} name={version.document.name} category={version.document.category} />
           <div className="body">
             <h2><button type="button" onClick={() => show(version.id)}>{version.document.name}</button></h2>
             <div className="recipe-card-badges">
-              <Status>{label}</Status>
+              <StatusDot tone={isApproved(version) || label === "Tested" ? "ready" : label === "Ready for Testing" ? "warn" : "muted"}>{label}</StatusDot>
               {isApproved(version) && <span className="recipe-preferred"><CheckCircle2 size={13}/> Preferred</span>}
               {store.library.favorites.includes(version.recipe_id) && <Star aria-label="Favorite" size={16} />}
             </div>
@@ -147,6 +144,7 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState(false);
   const approved = store.library.approvals[version.recipe_id];
+  const linkedVersions = new Map(store.library.versions.map((item) => [item.id, item.document]));
   const isFavorite = store.library.favorites.includes(version.recipe_id);
   const userPolicies = recordsOf(store.records, "policy");
   const policies = userPolicies.length ? userPolicies.map((row) => row.document) : defaultPolicies.map(([title, pattern]) => ({ title, pattern, enabled: true }));
@@ -216,6 +214,8 @@ export function RecipeDetail({ store, version, show, edit, duplicate, back, bake
             split(policy.pattern).some((pattern) => ingredient.name.toLowerCase().includes(pattern.toLowerCase())));
           return <div className="row stack compact" key={ingredient.id}><strong>{formatAmount(result)} · {ingredient.name}</strong>
             {ingredient.preparation && <p>{ingredient.preparation}</p>}
+            {ingredient.subrecipeVersionId && linkedVersions.has(ingredient.subrecipeVersionId) && <Button tone="ghost"
+              onClick={() => show(ingredient.subrecipeVersionId!)}>View {linkedVersions.get(ingredient.subrecipeVersionId)?.name}</Button>}
             {[result.warning, ...alerts.map((policy) => policy.title)].filter(Boolean).map((text) => <p key={text} className="warning">{text}</p>)}
           </div>;
           })}
@@ -261,6 +261,8 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const choices = store.library.versions.filter((item) => item.document.status === "Tested" &&
+    canBake(item.document) && store.library.approvals[item.recipe_id] === item.id);
   const patch = (value: Partial<Recipe>) => setRecipe((previous) => ({ ...previous, ...value }));
   function setDoughWeight(field: "batchGrams" | "portionGrams", value: string) {
     const next = { batchGrams: 0, portionGrams: 0, ...recipe.doughYield, [field]: number(value) ?? 0 };
@@ -309,6 +311,8 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
             <Field label="Raw dough per piece (g)"><input type="number" min="0.01" max="100000" step="any"
               required={Boolean(recipe.doughYield?.batchGrams)} value={recipe.doughYield?.portionGrams || ""}
               onChange={(event) => setDoughWeight("portionGrams", event.target.value)} /></Field>
+            <Field label="Measured full batch weight for shared recipes (g)"><input type="number" min="0.01" max="100000" step="any"
+              value={recipe.batchWeightGrams ?? ""} onChange={(event) => patch({ batchWeightGrams: number(event.target.value) })} /></Field>
           </div>
           <p>Use weights measured for this exact recipe. Include all mix-ins in the full dough weight.</p>
         </details>
@@ -350,9 +354,19 @@ export function RecipeEditor({ store, version, initialName, copy, complete, canc
             <Field label="Unit"><input value={item.unit} onChange={(event) => change({ unit: event.target.value })} placeholder="g, tsp, whole" /></Field>
             <Field label="Recipe component"><input maxLength={200} value={item.component ?? ""} placeholder="Dough, filling or frosting"
               onChange={(event) => change({ component: event.target.value })} /></Field>
+            {(choices.length > 0 || item.subrecipeVersionId) && <Field label="Use a linked recipe">
+              <select value={item.subrecipeVersionId ?? ""} onChange={(event) => change({ subrecipeVersionId: event.target.value || undefined })}>
+                <option value="">Ingredient measured from inventory</option>
+                {item.subrecipeVersionId && !choices.some((choice) => choice.id === item.subrecipeVersionId) &&
+                  <option value={item.subrecipeVersionId}>Previously linked recipe version</option>}
+                {choices.map((choice) => <option key={choice.id} value={choice.id}>{choice.document.name}</option>)}
+              </select>
+            </Field>}
             <Field label="Verified grams per unit"><input type="number" min="0.00001" step="any" value={item.gramsPerUnit ?? ""} onChange={(event) => change({ gramsPerUnit: number(event.target.value) })} /></Field>
             <Field label="Preparation"><input value={item.preparation} onChange={(event) => change({ preparation: event.target.value })} /></Field>
-          </div><Button tone="ghost" onClick={() => patch({ ingredients: recipe.ingredients.filter((ingredient) => ingredient.id !== item.id), steps: recipe.steps.map((step) => ({ ...step, ingredients: step.ingredients.filter((id) => id !== item.id) })) })}>Remove ingredient</Button></fieldset>;
+          </div>
+          {item.subrecipeVersionId && <p>Enter the amount as batches or grams. A gram amount uses the linked recipe's measured full batch weight.</p>}
+          <Button tone="ghost" onClick={() => patch({ ingredients: recipe.ingredients.filter((ingredient) => ingredient.id !== item.id), steps: recipe.steps.map((step) => ({ ...step, ingredients: step.ingredients.filter((id) => id !== item.id) })) })}>Remove ingredient</Button></fieldset>;
         })}
       </section>
       <section className="panel stack"><div className="line"><h2>Instructions</h2><Button tone="secondary" onClick={() => patch({ steps: [...recipe.steps, { id: crypto.randomUUID(), instruction: "", ingredients: [], kind: "Work" }] })}>Add step</Button></div>

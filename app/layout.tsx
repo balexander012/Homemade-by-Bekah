@@ -1,5 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { brandMetadata } from "../brand/metadata";
 import "./globals.css";
+import "./kitchen.css";
+import "./refinement.css";
+import "./notebook.css";
 
 export const metadata: Metadata = {
   title: "Homemade by Bekah",
@@ -10,7 +14,8 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Homemade by Bekah", statusBarStyle: "default" },
 };
 export const viewport: Viewport = {
-  themeColor: [{ media: "(prefers-color-scheme: light)", color: "#FAF6EC" }, { media: "(prefers-color-scheme: dark)", color: "#1C1B17" }],
+  viewportFit: "cover",
+  themeColor: [{ media: "(prefers-color-scheme: light)", color: brandMetadata.light }, { media: "(prefers-color-scheme: dark)", color: brandMetadata.dark }],
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

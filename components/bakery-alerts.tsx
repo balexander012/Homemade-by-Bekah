@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { Switch } from "./notebook/primitives";
 import { Button, message } from "./ui";
 
 const key = process.env.NEXT_PUBLIC_BAKERY_VAPID_KEY;
 
-export function BakeryAlerts({ client }: { client: SupabaseClient }) {
+export function BakeryAlerts({ client, compact = false }: { client: SupabaseClient; compact?: boolean }) {
   const [subscribed, setSubscribed] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preferences, setPreferences] = useState<string[] | null>(null);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -20,6 +22,36 @@ export function BakeryAlerts({ client }: { client: SupabaseClient }) {
       setSubscribed(Boolean(state && localStorage.getItem("bekah-order-alerts") === state.endpoint));
     }).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!key) return;
+    let active = true;
+    void client.auth.getSession().then(async ({ data }) => {
+      if (!data.session) return;
+      const response = await fetch("/api/bakery/push", { cache: "no-store",
+        headers: { Authorization: "Bearer " + data.session.access_token } });
+      if (!response.ok || !active) return;
+      const result = await response.json();
+      if (active && Array.isArray(result.preferences)) setPreferences(result.preferences);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [client]);
+
+  async function updatePreferences(events: string[]) {
+    setBusy(true); setNotice("");
+    try {
+      const { data } = await client.auth.getSession();
+      if (!data.session) throw new Error("Sign in to update order alerts.");
+      const response = await fetch("/api/bakery/push", { method: "POST", headers: {
+        Authorization: "Bearer " + data.session.access_token, "Content-Type": "application/json",
+      }, body: JSON.stringify({ action: "preferences", events }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Alert preferences could not be saved.");
+      setPreferences(result.preferences);
+      setNotice("Alert preferences saved.");
+    } catch (error) { setNotice(message(error)); }
+    finally { setBusy(false); }
+  }
 
   async function change() {
     setBusy(true); setNotice("");
@@ -54,10 +86,27 @@ export function BakeryAlerts({ client }: { client: SupabaseClient }) {
     } finally { setBusy(false); }
   }
 
-  if (!key) return null;
-  return <div className="stack">{enabled ? <div><Button tone="secondary" disabled={busy} onClick={() => void change()}>
-    {subscribed ? "Turn off order alerts on this device" : "Turn on order alerts on this device"}
-  </Button></div> : <p>On iPhone or iPad, use Safari’s Share menu to add this kitchen to your Home Screen, then open it from there to enable order alerts.</p>}
+  if (compact) return <>
+    <div className="nb-setting-row"><span><strong>New orders</strong><small>{enabled ? "Push alerts on this device" : "Push alerts require a supported, configured device"}</small></span>
+      <Switch label="New order alerts" checked={subscribed} disabled={!enabled || busy} onChange={() => void change()} /></div>
+    {notice && <p role="status" className="nb-setting-row">{notice}</p>}
+  </>;
+  if (!key) return <p className="muted">Owner order alerts are unavailable.</p>;
+  return <div className="stack">{enabled ? <div className="line">
+    <p>Order alerts {subscribed ? "on" : "off"} for this device</p>
+    <Button tone="secondary" disabled={busy} onClick={() => void change()}>
+      {subscribed ? "Turn off order alerts" : "Turn on order alerts"}
+    </Button></div> : <p>Add the kitchen to your Home Screen and open it there to get order alerts on iPhone or iPad.</p>}
+    {preferences && <details><summary>Choose order alerts</summary>
+      <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        void updatePreferences(new FormData(event.currentTarget).getAll("event").map(String));
+      }}>
+        {[["paid", "New paid order"], ["pickup_changed", "Pickup time changed"], ["canceled", "Pickup canceled"]].map(([value, label]) =>
+          <label key={value} className="line"><input name="event" value={value} type="checkbox" defaultChecked={preferences.includes(value)} />{label}</label>)}
+        <div><Button type="submit" tone="secondary" disabled={busy}>Save alert preferences</Button></div>
+      </form>
+    </details>}
     {notice && <p role="status">{notice}</p>}
   </div>;
 }

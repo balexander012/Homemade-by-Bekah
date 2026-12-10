@@ -38,7 +38,7 @@ export async function decode(blob: Blob): Promise<ImageBitmap | HTMLImageElement
     } finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
   }
 }
-const size = (image: ImageBitmap | HTMLImageElement) => ({ w: "naturalWidth" in image ? image.naturalWidth : image.width, h: "naturalHeight" in image ? image.naturalHeight : image.height });
+const size = (image: ImageBitmap | HTMLImageElement | HTMLCanvasElement) => ({ w: "naturalWidth" in image ? image.naturalWidth : image.width, h: "naturalHeight" in image ? image.naturalHeight : image.height });
 
 function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
@@ -58,17 +58,18 @@ export function rotated(image: ImageBitmap | HTMLImageElement | HTMLCanvasElemen
   ctx.drawImage(image, -w / 2, -h / 2);
   return c;
 }
-// The 16:9 frame: cover the frame, then zoom and move the center point. Never stretches.
-export function cropRect(w: number, h: number, crop: Crop) {
-  const scale = Math.max(16 / w, 9 / h) * crop.zoom;
-  const cw = Math.min(w, 16 / scale), ch = Math.min(h, 9 / scale);
+// Cover the frame, then zoom and move the center point without stretching.
+export function cropRect(w: number, h: number, crop: Crop, frame: readonly [number, number] = [16, 9]) {
+  const [frameWidth, frameHeight] = frame;
+  const scale = Math.max(frameWidth / w, frameHeight / h) * crop.zoom;
+  const cw = Math.min(w, frameWidth / scale), ch = Math.min(h, frameHeight / scale);
   const left = Math.min(Math.max(crop.x * w - cw / 2, 0), w - cw);
   const top = Math.min(Math.max(crop.y * h - ch / 2, 0), h - ch);
   return { left, top, cw, ch };
 }
-export function drawCard(source: HTMLCanvasElement, crop: Crop, width: number) {
-  const { left, top, cw, ch } = cropRect(source.width, source.height, crop);
-  const { c, ctx } = canvas(width, (width * 9) / 16);
+export function drawCard(source: HTMLCanvasElement, crop: Crop, width: number, frame: readonly [number, number] = [16, 9]) {
+  const { left, top, cw, ch } = cropRect(source.width, source.height, crop, frame);
+  const { c, ctx } = canvas(width, width * frame[1] / frame[0]);
   ctx.drawImage(source, left, top, cw, ch, 0, 0, c.width, c.height);
   return c;
 }
@@ -80,14 +81,25 @@ async function encode(c: HTMLCanvasElement, quality: number): Promise<Blob> {
   return jpeg;
 }
 // Re-encoding through a canvas drops EXIF and location metadata.
+function normalizedSource(image: ImageBitmap | HTMLImageElement | HTMLCanvasElement) {
+  const { w, h } = size(image);
+  const ratio = Math.min(1, 2048 / Math.max(w, h));
+  const { c, ctx } = canvas(w * ratio, h * ratio);
+  ctx.drawImage(image, 0, 0, c.width, c.height);
+  return c;
+}
+
 export async function render(image: ImageBitmap | HTMLImageElement, crop: Crop): Promise<Rendered> {
   const turned = rotated(image, crop.rotation);
-  const longest = Math.max(turned.width, turned.height);
-  const ratio = Math.min(1, 2048 / longest);
-  const { c: fullCanvas, ctx } = canvas(turned.width * ratio, turned.height * ratio);
-  ctx.drawImage(turned, 0, 0, fullCanvas.width, fullCanvas.height);
+  const fullCanvas = normalizedSource(turned);
   const [full, card, thumb] = await Promise.all([encode(fullCanvas, 0.86), encode(drawCard(turned, crop, 1920), 0.84), encode(drawCard(turned, crop, 640), 0.8)]);
   return { full, card, thumb, width: fullCanvas.width, height: fullCanvas.height, type: full.type === "image/webp" ? "image/webp" : "image/jpeg" };
+}
+
+export async function renderPrivateSource(image: ImageBitmap | HTMLImageElement) {
+  const source = normalizedSource(image);
+  const [full, thumb] = await Promise.all([encode(source, 0.86), encode(drawCard(source, defaultCrop, 480, [1, 1]), 0.8)]);
+  return { full, thumb, width: source.width, height: source.height };
 }
 export async function sha256(blob: Blob) {
   const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());

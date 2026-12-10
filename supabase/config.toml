@@ -1,5 +1,5 @@
-project_id = "homemade-by-bekah"
+project_id = "homemade-by-bekah-automation"
 
-[auth]
-site_url = "http://localhost:3000"
-enable_signup = false
+[functions.bakery-automation]
+# Square and Resend authenticate with provider signatures. Cron authenticates with a scoped bearer secret.
+verify_jwt = false

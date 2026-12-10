@@ -1,0 +1,133 @@
+/* Homemade by Bekah: tokens added by the December 2026 redesign.
+   Load after brand/tokens.css. Values match design-source/*.dc.html exactly. */
+
+:root {
+  /* Neutrals and lines */
+  --divider-soft: #ECE4D3;   /* row separators inside lists */
+  --ink-400: #8F877A;        /* chart labels, input borders */
+  --ink-500: #7A7266;        /* inactive tab bar items */
+  --switch-off: #D6CDBB;
+
+  /* Tints */
+  --honey-100: #F6EEDC;      /* warm callouts, margin-under-75% pill */
+  --honey-200: #E8D3A0;      /* text and sparkline on the profit card */
+  --honey-300: #F3E2B8;      /* "kept" badge text */
+  --slate-100: #EEF1F2;      /* info pill background */
+  --danger-100: #F3DDD6;     /* margin-under-50% pill */
+
+  /* Chart-only accent */
+  --berry-500: #A65F6E;
+
+  /* Chart palette, fixed order */
+  --chart-1: #5E6B3C; /* profit, sales, sourdough */
+  --chart-2: #B88A3E; /* ingredients, cinnamon rolls */
+  --chart-3: #6B4A33; /* packaging, chocolate chip */
+  --chart-4: #45606B; /* card fees */
+  --chart-5: #A65F6E; /* birthday cake cookies */
+  --chart-6: #7A8B5A;
+  --chart-7: #9C7A55;
+
+  /* Profit hero */
+  --profit-gradient: linear-gradient(135deg, #4A5530 0%, #5E6B3C 60%, #6E7A4C 100%);
+
+  /* Kitchen Dark */
+  --dark-bg: #1C1B17;
+  --dark-surface: #26241F;
+  --dark-surface-raised: #2E2B25;
+  --dark-border: #3D3930;
+  --dark-text: #F3EEE3;
+  --dark-text-2: #C7BFB0;
+  --dark-olive: #B7C08F;
+  --dark-link: #C9D1A4;
+  --dark-warn: #D9AE5C;
+
+  /* Radii */
+  --radius-nav: 10px;
+  --radius-input: 12px;
+  --radius-card: 14px;
+  --radius-card-lg: 18px;
+  --radius-pill: 999px;
+
+  /* Shadows */
+  --shadow-float: 0 6px 16px rgba(74, 85, 48, .25);
+  --shadow-lift: 0 8px 24px rgba(43, 39, 33, .10);
+
+  /* Motion */
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --dur-fast: .12s;
+  --dur-base: .18s;
+  --dur-page: .3s;
+
+  /* Type scale: regular (iPad, Mac) */
+  --fs-h1: 38px;
+  --fs-group: 18px;
+  --fs-row: 15px;
+  --fs-sub: 13px;
+  --fs-qty: 20px;
+  --fs-time: 16px;
+  --fs-stat: 26px;
+  --fs-stat-label: 11.5px;
+  --row-h: 46px;
+  --page-pad: 28px 34px 34px;
+  --section-gap: 20px;
+}
+
+/* Compact (iPhone). Set data-compact on the app shell, or use the container query below. */
+[data-compact="true"] {
+  --fs-h1: 27px;
+  --fs-group: 17px;
+  --fs-row: 14.5px;
+  --fs-sub: 12.5px;
+  --fs-qty: 18px;
+  --fs-time: 15px;
+  --fs-stat: 22px;
+  --fs-stat-label: 10.5px;
+  --row-h: 44px;
+  --page-pad: 14px 16px 24px;
+  --section-gap: 18px;
+}
+
+/* Shared behaviour classes used across the designs */
+.hb-tap { transition: background-color var(--dur-base) ease, box-shadow var(--dur-base) ease, transform var(--dur-fast) ease; }
+.hb-tap:active { transform: scale(.97); }
+@media (hover: hover) {
+  .hb-row:hover, .hb-nav:hover { background-color: var(--linen-100); }
+  .hb-card:hover { box-shadow: var(--shadow-lift); transform: translateY(-2px); }
+}
+.hb-page { animation: hb-in var(--dur-page) var(--ease-out); }
+@keyframes hb-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.hb-scroll { scroll-behavior: smooth; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.hb-scroll::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .hb-page { animation: none; }
+  .hb-tap, .hb-card { transition: none; }
+  .hb-tap:active, .hb-card:hover { transform: none; }
+}
+
+:root {
+  --notebook-dark-hover: color-mix(in srgb, var(--dark-olive) 8%, var(--dark-surface));
+  --notebook-raise: color-mix(in srgb, var(--ink-900) 8%, transparent);
+  --notebook-focus: var(--focus-ring);
+  --notebook-knob-shadow: 0 1px 3px color-mix(in srgb, var(--ink-900) 20%, transparent);
+  --notebook-tint-2: #EFE3CF;
+  --notebook-tint-3: #E6DCC8;
+  --notebook-tint-4: #F1E3DA;
+  --notebook-dashed-border: #B8AE9C;
+  --notebook-cream: #FAF6EC;
+  --notebook-on-olive: var(--notebook-cream);
+}
+
+:root[data-theme="dark"], [data-kitchen-theme="dark"] {
+  --notebook-on-olive: var(--dark-bg);
+  --divider-soft: var(--dark-border);
+  --honey-100: color-mix(in srgb,var(--dark-warn) 16%,var(--dark-surface));
+  --slate-100: color-mix(in srgb,var(--status-info) 14%,var(--dark-surface));
+  --danger-100: color-mix(in srgb,var(--status-danger) 16%,var(--dark-surface));
+  --chart-1: var(--dark-olive);
+  --chart-2: var(--dark-warn);
+  --chart-3: var(--walnut-600);
+  --chart-4: var(--status-info);
+  --notebook-tint-2: color-mix(in srgb,var(--dark-warn) 10%,var(--dark-surface));
+  --notebook-tint-3: color-mix(in srgb,var(--walnut-600) 14%,var(--dark-surface));
+  --notebook-tint-4: color-mix(in srgb,var(--status-danger) 10%,var(--dark-surface));
+}

@@ -1,3 +1,6 @@
+import { bakeryFeatureEnabled } from "@/lib/deployment-config";
+import { after } from "next/server";
+import { confirmMarketingConsent, durableConsent, requestMarketingConsent, runMarketingConsent } from "@/lib/bakery-marketing-consent";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { appOrigin, mailConfig, messageHtml, resend, ResendError, subscribeSegment } from "@/lib/bakery-mail";
@@ -9,8 +12,16 @@ const formToken = z.string().regex(/^[0-9a-f]{64}$/);
 const htmlHeaders = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" };
 
+export const maxDuration = 60;
+function kickConsentQueue() {
+  after(async () => {
+    try { await runMarketingConsent(Date.now() + 35000); }
+    catch { console.error("Bakery consent reconciliation will retry."); }
+  });
+}
+
 function signupEnabled() {
-  if (process.env.BAKERY_ENABLE_SUBSCRIPTIONS !== "1")
+  if (!bakeryFeatureEnabled("SUBSCRIPTIONS"))
     throw new IntegrationError("Order alerts are not accepting signups right now.", 503);
 }
 
@@ -21,7 +32,7 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   const parsed = formToken.safeParse(new URL(request.url).searchParams.get("token"));
-  if (!parsed.success || process.env.BAKERY_ENABLE_SUBSCRIPTIONS !== "1")
+  if (!parsed.success || !bakeryFeatureEnabled("SUBSCRIPTIONS"))
     return new Response(messageHtml("Link unavailable", "<p>Request a fresh link from the bakery website.</p>"), { headers: htmlHeaders, status: 400 });
   const body = `<form method="post" action="/api/bakery/subscribe"><input type="hidden" name="token" value="${parsed.data}"><button type="submit">Confirm my email subscription</button></form>`;
   return new Response(messageHtml("Confirm order alerts", body), { headers: htmlHeaders });
@@ -37,6 +48,11 @@ export async function POST(request: Request) {
     if (contentType.startsWith("application/x-www-form-urlencoded")) {
       if (origin !== appOrigin()) throw new IntegrationError("Open the confirmation link on the bakery app.", 403);
       const token = formToken.parse(new URLSearchParams(body).get("token"));
+      if (durableConsent() && await confirmMarketingConsent(token, origin)) {
+        kickConsentQueue();
+        return new Response(messageHtml("Email confirmed", "<p>Your choice was saved. You can unsubscribe from any order announcement.</p>"),
+          { headers: htmlHeaders });
+      }
       const email = await bakeryRpc<string | null>("bakery_subscription_confirm", { p_hash: hash(token) });
       if (!email) return new Response(messageHtml("Link already used or expired", "<p>Request a fresh link from the bakery website.</p>"), { headers: htmlHeaders, status: 400 });
       const segment = subscribeSegment();
@@ -55,6 +71,10 @@ export async function POST(request: Request) {
     if (!origin || origin !== storefrontOrigin() || !contentType.startsWith("application/json"))
       throw new IntegrationError("Sign up from the bakery website.", 403);
     const { email } = z.object({ email: z.email().max(254).transform((value) => value.trim().toLowerCase()), consent: z.literal(true) }).parse(JSON.parse(body));
+    if (durableConsent()) {
+      if (await requestMarketingConsent(email, origin)) kickConsentQueue();
+      return Response.json({ message: "Check your inbox for a confirmation link. If you recently requested one, use the earlier email." }, { headers });
+    }
     const { key, from, replyTo } = mailConfig();
     subscribeSegment();
     const token = randomBytes(32).toString("hex");
