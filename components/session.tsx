@@ -11,7 +11,7 @@ import { RecipeImage } from "./recipe-photos";
 
 const modeHelp: Record<string, string> = {
   "Sequential": "One recipe at a time. Best for new or tricky recipes.",
-  "Smart Baking": "Suggests the next task while doughs chill and ovens heat.",
+  "Smart Baking": "Coordinates recipe steps, timers and oven space.",
   "Side-by-Side": "Two or three recipes on screen at once.",
 };
 

@@ -66,7 +66,7 @@ hr { border-color: var(--line-200); }
 .field > :is(input, select, textarea) { font-weight: 400; max-width: 100%; min-width: 0; width: 100%; }
 .row { border-top: 1px solid var(--line-200); padding: var(--space-3) 0; }
 .check { display: flex; min-height: var(--touch-app); gap: var(--space-3); align-items: center; cursor: pointer; }
-.check:has(:checked) > span { color: var(--ink-600); text-decoration: line-through; }
+.check:not(.order-selection):has(:checked) > span { color: var(--ink-600); text-decoration: line-through; }
 .calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0,1fr)); gap: 3px; }
 .calendar-grid > span { font-size: .9rem; text-align: center; }
 .calendar-grid button { min-height: 72px; padding: 6px; border: 1px solid var(--line-200); text-align: left; border-radius: var(--radius-md); background: var(--paper-0); overflow: hidden; }

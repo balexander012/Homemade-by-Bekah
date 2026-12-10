@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChefHat, Clock3, ListChecks, Play, RotateCcw, Timer, Volume2 } from "lucide-react";
 import { clearBakingSession, currentSteps, formatAmount, measuredDoughTarget, modes, nextStep, ovenBlocked, restoreBakingSession, scale, scaleBakeIngredient, sharedRecipePrep, timerTime, type Entry, type Session } from "@/lib/domain";
 import type { WorkspaceStore } from "@/lib/use-workspace";
+import { pickupLabel } from "@/lib/bakery-orders";
 import { cakePanLabel } from "@/lib/cake-scaling";
 import { Checkbox, ListRow, PageHeader, Pill, SectionLabel, StatusDot } from "./notebook/primitives";
 import { Button, Field, Heading, message } from "./ui";
@@ -13,8 +14,8 @@ import { SideBySideSteps } from "./side-by-side";
 
 type View = "steps" | "prep" | "overview" | "finish";
 
-export function BakeLanding({ sessions, now, start, resume, store }: {
-  sessions: Entry<"session">[]; now: number; start: () => void; resume: (id: string) => void; store: WorkspaceStore;
+export function BakeLanding({ sessions, now, start, resume, store, smartStart }: {
+  sessions: Entry<"session">[]; now: number; start: () => void; resume: (id: string) => void; store: WorkspaceStore; smartStart?: () => void;
 }) {
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -66,7 +67,8 @@ export function BakeLanding({ sessions, now, start, resume, store }: {
     </div>;
   };
   return <div className="stack bake-landing">
-    <PageHeader title="Bake" eyebrow={active.reduce((total, item) => total + item.document.recipes.length, 0) + " recipes in progress"} action={<Pill onClick={start}>New baking session</Pill>} />
+    <PageHeader title="Bake" eyebrow={active.reduce((total, item) => total + item.document.recipes.length, 0) + " recipes in progress"} action={<div className="actions">{smartStart && <Pill onClick={smartStart}>Start Smart Baking</Pill>}
+      <Pill tone={smartStart ? "secondary" : "primary"} onClick={start}>New baking session</Pill></div>} />
     {(visible.length > 0 || managing) && <div className="bake-manage-bar">
       <p className="muted">{visible.length} saved {visible.length === 1 ? "session" : "sessions"}</p>
       <Button tone="secondary" onClick={() => { if (managing) stopManaging(); else setManaging(true); }}>
@@ -147,7 +149,12 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
   const active = session.status === "Active";
   const recipeSteps = currentSteps(session, versions, now);
   const suggested = nextStep(session, versions, now);
+  const smart = session.mode === "Smart Baking";
   const focused = recipeSteps.find((item) => item.version.id === session.focusVersionId) ?? suggested ?? recipeSteps[0];
+  const focusedBlocked = Boolean(focused && ovenBlocked(session, recipeSteps, focused));
+  const targetTemperature = focused?.step.kind === "Oven" ? focused.step.temperature : undefined;
+  const canPreheat = Boolean(smart && targetTemperature && !focused?.timer && !focusedBlocked &&
+    session.oven.phase === "Available" && session.oven.temperature !== targetTemperature);
   const measuredYield = focused?.version.document.doughYield;
   const doughTarget = focused?.progress.target ? measuredDoughTarget(measuredYield, focused.progress.target) : null;
   const focusedStepKey = focused ? focused.version.id + ":" + focused.step.id : null;
@@ -194,14 +201,14 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
   const togglePrep = (key: string) => save({ prepared: session.prepared.includes(key) ?
     session.prepared.filter((item) => item !== key) : [...session.prepared, key] });
   const startTimer = () => {
-    if (!focused) return;
+    if (!focused || focused.waiting || focusedBlocked || canPreheat) return;
     const minutes = Number(timerMinutes || focused.step.minutes || 0);
     if (!Number.isFinite(minutes) || minutes < 0.01 || minutes > 10080) {
       setError("Enter a timer between 0.01 and 10,080 minutes."); return;
     }
     sound();
     const start = Date.now();
-    save({ timers: [...session.timers, { id: crypto.randomUUID(), versionId: focused.version.id,
+    save({ focusVersionId: smart ? undefined : session.focusVersionId, timers: [...session.timers, { id: crypto.randomUUID(), versionId: focused.version.id,
       stepId: focused.step.id, label: focused.version.document.name + " · Step " +
         (focused.version.document.steps.indexOf(focused.step) + 1), start,
       deadline: start + Math.round(minutes * 60000), cancelled: false }] });
@@ -273,16 +280,32 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           {modes.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
         </select></Field>
         <p>{session.mode === "Side-by-Side" ? "Both recipes are shown together, with independent steps and timers." :
-          "Switch to Side-by-Side to work on both recipes at once."}</p>
+          smart ? "Follow the suggested step. Starting a rest, bake or cooling timer makes the next available recipe appear." :
+            "Switch to Smart Baking to coordinate these recipes."}</p>
       </div>}
       {session.mode === "Side-by-Side" && session.recipes.length > 1
         ? <SideBySideSteps session={session} versions={versions} now={now} active={active}
             sound={sound} save={save}/>
         : <>
+      {smart && recipeSteps.length > 0 && <section className="panel stack compact" aria-label="Smart Baking plan">
+        <div className="line">
+          <strong>{suggested?.timer ? suggested.waiting ? "Waiting for the next timer" : "Check the timer" :
+            suggested && !ovenBlocked(session, recipeSteps, suggested) ? "Suggested next" : "Waiting for the oven"}</strong>
+          {session.smartPlan && <small>Finish goal · {pickupLabel(session.smartPlan.finish)}</small>}
+        </div>
+        {suggested && <p>{suggested.version.document.name}{suggested.waiting && suggested.timer ?
+          " · " + timerTime(suggested.timer.deadline - now) + " remaining" : ""}</p>}
+        {active && session.oven.phase === "Preheating" && <div className="actions">
+          <span>Preheating{session.oven.temperature ? " to " + session.oven.temperature + " °F" : ""}</span>
+          <Button tone="secondary" onClick={() => save({ oven: { ...session.oven, phase: "Available" } })}>Oven ready</Button>
+        </div>}
+        {session.focusVersionId && <Button tone="ghost" onClick={() => { setFocus(""); }}>Follow plan</Button>}
+      </section>}
       {recipeSteps.length > 1 && <div className="bake-recipe-switch" aria-label="Choose active recipe">
         {recipeSteps.map((item) => <button type="button" key={item.version.id}
           aria-pressed={focused?.version.id === item.version.id} onClick={() => setFocus(item.version.id)}>
-          {item.version.document.name}<span>{item.progress.completed.length}/{item.version.document.steps.length}</span></button>)}
+          {item.version.document.name}<span>{smart && item.timer ? item.waiting ? timerTime(item.timer.deadline - now) : "Check timer" :
+            smart && ovenBlocked(session, recipeSteps, item) ? "Oven busy" : item.progress.completed.length + "/" + item.version.document.steps.length}</span></button>)}
       </div>}
       {focused ? <article className="bake-current-step" ref={stepCardRef}>
         <div className="bake-step-meta">
@@ -300,7 +323,7 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           {focused.step.temperature && focused.step.minutes ? " · " : ""}
           {focused.step.minutes ? focused.step.minutes + " minutes" : ""}</p>}
         {focused.progress.target && focused.step.kind === "Oven" && <p className="notice warning">Batch size was changed. Check pan capacity and baking time.</p>}
-        {ovenBlocked(session, recipeSteps, focused) && <p className="notice warning">Oven status needs attention. Check the oven before starting this step.</p>}
+        {focusedBlocked && <p className="notice warning">Oven status needs attention. Check the oven before starting this step.</p>}
         {focused.waiting && focused.timer && <p className="bake-waiting"><Clock3 size={20} aria-hidden="true"/> Waiting on timer · {timerTime(focused.timer.deadline - now)}</p>}
         {focused.version.document.ingredients.filter((ingredient) => focused.step.ingredients.includes(ingredient.id)).length > 0 && <div className="bake-step-ingredients">
           <h3>For this step</h3>
@@ -332,15 +355,20 @@ export function FocusedBakingSession({ entry, store, now, photos, sound, audioRe
           <Field label="Timer minutes"><input type="number" min="0.01" max="10080" step="any" inputMode="decimal"
             placeholder={focused.step.minutes ? String(focused.step.minutes) : "Minutes"} value={timerMinutes}
             onChange={(event) => setTimerMinutes(event.target.value)} /></Field>
-          <Button tone="secondary" onClick={startTimer}>Start timer</Button>
+          <Button tone="secondary" disabled={Boolean(focused.timer) || focusedBlocked || canPreheat} onClick={startTimer}>Start timer</Button>
           <Button tone="ghost" onClick={() => setTimerSetupOpen(false)} aria-label="Close timer setup">Cancel</Button>
         </div>}
         <div className="bake-action-buttons">
           <Button tone="ghost" disabled={!focused.progress.completed.length} onClick={() => undo(focused.version.id)}>
             <RotateCcw size={17}/> Undo</Button>
-          <Button tone="secondary" onClick={() => setTimerSetupOpen(!timerSetupOpen)} aria-expanded={timerSetupOpen}>
+          <Button tone="secondary" disabled={Boolean(focused.timer) || focusedBlocked || canPreheat} onClick={() => setTimerSetupOpen(!timerSetupOpen)} aria-expanded={timerSetupOpen}>
             <Timer size={17}/> Set timer</Button>
-          <Button onClick={completeStep}>Complete step <Check size={18}/></Button>
+          {canPreheat && <Button tone="secondary" onClick={() => save({
+            oven: { ...session.oven, temperature: targetTemperature, phase: "Preheating" }, focusVersionId: undefined,
+          })}>Preheat to {targetTemperature} °F</Button>}
+          {smart && focused.step.kind !== "Work" && focused.step.minutes && !focused.timer && !canPreheat &&
+            <Button tone="secondary" disabled={focusedBlocked} onClick={startTimer}>Start {focused.step.minutes} min timer</Button>}
+          <Button onClick={completeStep} disabled={smart && (focusedBlocked || canPreheat)}>Complete step <Check size={18}/></Button>
         </div>
       </div>}
         </>}

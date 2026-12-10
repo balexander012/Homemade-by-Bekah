@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { z } from "zod";
+import { buildBakeSchedule } from "./bake-schedule";
 
 export const zone = "America/New_York";
 export const date = z.iso.date().refine((value) => value >= "1900-01-01" && value < "2200-01-01", "Use a planning date between 1900 and 2199.");
@@ -94,6 +95,7 @@ export const feedbackSchema = z.object({
 export const sessionSchema = z.object({
   title: short, date, eventId: uuid.optional(), productionBatchId: uuid.optional(), focusVersionId: uuid.optional(), mode: z.enum(modes), status: z.enum(["Active", "Completed"]), cleared: z.boolean().optional(),
   recipes: z.array(selectionSchema.extend({ completed: z.array(uuid).max(100) })).min(1).max(20),
+  smartPlan: z.object({ finish: z.iso.datetime(), orderIds: z.array(uuid).max(500) }).optional(),
   timers: z.array(timerSchema).max(300), prepared: z.array(z.string().max(1000)).max(3000),
   feedback: z.record(uuid, feedbackSchema), heroPhotos: z.record(uuid, uuid).optional(), shots: z.record(uuid, z.record(z.string().max(200), z.enum(shotStatuses))),
   oven: z.object({ phase: z.enum(["Available", "Preheating", "Occupied"]), temperature: z.number().int().min(75).max(650).optional(), notes }),
@@ -363,14 +365,23 @@ export function ovenBlocked(session: Session, rows: CurrentStep[], row: CurrentS
   const differentBatchInOven = rows.some((item) => item.version.id !== row.version.id && item.step.kind === "Oven" && item.timer);
   return differentBatchInOven ||
     (session.oven.phase === "Occupied" && !row.timer) ||
-    (session.oven.phase === "Preheating" && session.oven.temperature !== row.step.temperature);
+    (session.oven.phase === "Preheating" && (session.mode === "Smart Baking" || session.oven.temperature !== row.step.temperature));
 }
 
 export function nextStep(session: Session, versions: Version[], now: number) {
   const steps = currentSteps(session, versions, now);
   if (session.mode !== "Smart Baking") return steps[0];
-  const timedOut = steps.find((row) => row.timer && !row.waiting);
-  return timedOut ?? steps.find((row) => !row.waiting && !ovenBlocked(session, steps, row)) ?? steps[0];
+  const timedOut = steps.filter((row) => row.timer && !row.waiting)
+    .sort((a, b) => a.timer!.deadline - b.timer!.deadline)[0];
+  const ready = steps.filter((row) => !row.waiting && !ovenBlocked(session, steps, row));
+  if (timedOut || ready.length < 2) return timedOut ?? ready[0] ??
+    steps.filter((row) => row.timer).sort((a, b) => a.timer!.deadline - b.timer!.deadline)[0] ?? steps[0];
+  const schedule = buildBakeSchedule(session.recipes, versions);
+  for (const task of schedule.tasks) {
+    const row = ready.find(({ version, step }) => version.id === task.versionId && step.id === task.step.id);
+    if (row) return row;
+  }
+  return ready[0];
 }
 
 // Do not surface historic QA sessions as real baking production.

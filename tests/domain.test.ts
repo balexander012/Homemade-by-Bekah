@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addDays, blankRecipe, clearBakingSession, currentSteps, isLaunchCheckSession, easternDate, easternTimeExists, eventSchema, formatAmount, newSession, nextStep, occurs, recipeInputs, recipeSchema, restoreBakingSession, scale, scaleBakeIngredient, sharedIngredients, sharedRecipePrep, sessionSchema, type Entry, type Ingredient, type Version } from "../lib/domain";
 import { batterPerPan, roundCakeBatchFactor, roundCakeSource } from "../lib/cake-scaling";
+import { buildBakeSchedule } from "../lib/bake-schedule";
 import { generatedTasks, planTasks } from "../lib/plan";
 
 const id = () => crypto.randomUUID();
@@ -158,6 +159,30 @@ describe("guided baking", () => {
     session.recipes[1].completed.push(b.document.steps[0].id);
     session.timers.push({ id: id(), versionId: a.id, stepId: a.document.steps[1].id, start: now, deadline: now + 600000, label: "Bake A", cancelled: false });
     expect(nextStep(session, versions, now)?.version.id).toBe(c.id);
+  });
+  it("plans a long proof first and fits a shorter bake around one oven with different temperatures", () => {
+    const long = cookie("Bread", 425);
+    const short = cookie("Cookies", 350);
+    long.document.steps[0].minutes = 120;
+    for (const version of [long, short]) version.document.steps.push({
+      id: id(), instruction: "Cool", kind: "Cool", minutes: 25, ingredients: [],
+    });
+    const batches = [short, long].map(({ id }) => ({ versionId: id, target: null }));
+    const result = buildBakeSchedule(batches, [short, long]);
+    expect(result.tasks[0].name).toBe("Bread");
+    const bake = result.tasks.filter(({ step }) => step.kind === "Oven");
+    expect(bake[0].end).toBeLessThanOrEqual(bake[1].start - bake[1].setup);
+    expect(bake.map(({ setup }) => setup)).toEqual([15, 15]);
+    expect(result.minutes).toBeLessThan(120 + 10 + 10 + 10 + 25 + 25 + 30);
+    short.document.steps[1].temperature = 425;
+    const sameTemperature = buildBakeSchedule(batches, [short, long]).tasks.filter(({ step }) => step.kind === "Oven");
+    expect(sameTemperature[0].end).toBe(sameTemperature[1].start);
+    expect(sameTemperature[1].setup).toBe(0);
+    const session = newSession("Order bake", "2026-12-11", batches);
+    session.mode = "Smart Baking";
+    expect(nextStep(session, [short, long], 0)?.version.id).toBe(long.id);
+    long.document.steps[0].minutes = undefined;
+    expect(buildBakeSchedule(batches, [short, long]).untimed).toEqual(["Bread"]);
   });
   it("prevents incomplete reference recipes from becoming baking-ready", () => {
     expect(recipeSchema.safeParse({ ...blankRecipe("Reference"), status: "Ready for Testing" }).success).toBe(false);

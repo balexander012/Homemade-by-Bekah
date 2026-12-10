@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { addDays, blankRecipe, easternDate } from "../../lib/domain";
+import { addDays, blankRecipe, easternDate, type Step } from "../../lib/domain";
 import { compareMoneyPeriods, type PaidCostOrder } from "../../lib/notebook-costs";
 
 const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
@@ -22,7 +22,7 @@ const recipes = ["Classic sandwich loaf","Cinnamon rolls","Chocolate chip cookie
   document: { ...blankRecipe(name), status: "Tested", category: ["Sourdough","Cinnamon rolls and sweet rolls","Cookies","Cakes"][index],
     yieldLow: index ? 12 : 2, yieldUnit: index ? "pieces" : "loaves",
     equipment: ["Digital scale", "Mixing bowl"], ingredients: [{ id: butter, name: "Unsalted butter", quantity: 115, unit: "g", preparation: "" }],
-    steps: [{ id: step, instruction: "Weigh the butter and let it soften before mixing.", kind: "Work", ingredients: [butter] }] },
+    steps: [{ id: step, instruction: "Weigh the butter and let it soften before mixing.", kind: "Work" as const, ingredients: [butter] }] },
 }));
 const windowId = id(30);
 const availability = { open: true, id: windowId, slots: [pickup], variants: [{ id: "loaf", label: "Classic sandwich loaf", price: 1800, available: true }],
@@ -54,7 +54,12 @@ function dashboard(picked: boolean) {
     scheduledEmail: [{ window: windowId, kind: "orders_closing", sendAt: availability.closesAt, state: "pending" }],
     availability };
 }
-async function fixture(page: Page, theme: "light" | "dark" = "light") {
+type FixtureRecipe = (typeof recipes)[number];
+type SmartFixture = {
+  recipes: (Omit<FixtureRecipe, "document"> & { document: Omit<FixtureRecipe["document"], "steps"> & { steps: Step[] } })[];
+  orders: (typeof orderRow)[];
+};
+async function fixture(page: Page, theme: "light" | "dark" = "light", bake?: SmartFixture) {
   let writes = 0;
   let picked = false;
   const time = Date.now();
@@ -65,18 +70,35 @@ async function fixture(page: Page, theme: "light" | "dark" = "light") {
       refresh_token: "fixture-refresh", token_type: "bearer", expires_at: exp, expires_in: 3600, user }));
     localStorage.setItem("bekah-theme",theme);
   },{ user, theme });
-  const workspaceRecords = [{ id: session, kind: "session", revision: 1, document: {
+  const workspaceRecords: { id: string; kind: string; revision: number; document: unknown }[] = [{ id: session, kind: "session", revision: 1, document: {
     title: "Morning bake", date: today, status: "Active", mode: "Sequential", focusVersionId: version,
     recipes: [{ versionId: version, target: 2, completed: [] }],
     timers: [{ id: id(23), versionId: version, stepId: step, label: "Rolls proofing", start: time, deadline: time + 1_100_000, cancelled: false }],
     prepared: [], feedback: {}, shots: {}, oven: { phase: "Available", notes: "" },
   } },{ id: task, kind: "task", revision: 1, document: { title: "Check flour stock", date: today, status: "Open", section: "Preparation" } }];
   await page.route("http://127.0.0.1:3199/**", async (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    if (path.endsWith("/planner_records") && request.method() === "POST") {
+      const { id, kind, document } = request.postDataJSON();
+      const row = { id, kind, document, revision: 0 };
+      workspaceRecords.push(row);
+      await route.fulfill({ json: row, headers });
+      return;
+    }
+    if (path.endsWith("/planner_records") && request.method() === "PATCH") {
+      const id = url.searchParams.get("id")?.slice(3);
+      const row = workspaceRecords.find((entry) => entry.id === id);
+      if (row) Object.assign(row, request.postDataJSON());
+      await route.fulfill({ json: row ?? null, headers });
+      return;
+    }
     const data = path.endsWith("/workspaces") ? [{ id: workspace, name: "Test kitchen" }] :
-      path.endsWith("/planner_records") ? workspaceRecords : path.endsWith("/recipe_versions") ? recipes :
-      path.endsWith("/recipe_approvals") ? recipes.map(({ id, recipe_id }) => ({ recipe_id, version_id: id })) : path.endsWith("/user") ? user : [];
-    await route.fulfill({ json: data, headers: { "Access-Control-Allow-Origin": "*" } });
+      path.endsWith("/planner_records") ? workspaceRecords : path.endsWith("/recipe_versions") ? bake?.recipes ?? recipes :
+      path.endsWith("/recipe_approvals") ? (bake?.recipes ?? recipes).map(({ id, recipe_id }) => ({ recipe_id, version_id: id })) : path.endsWith("/user") ? user : [];
+    await route.fulfill({ json: data, headers });
   });
   await page.route("**/api/bakery/**", async (route) => {
     const req = route.request();
@@ -84,7 +106,9 @@ async function fixture(page: Page, theme: "light" | "dark" = "light") {
     const endpoint = url.pathname.split("/").at(-1);
     if (endpoint === "dashboard") {
       if (req.method() === "POST" && req.postDataJSON()?.action === "pickup") { writes++; picked = true; }
-      await route.fulfill({ json: dashboard(picked) });
+      const snapshot = dashboard(picked);
+      if (bake) snapshot.data.orders = bake.orders;
+      await route.fulfill({ json: snapshot });
     } else if (endpoint === "orders") {
       const row = { ...orderRow, picked_up_at: picked ? pickup : null };
       await route.fulfill({ json: url.searchParams.has("id") ? { order: { ...row, email: "order@example.test",
@@ -279,6 +303,53 @@ test("Orders keeps a single filter, puts search in the wide header and selects a
   await page.getByRole("button", { name: "New", exact: true }).click();
   await expect(page.getByText("No orders match these filters.")).toBeVisible();
   await expect(page.getByText("1 open order", { exact: true })).toBeVisible();
+});
+
+test("Smart Baking starts from selected orders and switches recipes during proofing", async ({ page }) => {
+  const booked = [
+    { ...orderRow, buyer: "Bread pickup", kitchen_state: "confirmed" },
+    { ...orderRow, id: id(210), buyer: "Roll pickup", kitchen_state: "confirmed", production: [],
+      items: [{ ...orderRow.items[0], id: "roll", label: "Cinnamon rolls", quantity: 2,
+        mapping: { ...mapping, parts: [{ versionId: recipes[1].id, units: 1 }] } }] },
+    { ...orderRow, id: id(211), buyer: "Ready pickup", production: [] },
+    { ...orderRow, id: id(212), buyer: "Unmapped pickup", kitchen_state: "confirmed", production: [],
+      items: [{ ...orderRow.items[0], mapping: null! }] },
+  ];
+  const smartRecipes: SmartFixture["recipes"] = recipes.map((recipe, index) => index === 0 ? {
+    ...recipe, document: { ...recipe.document, steps: [
+      { ...recipe.document.steps[0], instruction: "Let the loaf proof.", kind: "Rest", minutes: 90 },
+      { id: id(215), instruction: "Bake the loaf.", kind: "Oven", minutes: 30, temperature: 400, ingredients: [] },
+    ] },
+  } : recipe);
+  await fixture(page, "light", { recipes: smartRecipes, orders: booked });
+  await page.goto("/bake");
+  await page.getByRole("button", { name: "Start Smart Baking", exact: true }).click();
+  const bread = page.getByRole("checkbox", { name: /Bread pickup/ });
+  const rolls = page.getByRole("checkbox", { name: /Roll pickup/ });
+  await expect(bread).toBeChecked();
+  await expect(rolls).toBeChecked();
+  await expect(bread.locator("..").locator("span")).toHaveCSS("text-decoration-line", "none");
+  await expect(page.getByRole("checkbox", { name: /Ready pickup/ })).toHaveCount(0);
+  await expect(page.getByText("Only mapped quantities will be included.", { exact: false })).toBeVisible();
+  await expect(page.getByLabel("Bake date")).toHaveValue(today);
+  await expect(page.getByText("Recommended start", { exact: true })).toBeVisible();
+  await rolls.uncheck();
+  await expect(rolls).not.toBeChecked();
+  await rolls.check();
+  await page.getByRole("button", { name: "Begin Smart Baking" }).click();
+  await expect(page.getByRole("heading", { name: "Let the loaf proof." })).toBeVisible();
+  await page.getByRole("button", { name: "Start 90 min timer" }).click();
+  await expect(page.getByRole("heading", { name: "Weigh the butter and let it soften before mixing." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Smart Baking plan" })).toContainText("Cinnamon rolls");
+  await expect(page.locator(".bake-timer-toggle")).toContainText("active timer");
+  await page.getByRole("button", { name: "Complete step" }).click();
+  await expect(page.getByRole("heading", { name: "Let the loaf proof." })).toBeVisible();
+  // Simulate checking the dough and confirming that proofing is complete.
+  await page.getByRole("button", { name: "Complete step" }).click();
+  await page.getByRole("button", { name: "Preheat to 400 °F" }).click();
+  await expect(page.getByRole("button", { name: "Start 30 min timer" })).toBeDisabled();
+  await page.getByRole("button", { name: "Oven ready" }).click();
+  await expect(page.getByRole("button", { name: "Start 30 min timer" })).toBeEnabled();
 });
 
 test("purchase UI previews before asking for confirmation", async ({ page }) => {
