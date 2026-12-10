@@ -13,6 +13,7 @@ import { Brand, Button, Field, message } from "./ui";
 import { Recipes, RecipeDetail, RecipeEditor } from "./recipes";
 import { Today, Calendar, EventEditor } from "./planner";
 import { StartSession } from "./session";
+import { SmartOrderSetup } from "./smart-order-setup";
 import { BakeLanding, FocusedBakingSession } from "./session-focus";
 import { bakeRows } from "./kitchen-overview";
 import { BakeryToday } from "./bakery-today";
@@ -49,7 +50,8 @@ type Detail =
   | { screen: "event"; date: string; id?: string; title?: string }
   | { screen: "recipe" | "recipe-form"; id?: string; name?: string; copy?: boolean }
   | { screen: "start"; date: string; eventId?: string; versionId?: string; target?: number; frostingTarget?: number; cakePans?: Selection["cakePans"]; productionBatchId?: string }
-  | { screen: "session"; id: string };
+  | { screen: "session"; id: string }
+  | { screen: "smart-orders" };
 
 const tabPaths: Record<Tab, string> = {
   Today: "/", Recipes: "/recipes", Bake: "/bake", Calendar: "/planner", Photos: "/photos", Orders: "/orders", Inventory: "/inventory", Finance: "/money", More: "/settings", Ideas: "/ideas", Shopping: "/shopping", Website: "/website", Customers: "/customers", Styleguide: "/styleguide", Menu: "/more",
@@ -64,6 +66,7 @@ function pathFor(tab: Tab, detail?: Detail) {
     return (detail.id ? "/recipes/" + encodeURIComponent(detail.id) + "/edit" : "/recipes/new") +
       (p.size ? "?" + p : "");
   }
+  if (detail.screen === "smart-orders") return "/bake/new?smart=orders";
   if (detail.screen === "session") return "/bake/" + encodeURIComponent(detail.id);
   if (detail.screen === "start") {
     p.set("date", detail.date);
@@ -94,6 +97,7 @@ function locationState(): { tab: Tab; detail?: Detail } {
   if (sections[0] === "recipes" && sections[1]) return { tab: "Recipes", detail:
     sections[2] === "edit" ? { screen: "recipe-form", id: sections[1], copy: params.get("copy") === "1" } : { screen: "recipe", id: sections[1] } };
   if (pathname === "/bake/new") {
+    if (params.get("smart") === "orders") return { tab: "Bake", detail: { screen: "smart-orders" } };
     const count = bakeTargetParam(params.get("pans"));
     const cakePans = count !== undefined && Number.isInteger(count) ? { count, diameterInches: bakeTargetParam(params.get("diameter")) } : undefined;
     return { tab: "Bake", detail: { screen: "start",
@@ -506,6 +510,8 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
         navigate({ screen: "start", date: today, versionId: version.id, target, frostingTarget, cakePans })} />;
     if (detail?.screen === "event") return <EventEditor key={detail.id ?? "new"} day={detail.date} entry={event} initialTitle={detail.title} store={store}
       close={(selectedDay, saved) => { setDay(selectedDay); if (saved) open("Calendar"); else open("Calendar"); }} />;
+    if (detail?.screen === "smart-orders" && client && dashboardEnabled) return <SmartOrderSetup client={client} workspace={workspace}
+      today={today} store={store} close={() => open("Bake")} started={resume} ordersPage={() => open("Orders", "pickups")} />;
     if (detail?.screen === "start") return <StartSession date={detail.date} event={event} initialVersion={detail.versionId} initialTarget={detail.target}
       initialFrostingTarget={detail.frostingTarget} initialCakePans={detail.cakePans} productionBatchId={detail.productionBatchId} store={store}
       close={() => open("Bake")} started={resume} browse={() => open("Recipes")} />;
@@ -546,7 +552,8 @@ function Workspace({ client, workspace, identity, signOut }: { client: SupabaseC
           back={() => open("Today")} pickups={() => open("Orders", "pickups")} />
         : dashboardEnabled ? ordersPanel("pickups") : <section className="stack"><h1>Orders</h1><p>Orders are unavailable on this connection.</p></section>;
       case "Bake": return <div className="stack">
-        <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store} />
+        <BakeLanding sessions={allSessions} now={now} start={() => start(today)} resume={resume} store={store}
+          smartStart={client && dashboardEnabled ? () => navigate({ screen: "smart-orders" }) : undefined} />
         {dashboardEnabled && ordersPanel("bake")}
         <button className="kitchen-summary" type="button" onClick={() => planDay(today)}>
           <CalendarDays aria-hidden="true" /><strong>Production and planner</strong><ArrowRight aria-hidden="true" />
